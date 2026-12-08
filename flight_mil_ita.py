@@ -23,14 +23,26 @@ a /v2/mil, a ogni giro si interroga il traffico generale sopra l'Italia (tre
 cerchi da 250 NM, il massimo che l'API concede) e si registrano i soli contatti
 che corrispondono a una regola, con il nome della lista nella colonna
 `interest`. Senza regole attive non parte nessuna richiesta in piu'.
+
+PRUA E TRACCE FITTE. Di ogni contatto si registra anche la prua (colonna
+`track`). In piu', finche' un contatto resta in vista se ne tiene la posizione a
+ogni giro (una al minuto invece di una ogni mezz'ora), IN MEMORIA: lo stato sta
+in due file JSON in MILAIR_RAM (tmpfs, nessuna scrittura su disco), che la
+mappa legge per la posizione viva e la traccia del volo in corso. Su disco
+(tracce.db, accanto a events.db) finisce UNA riga compressa per volo, quando il
+volo e' finito, e tutte le righe pronte in una sola transazione al massimo una
+volta l'ora (--tracce-scarico) o alla chiusura del servizio.
 """
 
 import argparse
 import datetime as dt
 import json
+import math
 import os
 import re
+import signal
 import sys
+import zlib
 import time
 import fcntl
 import sqlite3
@@ -69,6 +81,8 @@ class Aircraft:
     category: Optional[str] = None
     is_mil: bool = False
     interest: Optional[str] = None   # nome della lista d'interesse; None = militare
+    track: Optional[float] = None    # prua (rotta al suolo, gradi)
+    seen_pos: Optional[float] = None  # secondi dall'ultima posizione ricevuta
 
 def safe_int(val):
     try:
@@ -266,6 +280,10 @@ def da_adsb(ac: dict, is_mil: bool) -> "Aircraft":
         (ac.get("t") or None),
         (ac.get("category") or None),
         is_mil,
+        None,
+        # in volo la rotta al suolo; a terra spesso c'e' solo la prua vera
+        safe_float(ac.get("track") if ac.get("track") is not None else ac.get("true_heading", ac.get("mag_heading"))),
+        safe_float(ac.get("seen_pos")),
     )
 
 
@@ -356,6 +374,8 @@ def apri_db(path: str) -> sqlite3.Connection:
             conn.execute(f"ALTER TABLE {table} ADD COLUMN category TEXT")
         if "interest" not in cols:
             conn.execute(f"ALTER TABLE {table} ADD COLUMN interest TEXT")
+        if "track" not in cols:
+            conn.execute(f"ALTER TABLE {table} ADD COLUMN track REAL")
     conn.commit()
     return conn
 
@@ -385,11 +405,12 @@ def registra(conn: sqlite3.Connection, righe: List[dict]) -> int:
                   r["alt_ft"], r["gs_kt"], r["squawk"] or None, r["ground"], r["category"] or None)
         callsign, reg, model, lat, lon, alt, gs, squawk, ground, category = valori
         interesse = r.get("interest") or None
+        prua = r.get("track")
 
         # 1. evento storico
         cur.execute("""INSERT OR IGNORE INTO events (first_seen_utc, hex, callsign, reg, model_t, lat, lon,
-                           alt_ft, gs_kt, squawk, ground, category, interest)
-                       VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?)""", (ts, hx) + valori + (interesse,))
+                           alt_ft, gs_kt, squawk, ground, category, interest, track)
+                       VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?)""", (ts, hx) + valori + (interesse, prua))
         if cur.rowcount == 0:
             continue                      # gia' registrato: niente da fare
         nuovi += 1
@@ -402,12 +423,12 @@ def registra(conn: sqlite3.Connection, righe: List[dict]) -> int:
         if cur.execute("SELECT 1 FROM aircraft WHERE hex = ?", (hx,)).fetchone():
             cur.execute("""UPDATE aircraft SET last_seen_utc=?, seen_count=seen_count+?,
                                callsign=?, reg=?, model_t=?, lat=?, lon=?, alt_ft=?, gs_kt=?, squawk=?, ground=?,
-                               category=COALESCE(?, category), interest=?
-                           WHERE hex=?""", (ts, 1 if giorno_nuovo else 0) + valori + (interesse, hx))
+                               category=COALESCE(?, category), interest=?, track=?
+                           WHERE hex=?""", (ts, 1 if giorno_nuovo else 0) + valori + (interesse, prua, hx))
         else:
             cur.execute("""INSERT INTO aircraft (hex, first_seen_utc, last_seen_utc, seen_count, max_consecutive_days,
-                               callsign, reg, model_t, lat, lon, alt_ft, gs_kt, squawk, ground, category, interest)
-                           VALUES (?,?,?,1,0,?,?,?,?,?,?,?,?,?,?,?)""", (hx, ts, ts) + valori + (interesse,))
+                               callsign, reg, model_t, lat, lon, alt_ft, gs_kt, squawk, ground, category, interest, track)
+                           VALUES (?,?,?,1,0,?,?,?,?,?,?,?,?,?,?,?,?)""", (hx, ts, ts) + valori + (interesse, prua))
         if giorno_nuovo:
             date = [d for (d,) in cur.execute("SELECT date FROM daily_hex WHERE hex = ? ORDER BY date", (hx,))]
             cur.execute("UPDATE aircraft SET max_consecutive_days=? WHERE hex=?", (serie_massima(date), hx))
@@ -433,6 +454,133 @@ def ultimi_visti(conn: sqlite3.Connection, secondi: int) -> Dict[str, float]:
     for hx, ts in conn.execute("SELECT hex, MAX(first_seen_utc) FROM events WHERE first_seen_utc >= ? GROUP BY hex", (limite,)):
         visti[hx] = dt.datetime.strptime(ts, "%Y-%m-%d %H:%M:%S UTC").replace(tzinfo=dt.timezone.utc).timestamp()
     return visti
+
+
+# --- Tracce fitte: in memoria finche' il volo dura, su disco una riga per volo ---
+
+TRACCIA_PAUSA = 600        # secondi senza posizioni nuove: il volo e' finito
+TRACCIA_MAX_PUNTI = 720    # oltre (12 ore a un punto al minuto) si apre un altro tratto
+TRACCIA_PASSO_NM = 0.25    # sotto questo spostamento (e 300 ft) il punto non si aggiunge
+TRACCIA_POS_VECCHIA = 90   # una posizione piu' vecchia di cosi' non e' "adesso"
+
+
+def percorso_ram() -> Optional[str]:
+    """La cartella in RAM (MILAIR_RAM o /run/milair). Senza, niente file vivi:
+    scriverli nella cartella del codice vorrebbe dire una scrittura su disco al minuto."""
+    base = os.environ.get("MILAIR_RAM") or ("/run/milair" if os.path.isdir("/run/milair") else "")
+    return base if base and os.path.isdir(base) else None
+
+
+def distanza_nm(lat1, lon1, lat2, lon2) -> float:
+    p1, p2 = math.radians(lat1), math.radians(lat2)
+    h = math.sin((p2 - p1) / 2) ** 2 + math.cos(p1) * math.cos(p2) * math.sin(math.radians(lon2 - lon1) / 2) ** 2
+    return 2 * 3440.065 * math.asin(math.sqrt(h))
+
+
+class Tracce:
+    """Un punto = [epoch, lat, lon, alt_ft, gs_kt, prua]. Un volo comincia dentro
+    il perimetro e si segue finche' resta in vista, anche fuori (dove va, da dove
+    rientra). Finito il volo, la traccia aspetta in memoria lo scarico su disco."""
+
+    def __init__(self, db_path: str, ram: Optional[str], scarico: int, giorni: int):
+        self.db_path, self.scarico, self.giorni = db_path, scarico, giorni
+        self.f_tracce = os.path.join(ram, "tracce-vive.json") if ram else None
+        self.f_posizioni = os.path.join(ram, "posizioni-vive.json") if ram else None
+        self.vivi: Dict[str, dict] = {}     # hex -> {"i": inizio, "u": ultimo visto, "int": lista, "p": [punti]}
+        self.chiuse: List[dict] = []        # voli finiti, da scaricare: {"hex", "i", "int", "p", "c": chiuso alle}
+        self.cambiato = False
+        # Dopo un riavvio del servizio si riparte da dov'eravamo (la RAM resta)
+        if self.f_tracce and os.path.isfile(self.f_tracce):
+            try:
+                with open(self.f_tracce, "r", encoding="utf-8") as f:
+                    stato = json.load(f)
+                self.vivi = {h: v for h, v in (stato.get("voli") or {}).items() if v.get("p")}
+                self.chiuse = [c for c in (stato.get("chiuse") or []) if c.get("p")]
+            except Exception as e:
+                print(f"[WARN] tracce vive non rilette: {e}", file=sys.stderr, flush=True)
+
+    def aggiorna(self, adesso: float, aerei: Iterable["Aircraft"], dentro: set) -> None:
+        for ac in aerei:
+            if not ac.hex or ac.lat is None or ac.lon is None:
+                continue
+            if ac.seen_pos is not None and ac.seen_pos > TRACCIA_POS_VECCHIA:
+                continue
+            volo = self.vivi.get(ac.hex)
+            if volo is None:
+                if ac.hex not in dentro:
+                    continue                # un volo si comincia a seguire solo sopra l'Italia
+                volo = self.vivi[ac.hex] = {"i": int(adesso), "u": int(adesso), "int": ac.interest, "p": []}
+            t = int(adesso - (ac.seen_pos or 0))
+            punti = volo["p"]
+            volo["u"] = int(adesso)
+            if punti:
+                ultimo = punti[-1]
+                if t <= ultimo[0]:
+                    continue
+                fermo = distanza_nm(ultimo[1], ultimo[2], ac.lat, ac.lon) < TRACCIA_PASSO_NM
+                if fermo and abs((ac.alt_baro or 0) - (ultimo[3] or 0)) < 300:
+                    continue                # fermo sul piazzale o in hovering: niente punti uguali
+            punti.append([t, round(ac.lat, 5), round(ac.lon, 5), ac.alt_baro,
+                          None if ac.gs is None else int(round(ac.gs)),
+                          None if ac.track is None else int(round(ac.track)) % 360])
+            self.cambiato = True
+
+        for hx in [h for h, v in self.vivi.items()
+                   if adesso - v["u"] > TRACCIA_PAUSA or len(v["p"]) >= TRACCIA_MAX_PUNTI]:
+            volo = self.vivi.pop(hx)
+            if len(volo["p"]) >= 2:
+                self.chiuse.append({"hex": hx, "i": volo["i"], "int": volo.get("int"), "p": volo["p"], "c": int(adesso)})
+            self.cambiato = True
+
+    def salva_ram(self, adesso: float) -> None:
+        """Lo stato in RAM, per la mappa e per ripartire dopo un riavvio del servizio."""
+        if not self.f_tracce or not self.cambiato:
+            return
+        try:
+            for percorso, dati in (
+                (self.f_tracce, {"agg": int(adesso), "voli": self.vivi, "chiuse": self.chiuse}),
+                (self.f_posizioni, {"agg": int(adesso), "pos": {h: v["p"][-1] for h, v in self.vivi.items() if v["p"]}}),
+            ):
+                with open(percorso + ".tmp", "w", encoding="utf-8") as f:
+                    json.dump(dati, f, separators=(",", ":"))
+                os.replace(percorso + ".tmp", percorso)
+            self.cambiato = False
+        except OSError as e:
+            print(f"[WARN] tracce vive non scritte: {e}", file=sys.stderr, flush=True)
+
+    def scarica(self, adesso: float, chiusura: bool = False) -> None:
+        """Su disco, in una transazione: i voli finiti quando il piu' vecchio aspetta
+        da `scarico` secondi; alla chiusura del servizio tutto, anche i voli in corso
+        (un riavvio della macchina svuota la RAM). Un volo in corso scritto cosi' ha
+        la stessa chiave (hex, inizio) di quando finira': la riga completa lo sostituisce."""
+        righe = list(self.chiuse)
+        if chiusura:
+            righe += [{"hex": h, "i": v["i"], "int": v.get("int"), "p": v["p"]} for h, v in self.vivi.items() if len(v["p"]) >= 2]
+        elif not righe or adesso - min(c.get("c", adesso) for c in righe) < self.scarico:
+            return
+        if not righe:
+            return
+        try:
+            conn = sqlite3.connect(self.db_path, timeout=30)
+            conn.execute("PRAGMA journal_mode=DELETE")
+            conn.execute("PRAGMA synchronous=NORMAL")
+            with conn:
+                conn.execute("""CREATE TABLE IF NOT EXISTS tracce (
+                                    hex TEXT NOT NULL, inizio INTEGER NOT NULL, fine INTEGER NOT NULL,
+                                    punti INTEGER NOT NULL, interest TEXT, dati BLOB NOT NULL,
+                                    PRIMARY KEY (hex, inizio)) WITHOUT ROWID""")
+                conn.executemany("INSERT OR REPLACE INTO tracce VALUES (?,?,?,?,?,?)", [
+                    (c["hex"], c["i"], c["p"][-1][0], len(c["p"]), c.get("int"),
+                     zlib.compress(json.dumps(c["p"], separators=(",", ":")).encode(), 9)) for c in righe])
+                if self.giorni > 0:
+                    conn.execute("DELETE FROM tracce WHERE fine < ?", (int(adesso) - self.giorni * 86400,))
+            conn.close()
+            print(f"Tracce: {len(righe)} voli su disco ({sum(len(c['p']) for c in righe)} punti)", flush=True)
+            self.chiuse = []
+            self.cambiato = True
+        except sqlite3.Error as e:
+            # restano in memoria (e nel file in RAM): si riprova al prossimo scarico
+            print(f"[WARN] Scarico delle tracce fallito, riprovo: {e}", file=sys.stderr, flush=True)
 
 
 def lancia_dopo(script: List[str]) -> None:
@@ -470,9 +618,14 @@ def main():
                     help="ogni quanti giri cercare i voli d'interesse (1 = a ogni giro)")
     ap.add_argument("--no-interesse", action="store_true",
                     help="mai il traffico generale, anche se ci sono regole d'interesse attive")
+    ap.add_argument("--tracce-db", type=str, default=percorso_dati("tracce.db"))
+    ap.add_argument("--tracce-scarico", type=int, default=3600,
+                    help="secondi fra uno scarico e l'altro delle tracce finite su disco")
+    ap.add_argument("--tracce-giorni", type=int, default=365,
+                    help="giorni di tracce fitte da conservare (0 = sempre)")
+    ap.add_argument("--no-tracce", action="store_true", help="niente tracce fitte: solo i contatti")
     args = ap.parse_args()
     zone = leggi_zone(args.zone)
-    giro = 0
     dopo = [os.path.join(qui, n.strip()) for n in args.dopo.split(",") if n.strip()]
 
     polygons = load_polygons_from_geojson(args.polygons_file) if args.polygons_file else []
@@ -481,6 +634,23 @@ def main():
     print(f"Monitor aerei militari — avvio {now_utc_str()}, database {args.db}, "
           f"{len(last_mil_alert)} hex in silenzio dagli ultimi {args.mil_cooldown // 60} minuti", flush=True)
 
+    tracce = None if args.no_tracce else Tracce(args.tracce_db, percorso_ram(), args.tracce_scarico, args.tracce_giorni)
+
+    # systemd ferma il servizio con SIGTERM: si esce dal ciclo e si scarica tutto
+    def ferma(*_):
+        raise KeyboardInterrupt
+    signal.signal(signal.SIGTERM, ferma)
+
+    try:
+        ciclo(args, conn, polygons, zone, dopo, last_mil_alert, tracce)
+    finally:
+        if tracce:
+            tracce.scarica(time.time(), chiusura=True)
+            tracce.salva_ram(time.time())
+
+
+def ciclo(args, conn, polygons, zone, dopo, last_mil_alert, tracce):
+    giro = 0
     while True:
         t0 = time.time()
         merged = fetch_military()
@@ -512,8 +682,13 @@ def main():
                     aircraft.append(a)
         giro += 1
 
-        if polygons:
-            aircraft = [ac for ac in aircraft if ac.lat and ac.lon and in_any_polygon(ac.lat, ac.lon, polygons)]
+        dentro = {ac.hex for ac in aircraft
+                  if not polygons or (ac.lat and ac.lon and in_any_polygon(ac.lat, ac.lon, polygons))}
+        if tracce:
+            tracce.aggiorna(t0, aircraft, dentro)
+            tracce.scarica(t0)
+            tracce.salva_ram(t0)
+        aircraft = [ac for ac in aircraft if ac.hex in dentro]
 
         now_str = now_utc_str()
         righe: List[dict] = []
@@ -532,6 +707,7 @@ def main():
                 "ground": None if ac.ground is None else str(ac.ground),
                 "category": ac.category or "",
                 "interest": ac.interest,
+                "track": ac.track,
             })
             last_mil_alert[ac.hex] = now_ts
 

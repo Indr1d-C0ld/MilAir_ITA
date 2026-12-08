@@ -35,6 +35,7 @@ Il progetto è nato come strumento "per aeroappassionati" (spotting/monitoraggio
 Il sistema si basa su una pipeline semplice, pensata per essere robusta anche su un piccolo VPS e per non consumare il disco:
 
 1. **Raccolta e registrazione** — [`flight_mil_ita.py`](flight_mil_ita.py), servizio systemd, interroga ogni minuto l'endpoint pubblico `/v2/mil` di [adsb.fi](https://adsb.fi) (solo velivoli identificati come militari) e, se ci sono regole d'interesse attive, il traffico generale nelle zone che coprono l'Italia (`/v3/lat/…/lon/…/dist/250`), filtra i contatti con il perimetro di [`polygons.json`](polygons.json) (confini Italia, da Natural Earth) e li scrive **direttamente** nel database SQLite `events.db`: evento storico, giorno distinto, riepilogo per hex con la serie di giorni consecutivi, identità. Ogni contatto si scrive una volta, quando arriva, in una sola transazione; lo stesso hex resta poi in silenzio per 30 minuti.
+   **Prua e tracce fitte.** Di ogni contatto si registra anche la prua, e sulla mappa le sagome puntano dove punta l'aereo. Finché un contatto resta in vista il logger ne tiene la posizione a ogni giro (una al minuto), ma **in memoria**: lo stato sta in due file in `MILAIR_RAM` (tmpfs), da cui la mappa prende la posizione viva («in volo ora») e la traccia del volo in corso. Su disco, in `tracce.db`, finisce una sola riga compressa per volo, a volo finito, e tutte le righe pronte in un'unica transazione al massimo una volta l'ora (`--tracce-scarico`) o alla chiusura del servizio. Un volo si comincia a seguire sopra l'Italia e si segue finché è in vista, anche fuori. Le tracce fitte si conservano un anno (`--tracce-giorni`); `--no-tracce` le spegne.
 2. **Dopo ogni registrazione** — il logger lancia [`update_rarity.php`](update_rarity.php) (rarità composita dei contatti, ispirata ai loot table dei GdR: frequenza avvistamenti, rarità dell'operatore/forza aerea e della nazionalità, in 6 fasce a soglie fisse) e [`alert_scan.php`](alert_scan.php) (notifiche). Rarità e avvisi cambiano solo quando arrivano contatti nuovi, quindi non servono cron che girino a vuoto; la rarità scrive solo le righe cambiate.
 3. **Presentazione** — l'applicazione PHP legge `events.db` e mostra i contatti su una mappa [Leaflet](https://leafletjs.com/), con arricchimento in background: foto/silhouette/disegni tecnici del modello (scaricati da fonti pubbliche una volta per notte), overlay meteo/satellite, NOTAM, alert e diario.
 
@@ -87,6 +88,7 @@ Due database SQLite indipendenti, ciascuno con una responsabilità precisa:
 |---|---|
 | `events.db` | Contatti radar storicizzati, regole, preferiti, note, cache rarità, filtri geografici, NOTAM, diario |
 | `auth.db` | Utenti, tentativi di login, alert, richieste di accesso |
+| `tracce.db` | Tracce fitte dei voli finiti: una riga compressa per volo (lo scrive solo il logger, al massimo una volta l'ora) |
 
 Tutti e due vengono creati automaticamente (schema `CREATE TABLE IF NOT EXISTS`) al primo utilizzo — non serve alcuna migrazione manuale.
 
@@ -94,6 +96,7 @@ Tutti e due vengono creati automaticamente (schema `CREATE TABLE IF NOT EXISTS`)
 
 **Cosa scrive, e quando**:
 - una visita anonima (tabella, mappa, statistiche, diario) non scrive nulla: niente sessione, niente registro;
+- le tracce fitte stanno in RAM finché il volo dura: su disco al massimo una scrittura l'ora, e nessuna se non ha volato nessuno;
 - il logger scrive solo quando ci sono contatti nuovi, rarità e NOTAM solo ciò che è cambiato;
 - le foto reali che FlightDB non ha si ritentano dopo 30 giorni, non a ogni giro.
 

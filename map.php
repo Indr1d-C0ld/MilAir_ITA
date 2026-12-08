@@ -26,8 +26,14 @@ $customRules = loadCountryRules($db); // geo_lib.php: unica fonte, ordine = prec
 
 // Legge tutti i marker (limitati a 5000 per performance)
 $colInteresse = interesse_disponibile($db) ? 'a.interest' : 'NULL';
+$colPrua = colonna_disponibile($db, 'aircraft', 'track') ? 'a.track' : 'NULL';
+// Posizioni vive: l'ultima di ogni volo in corso, che il logger tiene in RAM e
+// aggiorna a ogni giro. In archivio la posizione e' quella dell'ultima
+// registrazione, vecchia anche di mezz'ora.
+$vive = is_file(POSIZIONI_VIVE_PATH) ? json_decode((string)@file_get_contents(POSIZIONI_VIVE_PATH), true) : null;
+$posVive = (is_array($vive) && time() - (int)($vive['agg'] ?? 0) < 300 && is_array($vive['pos'] ?? null)) ? $vive['pos'] : [];
 $res = $db->query("SELECT a.hex, a.callsign, a.reg, a.model_t, a.lat, a.lon, a.alt_ft, a.gs_kt, a.squawk, a.last_seen_utc, a.ground,
-                          $colInteresse AS interest, r.rarity AS rarity
+                          $colInteresse AS interest, $colPrua AS track, r.rarity AS rarity
                    FROM aircraft a
                    LEFT JOIN rarity_cache r ON a.hex = r.hex
                    WHERE a.lat IS NOT NULL AND a.lon IS NOT NULL
@@ -40,6 +46,18 @@ while ($row = $res->fetchArray(SQLITE3_ASSOC)) {
     $row['country'] = getCountryCode($row['hex'], $row['reg'], $row['callsign'], $customRules);
     $row['country_flag'] = countryToEmoji($row['country']);
     $row['rarity'] = $row['rarity'] ?: 'Common';
+
+    // Volo in corso: posizione, quota, velocita' e prua del minuto, non dell'ultima registrazione
+    $row['live'] = 0;
+    $v = $posVive[$row['hex']] ?? null;
+    if (is_array($v) && count($v) >= 3 && time() - (int)$v[0] < 300
+        && (int)$v[0] >= (strtotime($row['last_seen_utc']) ?: 0) - 120) {
+        $row['lat'] = $v[1]; $row['lon'] = $v[2];
+        $row['alt_ft'] = $v[3] ?? $row['alt_ft']; $row['gs_kt'] = $v[4] ?? $row['gs_kt'];
+        $row['track'] = $v[5] ?? $row['track'];
+        $row['last_seen_utc'] = gmdate('Y-m-d H:i:s', max((int)$v[0], strtotime($row['last_seen_utc']) ?: 0)) . ' UTC';
+        $row['live'] = 1;
+    }
 
     // Aggiungi URL per filtri tabella
     $row['hex_url']    = 'index.php?hex=' . urlencode($row['hex']) . '&sort=ident_last_seen&order=desc';
@@ -418,11 +436,11 @@ $notamAreasJson = json_encode($notamAreas);
 
         // Il simbolo di un contatto: un aereo visto dall'alto, colorato secondo
         // «Colora per» (neutro se nessuna colorazione), piu' grande e rosso con
-        // un alone per gli squawk di emergenza. Non conosciamo la prua (l'ADS-B
-        // registrato non la conserva): punta sempre a nord.
+        // un alone per gli squawk di emergenza. La sagoma punta dove punta l'aereo;
+        // i contatti registrati prima che il logger salvasse la prua puntano a nord.
         // I voli d'interesse (non militari seguiti per scelta) hanno un rombo
         // ciano attorno alla sagoma, per non confonderli con i militari.
-        function iconaContatto(colore, emergenza, interesse) {
+        function iconaContatto(colore, emergenza, interesse, prua) {
             const lato = emergenza ? 30 : (interesse ? 26 : 22);
             const rombo = interesse ? '<path d="M12 .9 23.1 12 12 23.1.9 12Z" fill="rgba(92,200,255,.10)" stroke="#5cc8ff" stroke-width="1.1"/>' : '';
             const sagoma = 'M12 2.5c.8 0 1.3.9 1.3 2v5.2l7.2 4.3v2l-7.2-2.2v4.6l2.2 1.7v1.6L12 20.8l-3.5.9v-1.6l2.2-1.7v-4.6L3.5 16v-2l7.2-4.3V4.5c0-1.1.5-2 1.3-2z';
@@ -430,7 +448,7 @@ $notamAreasJson = json_encode($notamAreas);
             return L.divIcon({
                 className: 'contatto' + (emergenza ? ' emergenza' : '') + (interesse ? ' interesse' : ''),
                 iconSize: [lato, lato], iconAnchor: [lato / 2, lato / 2], popupAnchor: [0, -lato / 2],
-                html: `<svg viewBox="0 0 24 24" width="${lato}" height="${lato}">${rombo}${alone}<path d="${sagoma}" fill="${colore}" stroke="#0a0f14" stroke-width="1.1"/></svg>`
+                html: `<svg viewBox="0 0 24 24" width="${lato}" height="${lato}">${rombo}${alone}<path d="${sagoma}" fill="${colore}" stroke="#0a0f14" stroke-width="1.1"${prua == null ? '' : ` transform="rotate(${Math.round(prua)} 12 12)"`}/></svg>`
             });
         }
 
@@ -694,13 +712,24 @@ $notamAreasJson = json_encode($notamAreas);
                         document.getElementById('trackInfo').style.display = 'block';
                         return;
                     }
-                    const latlngs = points.map(p => [p.lat, p.lon]);
-                    const line = L.polyline(latlngs, {color: '#ff6600', weight: 3, opacity: 0.8});
+                    // Una linea per volo: dove fra due posizioni passano piu' di 45
+                    // minuti il contatto non era in vista, e unirle con un tratto
+                    // dritto disegnerebbe una rotta mai volata. Le posizioni rade
+                    // (una ogni mezz'ora, prima delle tracce fitte) restano unite.
+                    const tratti = [[]];
+                    points.forEach((p, i) => {
+                        if (i > 0 && p.t - points[i - 1].t > 2700) tratti.push([]);
+                        tratti[tratti.length - 1].push([p.lat, p.lon]);
+                    });
+                    const line = L.polyline(tratti, {color: '#ff6600', weight: 3, opacity: 0.8});
                     trackLayerGroup.addLayer(line);
-                    points.forEach(p => {
+                    // Con le tracce fitte i punti sono migliaia: un puntino ogni tanto
+                    const passo = Math.max(1, Math.ceil(points.length / 400));
+                    points.forEach((p, i) => {
+                        if (i % passo !== 0 && i !== points.length - 1) return;
                         const dot = L.circleMarker([p.lat, p.lon], {
-                            radius: 3, color: '#ff6600', fillColor: '#ff6600', fillOpacity: 0.9, weight: 1
-                        }).bindPopup(`Alt: ${p.alt_ft ?? '?'} ft, Vel: ${p.gs_kt ?? '?'} kt<br><small>${formatUtcIt(p.first_seen_utc)}</small>`);
+                            radius: p.fitta ? 2 : 3, color: '#ff6600', fillColor: '#ff6600', fillOpacity: 0.9, weight: 1
+                        }).bindPopup(`Alt: ${p.alt_ft ?? '?'} ft, Vel: ${p.gs_kt ?? '?'} kt${p.track == null ? '' : `, Prua: ${String(Math.round(p.track)).padStart(3, '0')}°`}<br><small>${formatUtcIt(p.first_seen_utc)}</small>`);
                         trackLayerGroup.addLayer(dot);
                     });
                     // Al primo caricamento (click manuale) centra la mappa sulla traccia;
@@ -768,9 +797,9 @@ $notamAreasJson = json_encode($notamAreas);
                     Naz: ${m.country_flag || ''} ${m.country || '-'}<br>
                     Reg: ${m.reg_url ? `<a href="${m.reg_url}" target="_blank">${m.reg}</a>` : (m.reg || '-')}<br>
                     Modello: ${m.model_url ? `<a href="${m.model_url}" target="_blank">${m.model_t}</a>` : (m.model_t || '-')}<br>
-                    Alt: ${m.alt_ft ?? '?'} ft, Vel: ${m.gs_kt ?? '?'} kt<br>
+                    Alt: ${m.alt_ft ?? '?'} ft, Vel: ${m.gs_kt ?? '?'} kt${m.track == null ? '' : `, Prua: ${String(Math.round(m.track)).padStart(3, '0')}°`}<br>
                     Squawk: ${isEmergencySquawk(m.squawk) ? `<strong style="color:#dc3545;">⚠️ ${m.squawk} — ${EMERGENCY_SQUAWK_LABELS[String(m.squawk).trim()]}</strong>` : (m.squawk || '-')} | Rarità: ${m.rarity || '-'} | Ground: ${groundLabel(m.ground)}<br>
-                    <small>${m.last_seen_it}</small><br>
+                    <small>${m.live ? '<span style="color:#3ddc97">● in volo ora</span> · ' : ''}${m.last_seen_it}</small><br>
                     <a href="#" onclick="showTrack('${m.hex}'); return false;">🛰️ Mostra traccia storica</a><br>
                     <a href="heatmap.php?hex=${m.hex}" target="_blank">🔥 Heatmap di questo contatto</a>
                 `;
@@ -780,7 +809,7 @@ $notamAreasJson = json_encode($notamAreas);
                 let marker;
                 // Uno squawk di emergenza ha sempre priorità visiva, indipendentemente dalla colorazione attiva
                 marker = L.marker([m.lat, m.lon], {
-                    icon: iconaContatto(emergency ? '#ff5b6e' : (color || '#cdd7e0'), emergency, !!m.interest),
+                    icon: iconaContatto(emergency ? '#ff5b6e' : (color || '#cdd7e0'), emergency, !!m.interest, m.track),
                     zIndexOffset: emergency ? 1000 : 0
                 }).bindPopup(popupContent);
                 layerGroup.addLayer(marker);

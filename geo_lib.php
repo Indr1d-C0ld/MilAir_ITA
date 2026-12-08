@@ -325,6 +325,15 @@ function tipo_contatti($v, string $default = ''): string {
     return in_array($v, ['', 'mil', 'int'], true) ? $v : $default;
 }
 
+/** Una colonna c'e'? (il logger aggiunge le nuove al primo avvio dopo un aggiornamento) */
+function colonna_disponibile(SQLite3 $db, string $tabella, string $colonna): bool {
+    $cols = @$db->query("PRAGMA main.table_info($tabella)");
+    while ($cols && ($c = $cols->fetchArray(SQLITE3_ASSOC))) {
+        if ($c['name'] === $colonna) return true;
+    }
+    return false;
+}
+
 /**
  * La colonna `interest` c'e'? La aggiunge il logger al primo avvio dopo
  * l'aggiornamento: fino ad allora le pagine si comportano come prima.

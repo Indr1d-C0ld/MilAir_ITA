@@ -20,4 +20,9 @@ if (!defined('MILAIR_DATI')) {
     define('MILAIR_RAM', rtrim(getenv('MILAIR_RAM') ?: (is_dir('/run/milair') ? '/run/milair' : __DIR__), '/'));
     define('EVENTS_DB_PATH', MILAIR_DATI . '/events.db');
     define('AUTH_DB_PATH', MILAIR_DATI . '/auth.db');
+    // Tracce fitte (una posizione al minuto): su disco una riga compressa per
+    // volo finito; i voli in corso stanno in RAM, in due file che scrive il logger.
+    define('TRACKS_DB_PATH', MILAIR_DATI . '/tracce.db');
+    define('TRACCE_VIVE_PATH', MILAIR_RAM . '/tracce-vive.json');
+    define('POSIZIONI_VIVE_PATH', MILAIR_RAM . '/posizioni-vive.json');
 }
