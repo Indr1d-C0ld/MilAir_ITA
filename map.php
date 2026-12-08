@@ -118,6 +118,20 @@ if ($notamControllo && $notamAreas) {
     $notamUpdatedAt = gmdate('Y-m-d H:i:s', $notamControllo);
 }
 $notamAreasJson = json_encode($notamAreas);
+
+// Schemi di volo degli ultimi 14 giorni (orbite, circuiti, ingressi nelle aree
+// sorvegliate), che il logger riconosce sulle tracce: uno strato della mappa.
+$schemi = [];
+if ($db->querySingle("SELECT name FROM sqlite_master WHERE type='table' AND name='schemi'")) {
+    $st = $db->prepare("SELECT hex, tipo, rilevato_utc, lat, lon, raggio_nm, minuti, quota_ft, zona, callsign, interest
+                        FROM schemi WHERE rilevato_utc >= ? AND lat IS NOT NULL ORDER BY id DESC LIMIT 500");
+    $st->bindValue(1, gmdate('Y-m-d H:i:s', time() - 14 * 86400) . ' UTC');
+    $rs = $st->execute();
+    while ($s = $rs->fetchArray(SQLITE3_ASSOC)) {
+        $s['quando'] = formatDateIt($s['rilevato_utc']);
+        $schemi[] = $s;
+    }
+}
 ?>
 <!DOCTYPE html>
 <html lang="it">
@@ -512,6 +526,24 @@ $notamAreasJson = json_encode($notamAreas);
         renderNotamLayer();
         // ------------------------------------------------------------------
 
+        // ---------------- Schemi di volo (ultimi 14 giorni) ----------------
+        const schemi = <?= json_encode($schemi) ?>;
+        const schemiLayerGroup = L.layerGroup();
+        const NOMI_SCHEMA = {orbita: '🌀 Orbita', circuito: '🌀 Circuito', area: '📍 Ingresso in area'};
+        schemi.forEach(s => {
+            const testo = `<b>${NOMI_SCHEMA[s.tipo] || s.tipo}</b>${s.zona ? ' «' + esc(s.zona) + '»' : ''}<br>
+                ${esc(s.callsign || 'N/D')} · <a href="scheda.php?hex=${s.hex}" target="_blank">${s.hex}</a>${s.interest ? ` <span class="distintivo-interesse">◆ ${esc(s.interest)}</span>` : ''}<br>
+                ${s.tipo === 'area' ? '' : `${s.minuti} min entro ${Math.round(s.raggio_nm)} NM<br>`}
+                ${s.quota_ft == null ? '' : `circa ${Number(s.quota_ft).toLocaleString('it-IT')} ft<br>`}
+                <small>${s.quando}</small>`;
+            const forma = s.tipo === 'area'
+                ? L.circleMarker([s.lat, s.lon], {radius: 6, color: '#5cc8ff', weight: 2, fillColor: '#5cc8ff', fillOpacity: .35})
+                : L.circle([s.lat, s.lon], {radius: Math.max(2, s.raggio_nm) * 1852, color: '#f2a33a', weight: 1.5,
+                                            dashArray: s.tipo === 'circuito' ? '8, 6' : null, fillColor: '#f2a33a', fillOpacity: .08});
+            schemiLayerGroup.addLayer(forma.bindPopup(testo));
+        });
+        // ------------------------------------------------------------------
+
         // ---------------- Selettore layer unificato ----------------
         const baseLayers = {
             'Notturna (Esri)': notturnaLayer,
@@ -519,7 +551,8 @@ $notamAreasJson = json_encode($notamAreas);
             '🛰️ Satellite (Copernicus)': satelliteLayer
         };
         const overlayLayers = Object.assign({
-            '🚧 NOTAM (Italia)': notamLayerGroup
+            '🚧 NOTAM (Italia)': notamLayerGroup,
+            ['🌀 Schemi di volo, 14 giorni (' + schemi.length + ')']: schemiLayerGroup
         }, weatherLayers);
         L.control.layers(baseLayers, overlayLayers, {collapsed: true}).addTo(map);
         // ------------------------------------------------------------------

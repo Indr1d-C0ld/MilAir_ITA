@@ -134,6 +134,13 @@ function get_auth_db(): SQLite3 {
             first_seen_utc TEXT NOT NULL,
             discovered_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
         )");
+
+        // Fin dove alert_scan.php ha letto la tabella `schemi` di events.db
+        // (orbite, circuiti, ingressi nelle aree sorvegliate).
+        $db->exec("CREATE TABLE IF NOT EXISTS alert_schemi_checkpoint (
+            id INTEGER PRIMARY KEY CHECK (id = 1),
+            last_schema_id INTEGER NOT NULL DEFAULT 0
+        )");
     }
     return $db;
 }
@@ -666,6 +673,7 @@ function render_alert_bell(): void {
         'rare_contact'      => '✨',
         'custom_rule'       => '🎯',
         'interest'          => '◆',
+        'pattern'           => '🌀',
     ];
 
     echo '<div class="alert-bell-wrap">';
@@ -851,6 +859,9 @@ function create_alert(string $type, ?string $hex, ?int $requestId, string $title
  * ne' la scansione degli alert ne' il modulo delle richieste.
  */
 function notifica_alert(int $id, string $type, ?string $hex, string $title, ?string $detail): void {
+    // Copie di prova (MILAIR_SENZA_AVVISI=1 nell'ambiente): gli alert si creano,
+    // ma non escono — altrimenti il bot li manderebbe davvero sul telefono.
+    if (getenv('MILAIR_SENZA_AVVISI')) return;
     try {
         if (function_exists('syslog')) {
             @openlog('milair-alert', LOG_NDELAY, LOG_DAEMON);
@@ -867,7 +878,7 @@ function notifica_alert(int $id, string $type, ?string $hex, string $title, ?str
         if (defined('TELEGRAM_TIPI') && is_array(TELEGRAM_TIPI) && TELEGRAM_TIPI && !in_array($type, TELEGRAM_TIPI, true)) return;
 
         $icone = ['watchlist' => '❓', 'new_request' => '📬', 'emergency_squawk' => '🚨',
-                  'rare_contact' => '✨', 'custom_rule' => '🎯', 'interest' => '◆'];
+                  'rare_contact' => '✨', 'custom_rule' => '🎯', 'interest' => '◆', 'pattern' => '🌀'];
         $testo = ($icone[$type] ?? '🔔') . ' <b>MilAir</b> · ' . htmlspecialchars($title, ENT_NOQUOTES);
         if ($detail !== null && $detail !== '') $testo .= "\n" . htmlspecialchars($detail, ENT_NOQUOTES);
         $base = defined('TELEGRAM_URL_SITO') ? rtrim((string)TELEGRAM_URL_SITO, '/') : '';

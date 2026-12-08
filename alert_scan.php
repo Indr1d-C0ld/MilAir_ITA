@@ -8,7 +8,8 @@ if (php_sapi_name() !== 'cli') { http_response_code(403); exit; }
  * tale (via checkpoint su rowid) delle nuove righe in events.db e genera
  * notifiche in auth.db per: contatti in watchlist (marker ❓) che ricompaiono,
  * squawk di emergenza, contatti mai visti prima con rarità Mythic/Legendary,
- * voli d'interesse (non militari seguiti per scelta, se la regola lo chiede), e
+ * voli d'interesse (non militari seguiti per scelta, se la regola lo chiede),
+ * schemi di volo (orbite, circuiti, ingressi nelle aree sorvegliate), e
  * corrispondenze con le regole di notifica personalizzate (rules.php) — utili
  * per essere avvertiti su contatti attesi ma non ancora presenti in database.
  *
@@ -183,6 +184,49 @@ while ($row = $res->fetchArray(SQLITE3_ASSOC)) {
     }
 }
 
+// --- 1b. Schemi di volo riconosciuti dal logger sulle tracce (tabella `schemi`) ---
+// L'ingresso in un'area sorvegliata avvisa sempre: l'area l'ha disegnata e attivata
+// l'analista. Orbite e circuiti sono frequenti (addestramento, attese): avvisano
+// solo per i contatti che contano — voli d'interesse, watchlist (❓), rarità da
+// Rare in su. Gli altri restano in archivio, visibili sulla mappa e nella scheda.
+$authDb->exec("INSERT OR IGNORE INTO alert_schemi_checkpoint (id, last_schema_id) VALUES (1, 0)");
+$ultimoSchema = (int)$authDb->querySingle("SELECT last_schema_id FROM alert_schemi_checkpoint WHERE id = 1");
+$maxSchema = $ultimoSchema;
+try {
+    $stS = $eventsDb->prepare("SELECT s.*, r.rarity, (SELECT 1 FROM markers m WHERE m.hex = s.hex AND m.emoji = '❓') AS watch
+                               FROM schemi s LEFT JOIN rarity_cache r ON r.hex = s.hex WHERE s.id > ? ORDER BY s.id");
+    $stS->bindValue(1, $ultimoSchema, SQLITE3_INTEGER);
+    $resS = $stS->execute();
+    while ($s = $resS->fetchArray(SQLITE3_ASSOC)) {
+        $maxSchema = max($maxSchema, (int)$s['id']);
+        $hex = (string)$s['hex'];
+        $quota = $s['quota_ft'] !== null ? ', a circa ' . number_format((float)$s['quota_ft'], 0, ',', '.') . ' ft' : '';
+        if ($s['tipo'] === 'area') {
+            $chiave = 'pattern:area:' . $s['zona'];
+            $titolo = 'Ingresso nell\'area «' . $s['zona'] . '»: ' . hexLabel($eventsDb, $hex);
+            $dettaglio = 'Entrato alle ' . format_date_it($s['rilevato_utc']) . $quota . '.';
+        } else {
+            $conta = !empty($s['interest']) || !empty($s['watch'])
+                  || in_array($s['rarity'], ['Rare', 'Epic', 'Legendary', 'Mythic'], true);
+            if (!$conta) continue;
+            $chiave = 'pattern:giro';
+            $nome = $s['tipo'] === 'orbita' ? 'Orbita' : 'Circuito';
+            $titolo = $nome . ' in corso: ' . hexLabel($eventsDb, $hex);
+            $dettaglio = 'Da ' . (int)$s['minuti'] . ' minuti entro ' . round((float)$s['raggio_nm']) . ' NM da '
+                       . round((float)$s['lat'], 2) . ', ' . round((float)$s['lon'], 2) . $quota
+                       . ' — rilevato alle ' . format_date_it($s['rilevato_utc']) . '.';
+        }
+        if (onCooldown($authDb, $hex, $chiave)) continue;
+        create_alert('pattern', $hex, null, $titolo, $dettaglio);
+        touchCooldown($authDb, $hex, $chiave);
+    }
+} catch (Exception $e) {
+    // tabella `schemi` assente: il logger non e' ancora stato aggiornato
+}
+if ($maxSchema > $ultimoSchema) {
+    $authDb->exec("UPDATE alert_schemi_checkpoint SET last_schema_id = " . (int)$maxSchema . " WHERE id = 1");
+}
+
 // --- 2. Rivaluta le prime apparizioni in attesa di classificazione rarità ---
 $pending = $authDb->query("SELECT hex, events_rowid, first_seen_utc, discovered_at FROM alert_rarity_pending");
 while ($p = $pending->fetchArray(SQLITE3_ASSOC)) {
@@ -217,5 +261,5 @@ if ($maxRowidSeen > $lastRowid) {
 // quanti contatti ha registrato.
 $creati = (int)$authDb->querySingle("SELECT COUNT(*) FROM alerts WHERE id > $primoAlert");
 if ($creati > 0) {
-    echo "Alert: {$creati} nuovi su {$newCount} eventi esaminati.\n";
+    echo "Alert: {$creati} nuovi su {$newCount} eventi esaminati" . ($maxSchema > $ultimoSchema ? ' e ' . ($maxSchema - $ultimoSchema) . ' schemi' : '') . ".\n";
 }

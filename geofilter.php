@@ -19,6 +19,15 @@ $db->exec("CREATE TABLE IF NOT EXISTS geo_profiles (
     created_at TEXT DEFAULT CURRENT_TIMESTAMP
 )");
 
+// «Avvisa»: il profilo diventa un'area sorvegliata, e il logger segnala ogni
+// volo seguito che ci entra (la colonna la aggiunge anche il logger all'avvio).
+$haAvvisa = false;
+$cols = $db->query("PRAGMA table_info(geo_profiles)");
+while ($c = $cols->fetchArray(SQLITE3_ASSOC)) { if ($c['name'] === 'alert') $haAvvisa = true; }
+if (!$haAvvisa) {
+    $db->exec("ALTER TABLE geo_profiles ADD COLUMN alert INTEGER NOT NULL DEFAULT 0");
+}
+
 // Gestione azioni POST
 if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     require_csrf();
@@ -33,12 +42,17 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             exit;
         }
         if ($name !== '' && $geojson !== '') {
-            $stmt = $db->prepare("INSERT INTO geo_profiles (name, note, geojson) VALUES (?, ?, ?)");
+            $stmt = $db->prepare("INSERT INTO geo_profiles (name, note, geojson, alert) VALUES (?, ?, ?, ?)");
             $stmt->bindValue(1, $name);
             $stmt->bindValue(2, $note);
             $stmt->bindValue(3, $geojson);
+            $stmt->bindValue(4, empty($_POST['alert']) ? 0 : 1, SQLITE3_INTEGER);
             $stmt->execute();
         }
+        header('Location: geofilter.php');
+        exit;
+    } elseif (isset($_POST['toggle_alert'])) {
+        $db->exec("UPDATE geo_profiles SET alert = 1 - alert WHERE id = " . (int)($_POST['id'] ?? 0));
         header('Location: geofilter.php');
         exit;
     } elseif (isset($_POST['delete_profile'])) {
@@ -127,7 +141,9 @@ $profiles = $db->query("SELECT * FROM geo_profiles ORDER BY created_at DESC");
     <?php endif; ?>
 
     <h2>🌍 Filtro Geografico</h2>
-    <p>Disegna uno o più poligoni sulla mappa, poi salvali come profilo. Potrai applicare il filtro dalla tabella.</p>
+    <p>Disegna uno o più poligoni sulla mappa, poi salvali come profilo. Potrai applicare il filtro dalla tabella.
+       Con <strong>🔔 Avvisa</strong> il profilo diventa anche un'<strong>area sorvegliata</strong>: ogni volo seguito che ci entra
+       genera un alert (uno per volo), e l'ingresso resta nella scheda del contatto e sulla mappa.</p>
 
     <!-- Mappa per disegno -->
     <div id="map"></div>
@@ -140,6 +156,7 @@ $profiles = $db->query("SELECT * FROM geo_profiles ORDER BY created_at DESC");
             <label>Nome profilo: <input type="text" name="name" required></label>
             <label>Nota: <input type="text" name="note"></label>
             <input type="hidden" name="geojson" id="geojsonInput">
+            <label><input type="checkbox" name="alert" value="1"> 🔔 Avvisa quando un volo entra</label>
             <button type="submit">Salva profilo</button>
         </form>
         <small>Disegna un poligono con il pulsante a sinistra in alto sulla mappa.</small>
@@ -162,11 +179,17 @@ $profiles = $db->query("SELECT * FROM geo_profiles ORDER BY created_at DESC");
     <div class="profile-list">
         <?php while ($p = $profiles->fetchArray(SQLITE3_ASSOC)): ?>
             <div class="profile-card">
-                <h4><?= htmlspecialchars($p['name']) ?></h4>
+                <h4><?= htmlspecialchars($p['name']) ?><?= !empty($p['alert']) ? ' <span title="Area sorvegliata: avvisa a ogni ingresso">🔔</span>' : '' ?></h4>
                 <small><?= htmlspecialchars($p['note'] ?? '') ?></small>
                 <div class="actions">
                     <a href="index.php?geofilter=<?= $p['id'] ?>" target="_blank">Applica</a>
                     <a href="geofilter.php?export=<?= (int)$p['id'] ?>">Esporta</a>
+                    <form method="post" style="display:inline;">
+                        <?= csrf_field() ?>
+                        <input type="hidden" name="toggle_alert" value="1">
+                        <input type="hidden" name="id" value="<?= $p['id'] ?>">
+                        <button type="submit" style="border:none;background:none;color:var(--ciano, #007bff);cursor:pointer;" title="<?= !empty($p['alert']) ? 'Smetti di avvisare agli ingressi' : 'Avvisa quando un volo seguito entra in quest\'area' ?>"><?= !empty($p['alert']) ? '🔕 Non avvisare' : '🔔 Avvisa' ?></button>
+                    </form>
                     <form method="post" style="display:inline;" onsubmit="return confirm('Eliminare profilo?');">
                         <?= csrf_field() ?>
                         <input type="hidden" name="delete_profile" value="1">

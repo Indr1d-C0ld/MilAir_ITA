@@ -32,6 +32,13 @@ mappa legge per la posizione viva e la traccia del volo in corso. Su disco
 (tracce.db, accanto a events.db) finisce UNA riga compressa per volo, quando il
 volo e' finito, e tutte le righe pronte in una sola transazione al massimo una
 volta l'ora (--tracce-scarico) o alla chiusura del servizio.
+
+SCHEMI. Sulle tracce in memoria si riconoscono, a ogni giro: l'ORBITA (il volo
+gira in tondo su un punto), il CIRCUITO (ippodromo piu' largo: rifornitori,
+radar volanti, pattugliamenti) e l'ingresso in un'AREA sorvegliata (un profilo
+geografico con «avvisa» attivo, da geofilter.php). Ogni schema si scrive una
+volta per volo nella tabella `schemi` di events.db (una riga, solo quando
+succede), e alert_scan.php decide se farne un avviso.
 """
 
 import argparse
@@ -111,11 +118,19 @@ def now_utc_str() -> str:
 
 def load_polygons_from_geojson(path: str):
     with open(path, "r", encoding="utf-8") as f:
-        data = json.load(f)
+        return poligoni_geojson(json.load(f))
+
+
+def poligoni_geojson(data):
+    """Poligoni [(lat, lon)] da un GeoJSON gia' letto: FeatureCollection, Feature,
+    Polygon o MultiPolygon (come geojson_polygons() di table_lib.php)."""
     polys = []
+    if isinstance(data, dict) and data.get("type") in ("Feature", "Polygon", "MultiPolygon"):
+        data = {"type": "FeatureCollection",
+                "features": [data if data["type"] == "Feature" else {"geometry": data}]}
     if isinstance(data, dict) and data.get("type") == "FeatureCollection":
         for feat in data.get("features", []):
-            geom = feat.get("geometry", {})
+            geom = feat.get("geometry") or {}
             gtype = geom.get("type")
             coords = geom.get("coordinates", [])
             if gtype == "Polygon":
@@ -356,6 +371,15 @@ SCHEMA = """
         enabled INTEGER NOT NULL DEFAULT 1,
         notify INTEGER NOT NULL DEFAULT 1
     );
+    -- Schemi riconosciuti sulle tracce: una riga per schema e per volo.
+    -- tipo: 'orbita', 'circuito', 'area' (zona = nome del profilo geografico).
+    CREATE TABLE IF NOT EXISTS schemi (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        rilevato_utc TEXT NOT NULL, hex TEXT NOT NULL, tipo TEXT NOT NULL,
+        lat REAL, lon REAL, raggio_nm REAL, minuti INTEGER, quota_ft INTEGER,
+        zona TEXT, callsign TEXT, interest TEXT
+    );
+    CREATE INDEX IF NOT EXISTS idx_schemi_hex ON schemi(hex);
 """
 
 
@@ -376,8 +400,35 @@ def apri_db(path: str) -> sqlite3.Connection:
             conn.execute(f"ALTER TABLE {table} ADD COLUMN interest TEXT")
         if "track" not in cols:
             conn.execute(f"ALTER TABLE {table} ADD COLUMN track REAL")
+    # profili geografici (li crea geofilter.php): la colonna che li rende aree sorvegliate
+    if conn.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='geo_profiles'").fetchone():
+        if "alert" not in [r[1] for r in conn.execute("PRAGMA table_info(geo_profiles)")]:
+            conn.execute("ALTER TABLE geo_profiles ADD COLUMN alert INTEGER NOT NULL DEFAULT 0")
     conn.commit()
     return conn
+
+
+def aree_sorvegliate(conn: sqlite3.Connection) -> List[Tuple[int, str, list]]:
+    """I profili geografici con «avvisa» attivo: (id, nome, poligoni). Riletti a
+    ogni giro, come le regole d'interesse."""
+    aree = []
+    try:
+        for pid, nome, geojson in conn.execute("SELECT id, name, geojson FROM geo_profiles WHERE alert = 1"):
+            try:
+                poligoni = poligoni_geojson(json.loads(geojson))
+            except (ValueError, TypeError):
+                continue
+            if poligoni:
+                aree.append((pid, nome, poligoni))
+    except sqlite3.Error:
+        pass
+    return aree
+
+
+def registra_schemi(conn: sqlite3.Connection, schemi: List[dict]) -> None:
+    with conn:
+        conn.executemany("""INSERT INTO schemi (rilevato_utc, hex, tipo, lat, lon, raggio_nm, minuti, quota_ft, zona, callsign, interest)
+                            VALUES (:quando, :hex, :tipo, :lat, :lon, :raggio, :minuti, :quota, :zona, :callsign, :interest)""", schemi)
 
 
 def serie_massima(date: List[str]) -> int:
@@ -463,6 +514,19 @@ TRACCIA_MAX_PUNTI = 720    # oltre (12 ore a un punto al minuto) si apre un altr
 TRACCIA_PASSO_NM = 0.25    # sotto questo spostamento (e 300 ft) il punto non si aggiunge
 TRACCIA_POS_VECCHIA = 90   # una posizione piu' vecchia di cosi' non e' "adesso"
 
+# Orbita e circuito: negli ultimi SCHEMA_FINESTRA secondi il volo ha percorso molta
+# strada restando in poco spazio. R = distanza massima dal centro delle posizioni,
+# L = strada percorsa: un volo dritto ha L = 2R, un giro completo L ~ 6R.
+SCHEMA_FINESTRA = 2700     # secondi guardati (un ippodromo largo si chiude in 30-40 minuti)
+SCHEMA_DURATA_MIN = 900    # ... di cui almeno questi coperti da posizioni
+SCHEMA_PUNTI_MIN = 10
+SCHEMA_STRADA_MIN = 40.0   # NM percorse nella finestra
+SCHEMA_GIRI = 5.0          # L >= SCHEMA_GIRI * R
+SCHEMA_RAGGIO_MAX = 45.0   # NM: oltre non e' piu' "sullo stesso posto"
+SCHEMA_RAGGIO_ORBITA = 10.0  # NM: entro, orbita; oltre, circuito
+SCHEMA_VELOCITA_MIN = 60   # kt: sotto e' un elicottero in hovering o un rullaggio
+SCHEMA_QUOTA_MIN_MIL = 3000  # ft: i circuiti d'addestramento attorno alle basi non contano
+
 
 def percorso_ram() -> Optional[str]:
     """La cartella in RAM (MILAIR_RAM o /run/milair). Senza, niente file vivi:
@@ -489,6 +553,7 @@ class Tracce:
         self.vivi: Dict[str, dict] = {}     # hex -> {"i": inizio, "u": ultimo visto, "int": lista, "p": [punti]}
         self.chiuse: List[dict] = []        # voli finiti, da scaricare: {"hex", "i", "int", "p", "c": chiuso alle}
         self.cambiato = False
+        self.rilevati: List[dict] = []      # schemi riconosciuti in questo giro, da registrare
         # Dopo un riavvio del servizio si riparte da dov'eravamo (la RAM resta)
         if self.f_tracce and os.path.isfile(self.f_tracce):
             try:
@@ -499,7 +564,49 @@ class Tracce:
             except Exception as e:
                 print(f"[WARN] tracce vive non rilette: {e}", file=sys.stderr, flush=True)
 
-    def aggiorna(self, adesso: float, aerei: Iterable["Aircraft"], dentro: set) -> None:
+    @staticmethod
+    def orbita(punti: List[list], militare: bool) -> Optional[dict]:
+        """Orbita o circuito nell'ultimo tratto (SCHEMA_FINESTRA secondi) della traccia?"""
+        if len(punti) < SCHEMA_PUNTI_MIN:
+            return None
+        fine = punti[-1][0]
+        finestra = [p for p in punti[-80:] if p[0] >= fine - SCHEMA_FINESTRA]
+        if len(finestra) < SCHEMA_PUNTI_MIN or fine - finestra[0][0] < SCHEMA_DURATA_MIN:
+            return None
+        if any(p[4] is not None and p[4] < SCHEMA_VELOCITA_MIN for p in finestra):
+            return None
+        quote = [p[3] for p in finestra if p[3] is not None]
+        quota = int(sum(quote) / len(quote)) if quote else None
+        if militare and quota is not None and quota < SCHEMA_QUOTA_MIN_MIL:
+            return None
+        lat = sum(p[1] for p in finestra) / len(finestra)
+        lon = sum(p[2] for p in finestra) / len(finestra)
+        raggio = max(distanza_nm(lat, lon, p[1], p[2]) for p in finestra)
+        strada = sum(distanza_nm(a[1], a[2], b[1], b[2]) for a, b in zip(finestra, finestra[1:]))
+        if strada < SCHEMA_STRADA_MIN or raggio > SCHEMA_RAGGIO_MAX or strada < SCHEMA_GIRI * raggio:
+            return None
+        return {"tipo": "orbita" if raggio <= SCHEMA_RAGGIO_ORBITA else "circuito",
+                "lat": round(lat, 4), "lon": round(lon, 4), "raggio": round(raggio, 1),
+                "minuti": int((fine - finestra[0][0]) / 60), "quota": quota, "zona": None}
+
+    def _schemi(self, ac: "Aircraft", volo: dict, aree: list) -> None:
+        """Gli schemi di questo volo dopo l'ultima posizione: ognuno una volta sola per volo."""
+        fatti = volo.setdefault("s", [])
+        base = {"quando": now_utc_str(), "hex": ac.hex, "callsign": ac.flight or None, "interest": ac.interest}
+        if "giro" not in fatti:
+            o = self.orbita(volo["p"], militare=not ac.interest)
+            if o:
+                fatti.append("giro")
+                self.rilevati.append({**base, **o})
+        for pid, nome, poligoni in aree:
+            chiave = f"area{pid}"
+            if chiave not in fatti and in_any_polygon(ac.lat, ac.lon, poligoni):
+                fatti.append(chiave)
+                self.rilevati.append({**base, "tipo": "area", "lat": round(ac.lat, 4), "lon": round(ac.lon, 4),
+                                      "raggio": None, "minuti": None, "quota": ac.alt_baro, "zona": nome})
+
+    def aggiorna(self, adesso: float, aerei: Iterable["Aircraft"], dentro: set, aree: list = ()) -> None:
+        self.rilevati = []
         for ac in aerei:
             if not ac.hex or ac.lat is None or ac.lon is None:
                 continue
@@ -524,6 +631,7 @@ class Tracce:
                           None if ac.gs is None else int(round(ac.gs)),
                           None if ac.track is None else int(round(ac.track)) % 360])
             self.cambiato = True
+            self._schemi(ac, volo, aree)
 
         for hx in [h for h, v in self.vivi.items()
                    if adesso - v["u"] > TRACCIA_PAUSA or len(v["p"]) >= TRACCIA_MAX_PUNTI]:
@@ -624,6 +732,8 @@ def main():
     ap.add_argument("--tracce-giorni", type=int, default=365,
                     help="giorni di tracce fitte da conservare (0 = sempre)")
     ap.add_argument("--no-tracce", action="store_true", help="niente tracce fitte: solo i contatti")
+    ap.add_argument("--no-schemi", action="store_true",
+                    help="niente riconoscimento di orbite, circuiti e ingressi nelle aree sorvegliate")
     args = ap.parse_args()
     zone = leggi_zone(args.zone)
     dopo = [os.path.join(qui, n.strip()) for n in args.dopo.split(",") if n.strip()]
@@ -684,8 +794,18 @@ def ciclo(args, conn, polygons, zone, dopo, last_mil_alert, tracce):
 
         dentro = {ac.hex for ac in aircraft
                   if not polygons or (ac.lat and ac.lon and in_any_polygon(ac.lat, ac.lon, polygons))}
+        schemi_nuovi = False
         if tracce:
-            tracce.aggiorna(t0, aircraft, dentro)
+            tracce.aggiorna(t0, aircraft, dentro, [] if args.no_schemi else aree_sorvegliate(conn))
+            if tracce.rilevati and not args.no_schemi:
+                try:
+                    registra_schemi(conn, tracce.rilevati)
+                    schemi_nuovi = True
+                    print(f"{len(tracce.rilevati)} schemi: " + ", ".join(
+                        f"{s['hex']} {s['callsign'] or '-'} {s['tipo']}" + (f" «{s['zona']}»" if s['zona'] else "")
+                        for s in tracce.rilevati[:8]), flush=True)
+                except sqlite3.Error as e:
+                    print(f"[WARN] Schemi non registrati: {e}", file=sys.stderr, flush=True)
             tracce.scarica(t0)
             tracce.salva_ram(t0)
         aircraft = [ac for ac in aircraft if ac.hex in dentro]
@@ -718,12 +838,16 @@ def ciclo(args, conn, polygons, zone, dopo, last_mil_alert, tracce):
                     print(f"{nuovi} contatti registrati: " + ", ".join(f"{r['hex']} {r['callsign'] or '-'}" + (f" [{r['interest']}]" if r.get("interest") else "") for r in righe[:8])
                           + (" …" if len(righe) > 8 else ""), flush=True)
                     lancia_dopo(dopo)
+                    schemi_nuovi = False        # gli avvisi li ha gia' guardati questo lancio
             except sqlite3.Error as e:
                 conn.rollback()
                 # non persi: tolti dal silenzio, si ritentano al giro successivo
                 for r in righe:
                     last_mil_alert.pop(r["hex"], None)
                 print(f"[WARN] Scrittura su database fallita, riprovo al prossimo giro: {e}", file=sys.stderr, flush=True)
+
+        if schemi_nuovi:
+            lancia_dopo(dopo)                   # uno schema senza contatti nuovi: l'avviso parte lo stesso
 
         # pulizia: hex in silenzio scaduti, perche' il dizionario non cresca senza fine
         soglia = time.time() - args.mil_cooldown

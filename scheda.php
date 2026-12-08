@@ -160,6 +160,11 @@ if ($a) {
         }
     }
 
+    // Schemi di volo riconosciuti dal logger (orbite, circuiti, ingressi nelle aree sorvegliate)
+    $schemi = scheda_righe($db, "SELECT tipo, rilevato_utc, lat, lon, raggio_nm, minuti, quota_ft, zona
+            FROM schemi WHERE hex = :hex ORDER BY id DESC LIMIT 30", $hex);
+    $nomiSchema = ['orbita' => '🌀 Orbita', 'circuito' => '🌀 Circuito', 'area' => '📍 Ingresso in area'];
+
     // In volo adesso? (posizioni vive in RAM, aggiornate dal logger a ogni giro)
     $inVolo = null;
     $vive = is_file(POSIZIONI_VIVE_PATH) ? json_decode((string)@file_get_contents(POSIZIONI_VIVE_PATH), true) : null;
@@ -177,7 +182,7 @@ if ($a) {
         while ($riga = $r->fetchArray(SQLITE3_ASSOC)) $alert[] = $riga;
     }
     $tipiAlert = ['watchlist' => '❓ Watchlist', 'emergency_squawk' => '🚨 Squawk emergenza', 'rare_contact' => '✨ Contatto raro',
-                  'custom_rule' => '🎯 Regola', 'interest' => "◆ Volo d'interesse"];
+                  'custom_rule' => '🎯 Regola', 'interest' => "◆ Volo d'interesse", 'pattern' => '🌀 Schema di volo'];
 
     $primo = scheda_epoch($a['first_seen_utc']);
     $ultimo = max(scheda_epoch($a['last_seen_utc']), $inVolo['t'] ?? 0);
@@ -185,6 +190,7 @@ if ($a) {
     $datiMappa = [
         'hex' => $hex, 'lat' => $inVolo['lat'] ?? $a['lat'], 'lon' => $inVolo['lon'] ?? $a['lon'],
         'prua' => $inVolo['prua'] ?? $a['track'], 'interesse' => !empty($a['interest']),
+        'schemi' => array_values(array_filter($schemi, fn($s) => $s['lat'] !== null)),
     ];
 } elseif ($hex !== '') {
     http_response_code(404);
@@ -404,6 +410,29 @@ $e = fn($s) => htmlspecialchars((string)$s);
             <?php endif; ?>
         </div>
 
+        <div class="riquadro">
+            <h3>Schemi di volo · orbite, circuiti, aree sorvegliate</h3>
+            <?php if (!$schemi): ?>
+                <p class="vuoto-msg">Nessuno finora. Si riconoscono sulle tracce fitte: un'orbita o un circuito quando il volo
+                   gira a lungo sullo stesso posto, un ingresso quando entra in un profilo geografico con «Avvisa».</p>
+            <?php else: ?>
+            <div class="scorri"><table>
+                <thead><tr><th>Quando</th><th>Schema</th><th>Dove</th><th>Quota</th></tr></thead>
+                <tbody>
+                <?php foreach ($schemi as $s): ?>
+                    <tr>
+                        <td><?= $e(scheda_data(scheda_epoch($s['rilevato_utc']))) ?></td>
+                        <td><?= $e($nomiSchema[$s['tipo']] ?? $s['tipo']) ?><?= $s['zona'] ? ' «' . $e($s['zona']) . '»' : '' ?></td>
+                        <td><?= $s['tipo'] === 'area' ? $e(round((float)$s['lat'], 2) . ', ' . round((float)$s['lon'], 2))
+                                 : $e((int)$s['minuti'] . ' min entro ' . round((float)$s['raggio_nm']) . ' NM da ' . round((float)$s['lat'], 2) . ', ' . round((float)$s['lon'], 2)) ?></td>
+                        <td><?= $s['quota_ft'] !== null ? $e(number_format((float)$s['quota_ft'], 0, ',', '.')) . ' ft' : '—' ?></td>
+                    </tr>
+                <?php endforeach; ?>
+                </tbody>
+            </table></div>
+            <?php endif; ?>
+        </div>
+
         <?php if (is_logged_in()): ?>
         <div class="riquadro">
             <h3>Alert di questo contatto</h3>
@@ -448,6 +477,16 @@ $e = fn($s) => htmlspecialchars((string)$s);
                 html: `<svg viewBox="0 0 24 24" width="28" height="28"><path d="${sagoma}" fill="#f2a33a" stroke="#0a0f14" stroke-width="1.1"${dati.prua == null ? '' : ` transform="rotate(${Math.round(dati.prua)} 12 12)"`}/></svg>`
             })}).addTo(mappa);
         }
+
+        // Orbite e circuiti riconosciuti: il cerchio dentro cui il volo e' rimasto
+        (dati.schemi || []).forEach(s => {
+            if (s.tipo === 'area') {
+                L.circleMarker([s.lat, s.lon], {radius: 5, color: '#5cc8ff', weight: 2, fillOpacity: .3}).bindPopup('📍 Ingresso in area').addTo(mappa);
+            } else {
+                L.circle([s.lat, s.lon], {radius: Math.max(2, s.raggio_nm) * 1852, color: '#f2a33a', weight: 1.5,
+                    dashArray: s.tipo === 'circuito' ? '8, 6' : null, fillOpacity: .06}).bindPopup('🌀 ' + s.tipo + ', ' + s.minuti + ' min').addTo(mappa);
+            }
+        });
 
         function quando(t) {
             return new Date(t * 1000).toLocaleString('it-IT', {timeZone: 'Europe/Rome', day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit'});
