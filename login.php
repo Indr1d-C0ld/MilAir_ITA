@@ -24,10 +24,10 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
 $next = safe_local_url($_GET['next'] ?? $_POST['next'] ?? '');
 ?>
 <!DOCTYPE html>
-<html lang="it">
+<html lang="<?= milair_lingua() ?>">
 <head>
     <meta charset="UTF-8"><meta name="viewport" content="width=device-width, initial-scale=1">
-    <title>Accedi – MILAIR ITA</title>
+    <title><?= t('Accedi – MILAIR ITA') ?></title>
     <link rel="stylesheet" href="style.css">
     <style>
         .login-box { max-width: 380px; margin: 80px auto; background: #fff; border: 1px solid #dee2e6; border-radius: 10px; padding: 30px; box-shadow: 0 4px 15px rgba(0,0,0,0.08); }
@@ -40,24 +40,24 @@ $next = safe_local_url($_GET['next'] ?? $_POST['next'] ?? '');
     <link rel="stylesheet" href="tema.css?v=<?= (int)@filemtime(__DIR__ . '/tema.css') ?>">
 </head>
 <body>
-    <div class="classifica">Non classificato // Fonti aperte · dati ADS-B pubblici</div>
+    <div class="classifica"><?= t('Non classificato // Fonti aperte · dati ADS-B pubblici') ?></div>
     <div class="login-box">
-        <h2>Accedi a MILAIR <span style="color:var(--ambra,#f2a33a)">ITA</span></h2>
+        <h2><?= t('Accedi a MILAIR') ?> <span style="color:var(--ambra,#f2a33a)">ITA</span></h2>
         <?php if ($error): ?>
             <div class="login-error"><?= htmlspecialchars($error) ?></div>
         <?php endif; ?>
         <form method="post">
             <?= csrf_field() ?>
             <input type="hidden" name="next" value="<?= htmlspecialchars($next) ?>">
-            <label>Username
+            <label><?= t('Username') ?>
                 <input type="text" name="username" required autofocus>
             </label>
-            <label>Password
+            <label><?= t('Password') ?>
                 <input type="password" name="password" required>
             </label>
-            <button type="submit">Accedi</button>
+            <button type="submit"><?= t('Accedi') ?></button>
         </form>
-        <p style="text-align:center;margin-top:16px;"><a href="index.php">← Torna alla tabella pubblica</a></p>
+        <p style="text-align:center;margin-top:16px;"><a href="index.php"><?= t('← Torna alla tabella pubblica') ?></a></p>
     </div>
 </body>
 </html>

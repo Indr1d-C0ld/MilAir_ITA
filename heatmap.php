@@ -40,10 +40,10 @@ while ($row = $res->fetchArray(SQLITE3_ASSOC)) {
 }
 $pointsJson = json_encode($points);
 
-$pageTitle = $hexFilter !== '' ? 'Heatmap — HEX ' . strtoupper($hexFilter) : 'Heatmap Voli Militari';
+$pageTitle = $hexFilter !== '' ? 'Heatmap — HEX ' . strtoupper($hexFilter) : t('Heatmap Voli Militari');
 ?>
 <!DOCTYPE html>
-<html lang="it">
+<html lang="<?= milair_lingua() ?>">
 <head>
     <meta charset="UTF-8"><meta name="viewport" content="width=device-width, initial-scale=1">
     <title><?= htmlspecialchars($pageTitle) ?></title>
@@ -157,8 +157,8 @@ $pageTitle = $hexFilter !== '' ? 'Heatmap — HEX ' . strtoupper($hexFilter) : '
 
     <?php if ($hexFilter !== ''): ?>
     <div class="hex-filter-banner">
-        🎯 Heatmap singolo contatto: <strong><?= htmlspecialchars(strtoupper($hexFilter)) ?></strong>
-        <a href="heatmap.php">✖ Vedi heatmap globale</a>
+        <?= t('🎯 Heatmap singolo contatto:') ?> <strong><?= htmlspecialchars(strtoupper($hexFilter)) ?></strong>
+        <a href="heatmap.php"><?= t('✖ Vedi heatmap globale') ?></a>
     </div>
     <?php endif; ?>
 
@@ -166,40 +166,41 @@ $pageTitle = $hexFilter !== '' ? 'Heatmap — HEX ' . strtoupper($hexFilter) : '
     <div class="time-controls dock" id="dock">
         <div class="dock-barra">
             <div class="quick-buttons">
-                <a href="#" data-period="today">Oggi</a>
-                <a href="#" data-period="week" class="attivo">7 giorni</a>
-                <a href="#" data-period="month">Mese</a>
-                <a href="#" data-period="year">Anno</a>
-                <a href="#" data-period="all">Sempre</a>
+                <a href="#" data-period="today"><?= t('Oggi') ?></a>
+                <a href="#" data-period="week" class="attivo"><?= t('7 giorni') ?></a>
+                <a href="#" data-period="month"><?= t('Mese') ?></a>
+                <a href="#" data-period="year"><?= t('Anno') ?></a>
+                <a href="#" data-period="all"><?= t('Sempre') ?></a>
             </div>
             <span id="periodStatus" class="period-status"></span>
-            <button type="button" class="dock-apri" id="dockApri" aria-expanded="true" aria-controls="dockCorpo">Filtri</button>
+            <button type="button" class="dock-apri" id="dockApri" aria-expanded="true" aria-controls="dockCorpo"><?= t('Filtri') ?></button>
         </div>
         <div class="dock-corpo" id="dockCorpo">
-            <label>Unità:
+            <label><?= t('Unità:') ?>
                 <select id="timeUnit">
-                    <option value="hours">Ore</option>
-                    <option value="days" selected>Giorni</option>
-                    <option value="weeks">Settimane</option>
-                    <option value="months">Mesi</option>
+                    <option value="hours"><?= t('Ore') ?></option>
+                    <option value="days" selected><?= t('Giorni') ?></option>
+                    <option value="weeks"><?= t('Settimane') ?></option>
+                    <option value="months"><?= t('Mesi') ?></option>
                 </select>
             </label>
-            <label>Periodo:
+            <label><?= t('Periodo:') ?>
                 <input type="range" id="timeSlider" min="1" max="3650" value="7">
                 <span id="sliderValue">7</span>
             </label>
             <?php if ($hexFilter === ''): ?>
-            <label>Contatti:
+            <label><?= t('Contatti:') ?>
                 <select id="tipoContatti">
-                    <option value="mil" selected>Solo militari</option>
-                    <option value="int">Solo d'interesse</option>
-                    <option value="">Tutti</option>
+                    <option value="mil" selected><?= t('Solo militari') ?></option>
+                    <option value="int"><?= t('Solo d\'interesse') ?></option>
+                    <option value=""><?= t('Tutti') ?></option>
                 </select>
             </label>
             <?php endif; ?>
         </div>
     </div>
 
+    <?= lingua_script(['Nessun punto nel periodo selezionato', 'posizione', 'posizioni']) ?>
     <script>
         const map = L.map('map').setView([42.5, 12.5], 6);
         // Tile: tile.openstreetmap.org blocca ormai questo traffico (403 policy
@@ -281,8 +282,8 @@ $pageTitle = $hexFilter !== '' ? 'Heatmap — HEX ' . strtoupper($hexFilter) : '
             // Messaggio nel pannello invece di alert(), che trascinando lo slider su
             // un periodo vuoto si ripresentava a ogni passo.
             document.getElementById('periodStatus').textContent = filtered.length === 0
-                ? 'Nessun punto nel periodo selezionato'
-                : filtered.length.toLocaleString('it-IT') + (filtered.length === 1 ? ' posizione' : ' posizioni');
+                ? tr('Nessun punto nel periodo selezionato')
+                : filtered.length.toLocaleString(LOCALE) + ' ' + (filtered.length === 1 ? tr('posizione') : tr('posizioni'));
         }
 
         document.querySelectorAll('.quick-buttons a').forEach(btn => {

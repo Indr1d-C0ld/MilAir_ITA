@@ -74,10 +74,10 @@ function favSortLink($columnKey, $label, $currentSort, $currentOrder, $getParams
 }
 ?>
 <!DOCTYPE html>
-<html lang="it">
+<html lang="<?= milair_lingua() ?>">
 <head>
     <meta charset="UTF-8"><meta name="viewport" content="width=device-width, initial-scale=1">
-    <title>Preferiti – MILAIR ITA</title>
+    <title><?= t('Preferiti – MILAIR ITA') ?></title>
     <link rel="stylesheet" href="style.css">
     <?php if (is_logged_in()): ?>
     <meta name="csrf-token" content="<?= htmlspecialchars(csrf_token()) ?>">
@@ -89,35 +89,35 @@ function favSortLink($columnKey, $label, $currentSort, $currentOrder, $getParams
 <body>
     <?php render_nav('favorites.php'); ?>
 
-    <h2>⭐ Contatti Preferiti</h2>
+    <h2><?= t('⭐ Contatti Preferiti') ?></h2>
 
     <form method="get" class="filter-bar">
-        <label>Cerca: <input type="text" name="q" placeholder="hex, callsign, reg, modello, nota..." value="<?= htmlspecialchars($search) ?>"></label>
-        <label>Rarità:
+        <label><?= t('Cerca:') ?> <input type="text" name="q" placeholder="<?= t('hex, callsign, reg, modello, nota...') ?>" value="<?= htmlspecialchars($search) ?>"></label>
+        <label><?= t('Rarità:') ?>
             <select name="rarity">
-                <option value="">Tutte</option>
+                <option value=""><?= t('Tutte') ?></option>
                 <?php foreach ($rarities as $r): ?>
                     <option value="<?= htmlspecialchars($r) ?>" <?= $rarityFilter === $r ? 'selected' : '' ?>><?= htmlspecialchars($r) ?></option>
                 <?php endforeach; ?>
             </select>
         </label>
-        <button type="submit">Filtra</button>
-        <a href="favorites.php" class="btn">Reset</a>
-        <span style="margin-left:auto;color:#6c757d;font-size:0.9em;"><?= count($rows) ?> risultati</span>
+        <button type="submit"><?= t('Filtra') ?></button>
+        <a href="favorites.php" class="btn"><?= t('Reset') ?></a>
+        <span style="margin-left:auto;color:#6c757d;font-size:0.9em;"><?= t('%d risultati', count($rows)) ?></span>
     </form>
 
     <div class="table-scroll">
     <table>
         <thead>
             <tr>
-                <th><?= favSortLink('hex', 'HEX', $sort, $order, $getParams) ?></th>
-                <th><?= favSortLink('callsign', 'Callsign', $sort, $order, $getParams) ?></th>
-                <th><?= favSortLink('reg', 'Reg', $sort, $order, $getParams) ?></th>
-                <th><?= favSortLink('model_t', 'Modello', $sort, $order, $getParams) ?></th>
-                <th><?= favSortLink('rarity', 'Rarità', $sort, $order, $getParams) ?></th>
-                <th><?= favSortLink('seen', 'Prima/Ultima', $sort, $order, $getParams) ?></th>
-                <th><?= favSortLink('fav_note', 'Nota preferito', $sort, $order, $getParams) ?></th>
-                <th><?= favSortLink('created_at', 'Aggiunto il', $sort, $order, $getParams) ?></th>
+                <th><?= favSortLink('hex', t('HEX'), $sort, $order, $getParams) ?></th>
+                <th><?= favSortLink('callsign', t('Callsign'), $sort, $order, $getParams) ?></th>
+                <th><?= favSortLink('reg', t('Reg'), $sort, $order, $getParams) ?></th>
+                <th><?= favSortLink('model_t', t('Modello'), $sort, $order, $getParams) ?></th>
+                <th><?= favSortLink('rarity', t('Rarità'), $sort, $order, $getParams) ?></th>
+                <th><?= favSortLink('seen', t('Prima/Ultima'), $sort, $order, $getParams) ?></th>
+                <th><?= favSortLink('fav_note', t('Nota preferito'), $sort, $order, $getParams) ?></th>
+                <th><?= favSortLink('created_at', t('Aggiunto il'), $sort, $order, $getParams) ?></th>
                 <th></th>
             </tr>
         </thead>
@@ -137,28 +137,29 @@ function favSortLink($columnKey, $label, $currentSort, $currentOrder, $getParams
                         <span class="fav-note"><?= htmlspecialchars($row['fav_note']) ?></span>
                     <?php endif; ?>
                     <?php if (is_logged_in()): ?>
-                        <a href="edit_favorite.php?hex=<?= urlencode($row['hex']) ?>" title="Modifica nota preferito" style="font-size:0.8em;">✏️</a>
+                        <a href="edit_favorite.php?hex=<?= urlencode($row['hex']) ?>" title="<?= t('Modifica nota preferito') ?>" style="font-size:0.8em;">✏️</a>
                     <?php endif; ?>
                 </td>
                 <td><?= htmlspecialchars($row['created_at'] ?? '') ?></td>
                 <td>
                     <?php if (is_logged_in()): ?>
-                        <a href="#" onclick="removeFavorite('<?= htmlspecialchars($row['hex'], ENT_QUOTES) ?>', this); return false;" title="Rimuovi dai preferiti">✖</a>
+                        <a href="#" onclick="removeFavorite('<?= htmlspecialchars($row['hex'], ENT_QUOTES) ?>', this); return false;" title="<?= t('Rimuovi dai preferiti') ?>">✖</a>
                     <?php endif; ?>
                 </td>
             </tr>
         <?php endforeach; ?>
         <?php if (empty($rows)): ?>
-            <tr><td colspan="9" style="text-align:center;color:#6c757d;">Nessun risultato per il filtro corrente.</td></tr>
+            <tr><td colspan="9" style="text-align:center;color:#6c757d;"><?= t('Nessun risultato per il filtro corrente.') ?></td></tr>
         <?php endif; ?>
         </tbody>
     </table>
     </div>
 
     <?php if (is_logged_in()): ?>
+    <?= lingua_script(['Rimuovere questo contatto dai preferiti?', 'Errore:', 'operazione non riuscita', 'Errore di rete.']) ?>
     <script>
         function removeFavorite(hex, link) {
-            if (!confirm('Rimuovere questo contatto dai preferiti?')) return;
+            if (!confirm(tr('Rimuovere questo contatto dai preferiti?'))) return;
             const csrf = document.querySelector('meta[name="csrf-token"]').content;
             fetch('toggle_favorite.php', {
                 method: 'POST',
@@ -170,10 +171,10 @@ function favSortLink($columnKey, $label, $currentSort, $currentOrder, $getParams
                 if (data.ok) {
                     link.closest('tr').remove();
                 } else {
-                    alert('Errore: ' + (data.error || 'operazione non riuscita'));
+                    alert(tr('Errore:') + ' ' + (data.error || tr('operazione non riuscita')));
                 }
             })
-            .catch(() => alert('Errore di rete.'));
+            .catch(() => alert(tr('Errore di rete.')));
         }
     </script>
     <?php endif; ?>

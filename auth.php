@@ -1,5 +1,6 @@
 <?php
 require_once __DIR__ . '/percorsi.php';
+require_once __DIR__ . '/lingua_lib.php'; // t(): italiano e inglese nelle pagine pubbliche
 /**
  * Nucleo condiviso di autenticazione, autorizzazione e CSRF
  * per l'intera piattaforma MILAIR ITA.
@@ -320,7 +321,7 @@ function attempt_login(string $username, string $password): array {
     $db = get_auth_db();
     $ip = $_SERVER['REMOTE_ADDR'] ?? '';
     $username = trim($username);
-    $genericError = 'Credenziali non valide.';
+    $genericError = t('Credenziali non valide.');
 
     $stmt = $db->prepare("SELECT COUNT(*) AS c FROM login_attempts WHERE username = ? AND success = 0 AND created_at > datetime('now','-15 minutes')");
     $stmt->bindValue(1, $username);
@@ -563,22 +564,22 @@ function stato_raccolta(): array {
 function render_nav(string $current = ''): void {
     $user = current_user();
     $links = [
-        'index.php'     => ['tabella', 'Tabella'],
-        'map.php'       => ['mappa', 'Mappa'],
-        'heatmap.php'   => ['heatmap', 'Heatmap'],
-        'stats.php'     => ['statistiche', 'Statistiche'],
-        'diary.php'     => ['diario', 'Diario'],
-        'favorites.php' => ['favoriti', 'Favoriti'],
+        'index.php'     => ['tabella', t('Tabella')],
+        'map.php'       => ['mappa', t('Mappa')],
+        'heatmap.php'   => ['heatmap', t('Heatmap')],
+        'stats.php'     => ['statistiche', t('Statistiche')],
+        'diary.php'     => ['diario', t('Diario')],
+        'favorites.php' => ['favoriti', t('Favoriti')],
     ];
     if ($user) {
-        $links['rules.php']     = ['regole', 'Regole'];
-        $links['geofilter.php'] = ['geofiltro', 'Filtro geografico'];
+        $links['rules.php']     = ['regole', t('Regole')];
+        $links['geofilter.php'] = ['geofiltro', t('Filtro geografico')];
     } else {
-        $links['richieste.php'] = ['richieste', 'Richieste'];
+        $links['richieste.php'] = ['richieste', t('Richieste')];
     }
     if ($user && $user['role'] === 'admin') {
-        $links['admin_users.php']     = ['utenti', 'Utenti'];
-        $links['admin_richieste.php'] = ['posta', 'Richieste'];
+        $links['admin_users.php']     = ['utenti', t('Utenti')];
+        $links['admin_richieste.php'] = ['posta', t('Richieste')];
     }
 
     $v = @filemtime(__DIR__ . '/tema.css') ?: 1;
@@ -595,12 +596,12 @@ function render_nav(string $current = ''): void {
         $min = max(0, (int)floor((time() - $t) / 60));
         $spia = $min <= 15 ? 'verde' : ($min <= 180 ? 'ambra' : 'grigia');
         $ultimo = gmdate('H:i', $t) . 'Z';
-        $fa = $min < 60 ? "$min min fa" : ($min < 2880 ? floor($min / 60) . ' h fa' : floor($min / 1440) . ' g fa');
+        $fa = $min < 60 ? t('%d min fa', $min) : ($min < 2880 ? t('%d h fa', floor($min / 60)) : t('%d g fa', floor($min / 1440)));
     }
 
-    echo '<div class="classifica">Non classificato // Fonti aperte · dati ADS-B pubblici</div>';
+    echo '<div class="classifica">' . t('Non classificato // Fonti aperte · dati ADS-B pubblici') . '</div>';
     echo '<header class="milair-testata">';
-    echo '<a class="marchio" href="index.php" title="MilAir ITA — tabella dei contatti">'
+    echo '<a class="marchio" href="index.php" title="' . t('MilAir ITA — tabella dei contatti') . '">'
         . '<svg class="radar" viewBox="0 0 40 40" aria-hidden="true">'
         . '<defs><linearGradient id="radarSpazzata" x1="0" y1="0" x2="1" y2="0"><stop offset="0" stop-color="#3ddc97" stop-opacity="0"/><stop offset="1" stop-color="#3ddc97" stop-opacity=".55"/></linearGradient></defs>'
         . '<circle cx="20" cy="20" r="18.5" fill="#0b1712" stroke="#2c4255"/>'
@@ -610,18 +611,18 @@ function render_nav(string $current = ''): void {
         . '<circle cx="27.5" cy="11" r="1.9" fill="#f2a33a"/><circle cx="12" cy="26" r="1.4" fill="#3ddc97"/>'
         . '</svg>'
         . '<span><span class="marchio-nome">MILAIR<b>ITA</b></span>'
-        . '<span class="marchio-sotto">Traffico aereo militare sull\'Italia · sorveglianza ADS-B</span></span></a>';
+        . '<span class="marchio-sotto">' . t("Traffico aereo militare sull'Italia · sorveglianza ADS-B") . '</span></span></a>';
     echo '<div class="cruscotto">';
-    echo '<span title="Ultimo contatto registrato (ora Zulu)"><i class="spia ' . $spia . '"></i>ULTIMO <b>' . htmlspecialchars($ultimo) . '</b>'
+    echo '<span title="' . t('Ultimo contatto registrato (ora Zulu)') . '"><i class="spia ' . $spia . '"></i>' . t('ULTIMO') . ' <b>' . htmlspecialchars($ultimo) . '</b>'
         . ($fa !== '' ? ' ' . htmlspecialchars($fa) : '') . '</span>';
     if ($stato['oggi'] !== null) {
-        echo '<span title="Velivoli distinti visti oggi (giorno italiano)">OGGI <b>' . (int)$stato['oggi'] . '</b> velivoli</span>';
+        echo '<span title="' . t('Velivoli distinti visti oggi (giorno italiano)') . '">' . t('OGGI <b>%d</b> velivoli', (int)$stato['oggi']) . '</span>';
     }
-    echo '<span class="orologio-zulu" title="Ora Zulu (UTC)"><b data-orologio="Z">' . gmdate('H:i:s') . '</b>Z</span>';
-    echo '<span class="orologio-locale" title="Ora italiana"><b data-orologio="L">' . date('H:i') . '</b>LT</span>';
+    echo '<span class="orologio-zulu" title="' . t('Ora Zulu (UTC)') . '"><b data-orologio="Z">' . gmdate('H:i:s') . '</b>Z</span>';
+    echo '<span class="orologio-locale" title="' . t('Ora italiana') . '"><b data-orologio="L">' . date('H:i') . '</b>LT</span>';
     echo '</div></header>';
 
-    echo '<nav class="nav-links" aria-label="Sezioni">';
+    echo '<nav class="nav-links" aria-label="' . t('Sezioni') . '">';
     echo '<div class="nav-links-primary">';
     foreach ($links as $href => [$icona, $etichetta]) {
         $attivo = ($href === $current) ? ' class="attivo" aria-current="page"' : '';
@@ -632,10 +633,21 @@ function render_nav(string $current = ''): void {
     if ($user && (ROLE_RANK[$user['role']] ?? 0) >= ROLE_RANK['collaboratore']) {
         render_alert_bell();
     }
+    // Italiano o inglese: lingua.php ricorda la scelta e torna a questa pagina
+    $qui = basename((string)($_SERVER['SCRIPT_NAME'] ?? 'index.php'));
+    $qs = (string)($_SERVER['QUERY_STRING'] ?? '');
+    $ritorno = rawurlencode($qui . ($qs !== '' ? '?' . $qs : ''));
+    echo '<span class="lingue" role="group" aria-label="' . t('Lingua') . '">';
+    foreach (['it' => 'Italiano', 'en' => 'English'] as $codice => $nome) {
+        $attiva = milair_lingua() === $codice;
+        echo '<a href="lingua.php?l=' . $codice . '&amp;next=' . $ritorno . '" hreflang="' . $codice . '" title="' . $nome . '"'
+           . ($attiva ? ' class="attiva" aria-current="true"' : '') . ' rel="nofollow">' . strtoupper($codice) . '</a>';
+    }
+    echo '</span>';
     if ($user) {
-        echo '<a href="logout.php">' . icona('esci') . '<span class="etichetta">Esci · ' . htmlspecialchars($user['display_name']) . '</span></a>';
+        echo '<a href="logout.php">' . icona('esci') . '<span class="etichetta">' . t('Esci') . ' · ' . htmlspecialchars($user['display_name']) . '</span></a>';
     } else {
-        echo '<a href="login.php">' . icona('accedi') . '<span class="etichetta">Accedi</span></a>';
+        echo '<a href="login.php">' . icona('accedi') . '<span class="etichetta">' . t('Accedi') . '</span></a>';
     }
     echo '</div>'; // .nav-links-secondary
     echo '</nav>'; // .nav-links

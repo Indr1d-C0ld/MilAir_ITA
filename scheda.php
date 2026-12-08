@@ -67,7 +67,7 @@ function scheda_immagine(string $cartella, string $nome, array $estensioni): ?st
 }
 function scheda_durata(int $secondi): string {
     $m = (int)round($secondi / 60);
-    return $m < 60 ? $m . ' min' : intdiv($m, 60) . ' h ' . str_pad((string)($m % 60), 2, '0', STR_PAD_LEFT);
+    return $m < 60 ? $m . ' min' : intdiv($m, 60) . ' h ' . str_pad((string)($m % 60), 2, '0', STR_PAD_LEFT); // min e h valgono nelle due lingue
 }
 
 $colInteresse = interesse_disponibile($db) ? 'a.interest' : 'NULL';
@@ -106,10 +106,10 @@ if ($a) {
     // Immagini
     $modello = (string)($a['model_t'] ?? '');
     $immagini = array_filter([
-        'Foto di questo velivolo' => scheda_immagine('fdbphotos', $a['hex'], ['jpg']),
-        'Foto del modello'        => scheda_immagine('photos', $modello, ['jpg']),
-        'Silhouette'              => scheda_immagine('silhouettes', $modello, ['bmp', 'png', 'svg', 'gif']),
-        'Disegno tecnico'         => scheda_immagine('drawings', $modello, ['jpg']),
+        t('Foto di questo velivolo') => scheda_immagine('fdbphotos', $a['hex'], ['jpg']),
+        t('Foto del modello')        => scheda_immagine('photos', $modello, ['jpg']),
+        t('Silhouette')              => scheda_immagine('silhouettes', $modello, ['bmp', 'png', 'svg', 'gif']),
+        t('Disegno tecnico')         => scheda_immagine('drawings', $modello, ['jpg']),
     ]);
 
     // Registrazioni: numeri d'insieme, e le piu' recenti
@@ -163,7 +163,7 @@ if ($a) {
     // Schemi di volo riconosciuti dal logger (orbite, circuiti, ingressi nelle aree sorvegliate)
     $schemi = scheda_righe($db, "SELECT tipo, rilevato_utc, lat, lon, raggio_nm, minuti, quota_ft, zona
             FROM schemi WHERE hex = :hex ORDER BY id DESC LIMIT 30", $hex);
-    $nomiSchema = ['orbita' => '🌀 Orbita', 'circuito' => '🌀 Circuito', 'area' => '📍 Ingresso in area'];
+    $nomiSchema = ['orbita' => t('🌀 Orbita'), 'circuito' => t('🌀 Circuito'), 'area' => t('📍 Ingresso in area')];
 
     // In volo adesso? (posizioni vive in RAM, aggiornate dal logger a ogni giro)
     $inVolo = null;
@@ -181,6 +181,7 @@ if ($a) {
         $r = $st->execute();
         while ($riga = $r->fetchArray(SQLITE3_ASSOC)) $alert[] = $riga;
     }
+    // etichette e titoli degli alert restano in italiano: e' una sezione riservata
     $tipiAlert = ['watchlist' => '❓ Watchlist', 'emergency_squawk' => '🚨 Squawk emergenza', 'rare_contact' => '✨ Contatto raro',
                   'custom_rule' => '🎯 Regola', 'interest' => "◆ Volo d'interesse", 'pattern' => '🌀 Schema di volo'];
 
@@ -198,10 +199,10 @@ if ($a) {
 $e = fn($s) => htmlspecialchars((string)$s);
 ?>
 <!DOCTYPE html>
-<html lang="it">
+<html lang="<?= milair_lingua() ?>">
 <head>
     <meta charset="UTF-8"><meta name="viewport" content="width=device-width, initial-scale=1">
-    <title><?= $a ? $e($nome) . ' · ' . strtoupper($hex) . ' – scheda del contatto' : 'Scheda del contatto' ?> – MILAIR ITA</title>
+    <title><?= $a ? $e($nome) . ' · ' . strtoupper($hex) . ' – ' . t('scheda del contatto') : t('Scheda del contatto') ?> – MILAIR ITA</title>
     <link rel="stylesheet" href="leaflet/leaflet.css" />
     <link rel="stylesheet" href="style.css">
     <script src="leaflet/leaflet.js"></script>
@@ -246,10 +247,10 @@ $e = fn($s) => htmlspecialchars((string)$s);
     <?php render_nav(''); ?>
 
 <?php if (!$a): ?>
-    <h2>Scheda del contatto</h2>
-    <p><?= $hex === '' ? 'Indicare un hex valido (sei cifre esadecimali), ad esempio <code>scheda.php?hex=33ff01</code>.'
-                       : 'Nessun contatto con hex <strong>' . $e(strtoupper($hex)) . '</strong> in archivio.' ?></p>
-    <p><a class="btn" href="index.php">Torna alla tabella</a></p>
+    <h2><?= t('Scheda del contatto') ?></h2>
+    <p><?= $hex === '' ? t('Indicare un hex valido (sei cifre esadecimali), ad esempio <code>scheda.php?hex=33ff01</code>.')
+                       : t('Nessun contatto con hex <strong>%s</strong> in archivio.', $e(strtoupper($hex))) ?></p>
+    <p><a class="btn" href="index.php"><?= t('Torna alla tabella') ?></a></p>
 <?php else: ?>
 
     <div class="scheda-testa">
@@ -257,22 +258,21 @@ $e = fn($s) => htmlspecialchars((string)$s);
         <h2><?= $e($nome) ?></h2>
         <?= getFlagHtml($paese) ?>
         <?php if ($operatore): ?>
-            <a href="index.php?<?= http_build_query(['operator' => $operatore]) ?>" title="Tutti i contatti dell'operatore <?= $e($operatore) ?>">
+            <a href="index.php?<?= http_build_query(['operator' => $operatore]) ?>" title="<?= t("Tutti i contatti dell'operatore %s", $e($operatore)) ?>">
                 <?php if ($logoOperatore): ?><img src="<?= $e($logoOperatore) ?>" class="op-logo" alt=""><?php endif; ?> <?= $e($operatore) ?></a>
         <?php endif; ?>
         <span class="rarity-<?= $e($rarita) ?>"><?= $e($rarita) ?></span>
-        <?php if (!empty($a['interest'])): ?><span class="distintivo-interesse" title="Volo d'interesse: non militare per adsb.fi, seguito per scelta">◆ <?= $e($a['interest']) ?></span><?php endif; ?>
-        <?php if ($contrassegno): ?><span title="Contrassegno dell'analista"><?= $e($contrassegno) ?></span><?php endif; ?>
-        <?php if ($preferito): ?><span title="Nei preferiti">⭐</span><?php endif; ?>
-        <?php if ($corretto): ?><span title="Dati corretti a mano da un collaboratore">🛠️</span><?php endif; ?>
-        <?php if ($inVolo): ?><span class="vivo">● in volo ora</span><?php endif; ?>
+        <?php if (!empty($a['interest'])): ?><span class="distintivo-interesse" title="<?= t('Volo d\'interesse: non militare per adsb.fi, seguito per scelta') ?>">◆ <?= $e($a['interest']) ?></span><?php endif; ?>
+        <?php if ($contrassegno): ?><span title="<?= t('Contrassegno dell\'analista') ?>"><?= $e($contrassegno) ?></span><?php endif; ?>
+        <?php if ($preferito): ?><span title="<?= t('Nei preferiti') ?>">⭐</span><?php endif; ?>
+        <?php if ($corretto): ?><span title="<?= t('Dati corretti a mano da un collaboratore') ?>">🛠️</span><?php endif; ?>
+        <?php if ($inVolo): ?><span class="vivo"><?= t('● in volo ora') ?></span><?php endif; ?>
     </div>
     <p class="scheda-sotto">
-        Reg <strong><?= $e($a['reg'] ?: '—') ?></strong> ·
-        Modello <strong><?= $e($modello ?: '—') ?></strong> ·
-        Squawk <?php if (isset(SCHEDA_SQUAWK_EMERGENZA[$squawk])): ?><span class="squawk-emergency" title="<?= $e(SCHEDA_SQUAWK_EMERGENZA[$squawk]) ?>">⚠️ <?= $e($squawk) ?></span><?php else: ?><strong><?= $e($squawk ?: '—') ?></strong><?php endif; ?>
+        Reg <strong><?= $e($a['reg'] ?: '—') ?></strong> · <?= t('Modello') ?> <strong><?= $e($modello ?: '—') ?></strong> ·
+        Squawk <?php if (isset(SCHEDA_SQUAWK_EMERGENZA[$squawk])): ?><span class="squawk-emergency" title="<?= $e(t(SCHEDA_SQUAWK_EMERGENZA[$squawk])) ?>">⚠️ <?= $e($squawk) ?></span><?php else: ?><strong><?= $e($squawk ?: '—') ?></strong><?php endif; ?>
         <br>
-        Altrove:
+        <?= t('Altrove:') ?>
         <a href="https://globe.adsb.fi/?icao=<?= $e($hex) ?>" target="_blank" rel="noopener">adsb.fi</a>
         <a href="https://www.flightdb.net/aircraft.php?modes=<?= urlencode($hex) ?>" target="_blank" rel="noopener">FlightDB</a>
         <?php if (!empty($a['callsign'])): ?>
@@ -283,66 +283,66 @@ $e = fn($s) => htmlspecialchars((string)$s);
         <?php if ($modello !== ''): ?><a href="https://doc8643.com/aircraft/<?= urlencode($modello) ?>" target="_blank" rel="noopener">DOC 8643</a><?php endif; ?>
     </p>
     <div class="scheda-azioni">
-        <a class="btn" href="index.php?<?= http_build_query(['hex' => $hex, 'sort' => 'ident_last_seen', 'order' => 'desc']) ?>">In tabella<?= is_logged_in() ? ' (note, correzioni)' : '' ?></a>
-        <a class="btn" href="map.php?focus=<?= urlencode($hex) ?>">Sulla mappa generale</a>
+        <a class="btn" href="index.php?<?= http_build_query(['hex' => $hex, 'sort' => 'ident_last_seen', 'order' => 'desc']) ?>"><?= is_logged_in() ? t('In tabella (note, correzioni)') : t('In tabella') ?></a>
+        <a class="btn" href="map.php?focus=<?= urlencode($hex) ?>"><?= t('Sulla mappa generale') ?></a>
         <a class="btn" href="heatmap.php?hex=<?= urlencode($hex) ?>">Heatmap</a>
     </div>
 
     <div class="scheda-griglia">
       <div>
         <div class="riquadro">
-            <h3>Numeri</h3>
+            <h3><?= t('Numeri') ?></h3>
             <div class="numeri">
-                <div class="numero"><b><?= $e(scheda_data($primo, 'd/m/Y')) ?></b><span>Primo avvistamento</span></div>
-                <div class="numero"><b><?= $e(scheda_data($ultimo)) ?></b><span>Ultimo avvistamento</span></div>
-                <div class="numero"><b><?= (int)$a['seen_count'] ?></b><span>Giorni distinti</span></div>
-                <div class="numero"><b><?= (int)$a['max_consecutive_days'] ?></b><span>Giorni di fila (record)</span></div>
-                <div class="numero"><b><?= number_format((int)$tot['n'], 0, ',', '.') ?></b><span>Registrazioni</span></div>
-                <div class="numero"><b><?= $numVoli ?></b><span>Voli con traccia fitta</span></div>
-                <div class="numero"><b><?= $tot['alt'] !== null ? number_format((float)$tot['alt'], 0, ',', '.') . ' ft' : '—' ?></b><span>Quota massima</span></div>
-                <div class="numero"><b><?= $tot['gs'] !== null ? number_format((float)$tot['gs'], 0, ',', '.') . ' kt' : '—' ?></b><span>Velocità massima</span></div>
+                <div class="numero"><b><?= $e(scheda_data($primo, 'd/m/Y')) ?></b><span><?= t('Primo avvistamento') ?></span></div>
+                <div class="numero"><b><?= $e(scheda_data($ultimo)) ?></b><span><?= t('Ultimo avvistamento') ?></span></div>
+                <div class="numero"><b><?= (int)$a['seen_count'] ?></b><span><?= t('Giorni distinti') ?></span></div>
+                <div class="numero"><b><?= (int)$a['max_consecutive_days'] ?></b><span><?= t('Giorni di fila (record)') ?></span></div>
+                <div class="numero"><b><?= milair_nf((int)$tot['n']) ?></b><span><?= t('Registrazioni') ?></span></div>
+                <div class="numero"><b><?= $numVoli ?></b><span><?= t('Voli con traccia fitta') ?></span></div>
+                <div class="numero"><b><?= $tot['alt'] !== null ? milair_nf((float)$tot['alt']) . ' ft' : '—' ?></b><span><?= t('Quota massima') ?></span></div>
+                <div class="numero"><b><?= $tot['gs'] !== null ? milair_nf((float)$tot['gs']) . ' kt' : '—' ?></b><span><?= t('Velocità massima') ?></span></div>
             </div>
         </div>
 
         <div class="riquadro">
-            <h3>Dove ha volato</h3>
+            <h3><?= t('Dove ha volato') ?></h3>
             <div class="periodi quick-buttons" id="periodi">
-                <a href="#" data-giorni="1">24 ore</a>
-                <a href="#" data-giorni="7">7 giorni</a>
-                <a href="#" data-giorni="30" class="attivo">30 giorni</a>
-                <a href="#" data-giorni="365">Anno</a>
-                <a href="#" data-giorni="0">Sempre</a>
+                <a href="#" data-giorni="1"><?= t('24 ore') ?></a>
+                <a href="#" data-giorni="7"><?= t('7 giorni') ?></a>
+                <a href="#" data-giorni="30" class="attivo"><?= t('30 giorni') ?></a>
+                <a href="#" data-giorni="365"><?= t('Anno') ?></a>
+                <a href="#" data-giorni="0"><?= t('Sempre') ?></a>
                 <span id="statoTraccia"></span>
             </div>
             <div id="mappaScheda"></div>
         </div>
 
         <div class="riquadro">
-            <h3>Quando vola · per ora del giorno (ora italiana), tutte le registrazioni</h3>
+            <h3><?= t('Quando vola · per ora del giorno (ora italiana), tutte le registrazioni') ?></h3>
             <?php $maxOra = max($perOra) ?: 1; ?>
             <div class="ore">
-                <?php foreach ($perOra as $ora => $n): ?><i class="<?= $n ? '' : 'vuoto' ?>" style="height:<?= max(3, (int)round(100 * $n / $maxOra)) ?>%" title="<?= sprintf('%02d:00', $ora) ?> — <?= $n ?> registrazioni"></i><?php endforeach; ?>
+                <?php foreach ($perOra as $ora => $n): ?><i class="<?= $n ? '' : 'vuoto' ?>" style="height:<?= max(3, (int)round(100 * $n / $maxOra)) ?>%" title="<?= sprintf('%02d:00', $ora) ?> — <?= t('%d registrazioni', $n) ?>"></i><?php endforeach; ?>
             </div>
             <div class="assi"><span>00</span><span>06</span><span>12</span><span>18</span><span>23</span></div>
-            <h3 style="margin-top:16px">Ultimi 90 giorni · <?= $giorniAttivi90 ?> con attività</h3>
+            <h3 style="margin-top:16px"><?= t('Ultimi 90 giorni · %d con attività', $giorniAttivi90) ?></h3>
             <?php $maxGiorno = max($giorni) ?: 1; ?>
             <div class="giorni">
-                <?php foreach ($giorni as $g => $n): ?><i class="<?= $n ? '' : 'vuoto' ?>" style="height:<?= max(3, (int)round(100 * $n / $maxGiorno)) ?>%" title="<?= $e(date('d/m/Y', strtotime($g))) ?> — <?= $n ?> registrazioni"></i><?php endforeach; ?>
+                <?php foreach ($giorni as $g => $n): ?><i class="<?= $n ? '' : 'vuoto' ?>" style="height:<?= max(3, (int)round(100 * $n / $maxGiorno)) ?>%" title="<?= $e(date('d/m/Y', strtotime($g))) ?> — <?= t('%d registrazioni', $n) ?>"></i><?php endforeach; ?>
             </div>
-            <div class="assi"><span><?= $e(date('d/m', strtotime(array_key_first($giorni)))) ?></span><span>oggi</span></div>
+            <div class="assi"><span><?= $e(date('d/m', strtotime(array_key_first($giorni)))) ?></span><span><?= t('oggi') ?></span></div>
         </div>
 
         <div class="riquadro">
-            <h3>Ultime registrazioni</h3>
+            <h3><?= t('Ultime registrazioni') ?></h3>
             <div class="scorri"><table>
-                <thead><tr><th>Quando</th><th>Callsign</th><th>Posizione</th><th>Quota</th><th>Vel.</th><th>Prua</th><th>Squawk</th></tr></thead>
+                <thead><tr><th><?= t('Quando') ?></th><th>Callsign</th><th><?= t('Posizione') ?></th><th><?= t('Quota') ?></th><th><?= t('Vel.') ?></th><th><?= t('Prua') ?></th><th>Squawk</th></tr></thead>
                 <tbody>
                 <?php foreach ($ultime as $u): $sq = trim((string)($u['squawk'] ?? '')); ?>
                     <tr>
                         <td><?= $e(scheda_data(scheda_epoch($u['first_seen_utc']), 'd/m/Y H:i')) ?></td>
                         <td><?= $e($u['callsign'] ?: '—') ?></td>
                         <td><?= ($u['lat'] !== null && $u['lon'] !== null) ? $e(round($u['lat'], 3) . ', ' . round($u['lon'], 3)) : '—' ?></td>
-                        <td><?= in_array(strtolower((string)$u['ground']), ['true', '1'], true) ? 'a terra' : ($u['alt_ft'] !== null ? $e(number_format((float)$u['alt_ft'], 0, ',', '.')) . ' ft' : '—') ?></td>
+                        <td><?= in_array(strtolower((string)$u['ground']), ['true', '1'], true) ? t('a terra') : ($u['alt_ft'] !== null ? $e(milair_nf((float)$u['alt_ft'])) . ' ft' : '—') ?></td>
                         <td><?= $u['gs_kt'] !== null ? $e(round($u['gs_kt'])) . ' kt' : '—' ?></td>
                         <td><?= $u['track'] !== null ? sprintf('%03d°', ((int)round($u['track'])) % 360) : '—' ?></td>
                         <td class="<?= isset(SCHEDA_SQUAWK_EMERGENZA[$sq]) ? 'squawk-emergency' : '' ?>"><?= $e($sq ?: '—') ?></td>
@@ -356,7 +356,7 @@ $e = fn($s) => htmlspecialchars((string)$s);
       <div>
         <?php if ($immagini): ?>
         <div class="riquadro">
-            <h3>Immagini</h3>
+            <h3><?= t('Immagini') ?></h3>
             <div class="immagini">
                 <?php foreach ($immagini as $didascalia => $src): $classe = strpos($src, 'silhouettes/') === 0 ? 'model-silhouette' : (strpos($src, 'drawings/') === 0 ? 'model-drawing' : 'model-photo'); ?>
                     <figure><a href="<?= $e($src) ?>" target="_blank"><img src="<?= $e($src) ?>" class="<?= $classe ?>" alt="<?= $e($didascalia) ?>"></a><figcaption><?= $e($didascalia) ?></figcaption></figure>
@@ -366,19 +366,19 @@ $e = fn($s) => htmlspecialchars((string)$s);
         <?php endif; ?>
 
         <div class="riquadro">
-            <h3>Note</h3>
+            <h3><?= t('Note') ?></h3>
             <?php if ($nota === '' && !$noteAuto && empty($preferito['note'])): ?>
-                <p class="vuoto-msg">Nessuna nota.</p>
+                <p class="vuoto-msg"><?= t('Nessuna nota.') ?></p>
             <?php endif; ?>
             <?php if ($nota !== ''): ?><p class="nota"><?= $e($nota) ?></p><?php endif; ?>
-            <?php foreach ($noteAuto as $n): ?><p class="nota"><span class="muted">[auto]</span> <?= $e($n) ?></p><?php endforeach; ?>
+            <?php foreach ($noteAuto as $n): ?><p class="nota"><span class="muted"><?= t('[auto]') ?></span> <?= $e($n) ?></p><?php endforeach; ?>
             <?php if (!empty($preferito['note'])): ?><p class="nota">⭐ <?= $e($preferito['note']) ?></p><?php endif; ?>
         </div>
 
         <div class="riquadro">
-            <h3>Nominativi e marche usati · <?= count($identita) ?></h3>
+            <h3><?= t('Nominativi e marche usati · %d', count($identita)) ?></h3>
             <div class="scorri"><table>
-                <thead><tr><th>Callsign</th><th>Reg</th><th>Modello</th><th>Dal</th><th>Al</th></tr></thead>
+                <thead><tr><th>Callsign</th><th>Reg</th><th><?= t('Modello') ?></th><th><?= t('Dal') ?></th><th><?= t('Al') ?></th></tr></thead>
                 <tbody>
                 <?php foreach ($identita as $i): ?>
                     <tr>
@@ -394,12 +394,13 @@ $e = fn($s) => htmlspecialchars((string)$s);
         </div>
 
         <div class="riquadro">
-            <h3>Voli seguiti · traccia fitta</h3>
+            <h3><?= t('Voli seguiti · traccia fitta') ?></h3>
             <?php if (!$voli): ?>
-                <p class="vuoto-msg">Ancora nessuno: le tracce fitte (una posizione al minuto) arrivano in archivio a volo finito<?= $inVolo ? '; quello in corso è già sulla cartina' : '' ?>.</p>
+                <p class="vuoto-msg"><?= $inVolo ? t('Ancora nessuno: le tracce fitte (una posizione al minuto) arrivano in archivio a volo finito; quello in corso è già sulla cartina.')
+                                             : t('Ancora nessuno: le tracce fitte (una posizione al minuto) arrivano in archivio a volo finito.') ?></p>
             <?php else: ?>
             <div class="scorri"><table>
-                <thead><tr><th>Inizio</th><th>Durata</th><th>Punti</th></tr></thead>
+                <thead><tr><th><?= t('Inizio') ?></th><th><?= t('Durata') ?></th><th><?= t('Punti') ?></th></tr></thead>
                 <tbody>
                 <?php foreach ($voli as $v): ?>
                     <tr><td><?= $e(scheda_data((int)$v['inizio'])) ?></td><td><?= $e(scheda_durata((int)$v['fine'] - (int)$v['inizio'])) ?></td><td><?= (int)$v['punti'] ?></td></tr>
@@ -410,21 +411,20 @@ $e = fn($s) => htmlspecialchars((string)$s);
         </div>
 
         <div class="riquadro">
-            <h3>Schemi di volo · orbite, circuiti, aree sorvegliate</h3>
+            <h3><?= t('Schemi di volo · orbite, circuiti, aree sorvegliate') ?></h3>
             <?php if (!$schemi): ?>
-                <p class="vuoto-msg">Nessuno finora. Si riconoscono sulle tracce fitte: un'orbita o un circuito quando il volo
-                   gira a lungo sullo stesso posto, un ingresso quando entra in un profilo geografico con «Avvisa».</p>
+                <p class="vuoto-msg"><?= t('Nessuno finora. Si riconoscono sulle tracce fitte: un\'orbita o un circuito quando il volo gira a lungo sullo stesso posto, un ingresso quando entra in un profilo geografico con «Avvisa».') ?></p>
             <?php else: ?>
             <div class="scorri"><table>
-                <thead><tr><th>Quando</th><th>Schema</th><th>Dove</th><th>Quota</th></tr></thead>
+                <thead><tr><th><?= t('Quando') ?></th><th><?= t('Schema') ?></th><th><?= t('Dove') ?></th><th><?= t('Quota') ?></th></tr></thead>
                 <tbody>
                 <?php foreach ($schemi as $s): ?>
                     <tr>
                         <td><?= $e(scheda_data(scheda_epoch($s['rilevato_utc']))) ?></td>
                         <td><?= $e($nomiSchema[$s['tipo']] ?? $s['tipo']) ?><?= $s['zona'] ? ' «' . $e($s['zona']) . '»' : '' ?></td>
                         <td><?= $s['tipo'] === 'area' ? $e(round((float)$s['lat'], 2) . ', ' . round((float)$s['lon'], 2))
-                                 : $e((int)$s['minuti'] . ' min entro ' . round((float)$s['raggio_nm']) . ' NM da ' . round((float)$s['lat'], 2) . ', ' . round((float)$s['lon'], 2)) ?></td>
-                        <td><?= $s['quota_ft'] !== null ? $e(number_format((float)$s['quota_ft'], 0, ',', '.')) . ' ft' : '—' ?></td>
+                                 : $e(t('%d min entro %d NM da %s', (int)$s['minuti'], round((float)$s['raggio_nm']), round((float)$s['lat'], 2) . ', ' . round((float)$s['lon'], 2))) ?></td>
+                        <td><?= $s['quota_ft'] !== null ? $e(milair_nf((float)$s['quota_ft'])) . ' ft' : '—' ?></td>
                     </tr>
                 <?php endforeach; ?>
                 </tbody>
@@ -434,10 +434,10 @@ $e = fn($s) => htmlspecialchars((string)$s);
 
         <?php if (is_logged_in()): ?>
         <div class="riquadro">
-            <h3>Alert di questo contatto</h3>
-            <?php if (!$alert): ?><p class="vuoto-msg">Nessun alert.</p><?php else: ?>
+            <h3><?= t('Alert di questo contatto') ?></h3>
+            <?php if (!$alert): ?><p class="vuoto-msg"><?= t('Nessun alert.') ?></p><?php else: ?>
             <div class="scorri"><table>
-                <thead><tr><th>Quando</th><th>Tipo</th><th>Titolo</th></tr></thead>
+                <thead><tr><th><?= t('Quando') ?></th><th><?= t('Tipo') ?></th><th><?= t('Titolo') ?></th></tr></thead>
                 <tbody>
                 <?php foreach ($alert as $al): ?>
                     <tr class="<?= $al['is_read'] ? '' : 'unread-row' ?>">
@@ -448,13 +448,14 @@ $e = fn($s) => htmlspecialchars((string)$s);
                 <?php endforeach; ?>
                 </tbody>
             </table></div>
-            <p style="margin:10px 0 0"><a href="alerts.php?<?= http_build_query(['search' => $hex]) ?>">Tutti gli alert di questo hex</a></p>
+            <p style="margin:10px 0 0"><a href="alerts.php?<?= http_build_query(['search' => $hex]) ?>"><?= t('Tutti gli alert di questo hex') ?></a></p>
             <?php endif; ?>
         </div>
         <?php endif; ?>
       </div>
     </div>
 
+    <?= lingua_script(['📍 Ingresso in area', '🌀 Circuito', '🌀 Orbita', 'carico…', 'nessuna posizione nel periodo', 'Alt:', 'Vel:', 'posizioni', '%s fitte', 'tratto', 'tratti', 'traccia non disponibile']) ?>
     <script>
     (function () {
         const dati = <?= json_encode($datiMappa) ?>;
@@ -480,26 +481,26 @@ $e = fn($s) => htmlspecialchars((string)$s);
         // Orbite e circuiti riconosciuti: il cerchio dentro cui il volo e' rimasto
         (dati.schemi || []).forEach(s => {
             if (s.tipo === 'area') {
-                L.circleMarker([s.lat, s.lon], {radius: 5, color: '#5cc8ff', weight: 2, fillOpacity: .3}).bindPopup('📍 Ingresso in area').addTo(mappa);
+                L.circleMarker([s.lat, s.lon], {radius: 5, color: '#5cc8ff', weight: 2, fillOpacity: .3}).bindPopup(tr('📍 Ingresso in area')).addTo(mappa);
             } else {
                 L.circle([s.lat, s.lon], {radius: Math.max(2, s.raggio_nm) * 1852, color: '#f2a33a', weight: 1.5,
-                    dashArray: s.tipo === 'circuito' ? '8, 6' : null, fillOpacity: .06}).bindPopup('🌀 ' + s.tipo + ', ' + s.minuti + ' min').addTo(mappa);
+                    dashArray: s.tipo === 'circuito' ? '8, 6' : null, fillOpacity: .06}).bindPopup((s.tipo === 'circuito' ? tr('🌀 Circuito') : tr('🌀 Orbita')) + ', ' + s.minuti + ' min').addTo(mappa);
             }
         });
 
         function quando(t) {
-            return new Date(t * 1000).toLocaleString('it-IT', {timeZone: 'Europe/Rome', day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit'});
+            return new Date(t * 1000).toLocaleString(LOCALE, {timeZone: 'Europe/Rome', day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit'});
         }
         let richiesta = 0;
         function carica(giorni) {
             const n = ++richiesta;
             const stato = document.getElementById('statoTraccia');
-            stato.textContent = 'carico…';
+            stato.textContent = tr('carico…');
             const da = giorni > 0 ? '&from=' + encodeURIComponent(new Date(Date.now() - giorni * 86400000).toISOString()) : '';
             fetch('track.php?hex=' + dati.hex + da).then(r => r.json()).then(punti => {
                 if (n !== richiesta) return;
                 strato.clearLayers();
-                if (!Array.isArray(punti) || punti.length === 0) { stato.textContent = 'nessuna posizione nel periodo'; return; }
+                if (!Array.isArray(punti) || punti.length === 0) { stato.textContent = tr('nessuna posizione nel periodo'); return; }
                 // Una linea per volo: oltre 45 minuti fra due posizioni il contatto non era in vista
                 const tratti = [[]];
                 punti.forEach((p, i) => {
@@ -511,12 +512,12 @@ $e = fn($s) => htmlspecialchars((string)$s);
                 punti.forEach((p, i) => {
                     if (i % passo !== 0 && i !== punti.length - 1) return;
                     L.circleMarker([p.lat, p.lon], {radius: p.fitta ? 2 : 3, color: '#ff6600', fillColor: '#ff6600', fillOpacity: .9, weight: 1})
-                        .bindPopup(`${quando(p.t)}<br>Alt: ${p.alt_ft ?? '?'} ft, Vel: ${p.gs_kt == null ? '?' : Math.round(p.gs_kt)} kt`).addTo(strato);
+                        .bindPopup(`${quando(p.t)}<br>${tr('Alt:')} ${p.alt_ft ?? '?'} ft, ${tr('Vel:')} ${p.gs_kt == null ? '?' : Math.round(p.gs_kt)} kt`).addTo(strato);
                 });
                 mappa.fitBounds(linea.getBounds(), {padding: [25, 25], maxZoom: 10});
                 const fitte = punti.filter(p => p.fitta).length;
-                stato.textContent = punti.length.toLocaleString('it-IT') + ' posizioni' + (fitte ? ' (' + fitte.toLocaleString('it-IT') + ' fitte)' : '') + ', ' + tratti.length + (tratti.length === 1 ? ' tratto' : ' tratti');
-            }).catch(() => { if (n === richiesta) stato.textContent = 'traccia non disponibile'; });
+                stato.textContent = punti.length.toLocaleString(LOCALE) + ' ' + tr('posizioni') + (fitte ? ' (' + tr('%s fitte', fitte.toLocaleString(LOCALE)) + ')' : '') + ', ' + tratti.length + ' ' + (tratti.length === 1 ? tr('tratto') : tr('tratti'));
+            }).catch(() => { if (n === richiesta) stato.textContent = tr('traccia non disponibile'); });
         }
         document.querySelectorAll('#periodi a').forEach(a => a.addEventListener('click', ev => {
             ev.preventDefault();

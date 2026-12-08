@@ -134,10 +134,10 @@ if ($db->querySingle("SELECT name FROM sqlite_master WHERE type='table' AND name
 }
 ?>
 <!DOCTYPE html>
-<html lang="it">
+<html lang="<?= milair_lingua() ?>">
 <head>
     <meta charset="UTF-8"><meta name="viewport" content="width=device-width, initial-scale=1">
-    <title>Mappa Voli Militari</title>
+    <title><?= t('Mappa Voli Militari') ?></title>
     <link rel="stylesheet" href="leaflet/leaflet.css" />
     <link rel="stylesheet" href="style.css">
     <script src="leaflet/leaflet.js"></script>
@@ -332,11 +332,11 @@ if ($db->querySingle("SELECT name FROM sqlite_master WHERE type='table' AND name
     <div class="notam-controls">
         <div class="notam-meta">
             <?php if ($notamUpdatedAt): ?>
-                🚧 NOTAM: <?= count($notamAreas) ?> aree · agg. <?= htmlspecialchars(formatDateIt($notamUpdatedAt)) ?><br>
+                <?= t('🚧 NOTAM: %d aree · agg. %s', count($notamAreas), htmlspecialchars(formatDateIt($notamUpdatedAt))) ?><br>
             <?php else: ?>
-                🚧 NOTAM: cache non ancora popolata.<br>
+                <?= t('🚧 NOTAM: cache non ancora popolata.') ?><br>
             <?php endif; ?>
-            Fonti: <a href="https://notaminfo.com/ITALYMAP" target="_blank">notaminfo.com</a> ·
+            <?= t('Fonti:') ?> <a href="https://notaminfo.com/ITALYMAP" target="_blank">notaminfo.com</a> ·
             <a href="https://dataspace.copernicus.eu/" target="_blank">Copernicus</a> ·
             <a href="https://openweathermap.org/" target="_blank">OpenWeather</a>
         </div>
@@ -347,9 +347,9 @@ if ($db->querySingle("SELECT name FROM sqlite_master WHERE type='table' AND name
 
     <!-- Traccia storica attiva -->
     <div class="track-info" id="trackInfo">
-        🛰️ Traccia: <span id="trackHexLabel"></span>
-        <button type="button" class="isolate-btn" id="isolateTrackBtn" onclick="toggleIsolateTrack()">🎯 Isola</button>
-        <button type="button" onclick="hideTrack(); updateMarkers();">✖ Nascondi</button>
+        <?= t('🛰️ Traccia:') ?> <span id="trackHexLabel"></span>
+        <button type="button" class="isolate-btn" id="isolateTrackBtn" onclick="toggleIsolateTrack()"><?= t('🎯 Isola') ?></button>
+        <button type="button" onclick="hideTrack(); updateMarkers();"><?= t('✖ Nascondi') ?></button>
     </div>
 
     <!-- Controlli: una barra sempre visibile (periodi rapidi e conteggio) e, sotto
@@ -358,51 +358,101 @@ if ($db->querySingle("SELECT name FROM sqlite_master WHERE type='table' AND name
     <div class="time-controls dock" id="dock">
         <div class="dock-barra">
             <div class="quick-buttons">
-                <a href="#" data-period="today">Oggi</a>
-                <a href="#" data-period="week" class="attivo">7 giorni</a>
-                <a href="#" data-period="month">Mese</a>
-                <a href="#" data-period="year">Anno</a>
-                <a href="#" data-period="all">Sempre</a>
+                <a href="#" data-period="today"><?= t('Oggi') ?></a>
+                <a href="#" data-period="week" class="attivo"><?= t('7 giorni') ?></a>
+                <a href="#" data-period="month"><?= t('Mese') ?></a>
+                <a href="#" data-period="year"><?= t('Anno') ?></a>
+                <a href="#" data-period="all"><?= t('Sempre') ?></a>
             </div>
             <span id="periodStatus" class="period-status"></span>
-            <button type="button" class="dock-apri" id="dockApri" aria-expanded="true" aria-controls="dockCorpo">Filtri</button>
+            <button type="button" class="dock-apri" id="dockApri" aria-expanded="true" aria-controls="dockCorpo"><?= t('Filtri') ?></button>
         </div>
         <div class="dock-corpo" id="dockCorpo">
-            <label>Unità:
+            <label><?= t('Unità:') ?>
                 <select id="timeUnit">
-                    <option value="hours">Ore</option>
-                    <option value="days" selected>Giorni</option>
-                    <option value="weeks">Settimane</option>
-                    <option value="months">Mesi</option>
+                    <option value="hours"><?= t('Ore') ?></option>
+                    <option value="days" selected><?= t('Giorni') ?></option>
+                    <option value="weeks"><?= t('Settimane') ?></option>
+                    <option value="months"><?= t('Mesi') ?></option>
                 </select>
             </label>
-            <label>Periodo:
+            <label><?= t('Periodo:') ?>
                 <input type="range" id="timeSlider" min="1" max="3650" value="7">
                 <span id="sliderValue">7</span>
             </label>
-            <label>Colora per:
+            <label><?= t('Colora per:') ?>
                 <select id="colorMode">
-                    <option value="none">Nessuna (simbolo neutro)</option>
-                    <option value="alt">Altitudine</option>
-                    <option value="speed">Velocità</option>
-                    <option value="country">Nazionalità</option>
-                    <option value="rarity" selected>Rarità</option>
+                    <option value="none"><?= t('Nessuna (simbolo neutro)') ?></option>
+                    <option value="alt"><?= t('Altitudine') ?></option>
+                    <option value="speed"><?= t('Velocità') ?></option>
+                    <option value="country"><?= t('Nazionalità') ?></option>
+                    <option value="rarity" selected><?= t('Rarità') ?></option>
                 </select>
             </label>
-            <label>Contatti:
+            <label><?= t('Contatti:') ?>
                 <select id="tipoContatti">
-                    <option value="" selected>Tutti</option>
-                    <option value="mil">Solo militari</option>
-                    <option value="int">Solo d'interesse</option>
+                    <option value="" selected><?= t('Tutti') ?></option>
+                    <option value="mil"><?= t('Solo militari') ?></option>
+                    <option value="int"><?= t('Solo d\'interesse') ?></option>
                 </select>
             </label>
             <label>
                 <input type="checkbox" id="emergencyOnly">
-                🚨 Solo squawk emergenza
+                <?= t('🚨 Solo squawk emergenza') ?>
             </label>
         </div>
     </div>
 
+    <?= lingua_script([
+        'Immagini satellitari:',
+        'Meteo:',
+        '☁️ Nuvole',
+        '🌧️ Precipitazioni',
+        '💨 Vento',
+        '🌡️ Temperatura',
+        '🌀 Orbita',
+        '🌀 Circuito',
+        '📍 Ingresso in area',
+        '%s min entro %s NM',
+        'circa %s ft',
+        'Notturna (Esri)',
+        '🗺️ Stradale (Esri)',
+        '🛰️ Satellite (Copernicus)',
+        '🚧 NOTAM (Italia)',
+        '🌀 Schemi di volo, 14 giorni (%s)',
+        'Altitudine',
+        'Velocità',
+        'Rarità',
+        'Nazionalità',
+        'Nessun contatto',
+        '👁️ Mostra tutti',
+        '🎯 Isola',
+        'Traccia non disponibile per il periodo selezionato (servono almeno 2 posizioni).',
+        'nessuna posizione nel periodo',
+        'punti',
+        'Errore nel caricamento della traccia.',
+        'Interferenza illecita (dirottamento)',
+        'Guasto radio / perdita comunicazioni',
+        'Emergenza generale',
+        'Sì',
+        'No',
+        'N/D',
+        'Volo d\'interesse, non militare per adsb.fi',
+        'Naz:',
+        'Reg:',
+        'Modello:',
+        'Alt:',
+        'Vel:',
+        'Prua:',
+        'A terra:',
+        'in volo ora',
+        '🛰️ Mostra traccia storica',
+        '🔥 Heatmap di questo contatto',
+        '🪪 Scheda del contatto',
+        'Nessun contatto nel periodo selezionato',
+        'contatto',
+        'contatti',
+    ]) ?>
     <script>
         const map = L.map('map').setView([42.5, 12.5], 6);
 
@@ -430,21 +480,21 @@ if ($db->querySingle("SELECT name FROM sqlite_master WHERE type='table' AND name
         const satelliteLayer = L.tileLayer('satellite_tile.php?z={z}&x={x}&y={y}', {
             minZoom: 4,
             maxZoom: 16,
-            attribution: 'Immagini satellitari: <a href="https://dataspace.copernicus.eu/" target="_blank">Copernicus Sentinel-2</a>'
+            attribution: tr('Immagini satellitari:') + ' <a href="https://dataspace.copernicus.eu/" target="_blank">Copernicus Sentinel-2</a>'
         });
 
         const weatherLayerDefs = {
-            '☁️ Nuvole': 'clouds_new',
-            '🌧️ Precipitazioni': 'precipitation_new',
-            '💨 Vento': 'wind_new',
-            '🌡️ Temperatura': 'temp_new'
+            [tr('☁️ Nuvole')]: 'clouds_new',
+            [tr('🌧️ Precipitazioni')]: 'precipitation_new',
+            [tr('💨 Vento')]: 'wind_new',
+            [tr('🌡️ Temperatura')]: 'temp_new'
         };
         const weatherLayers = {};
         Object.keys(weatherLayerDefs).forEach(label => {
             weatherLayers[label] = L.tileLayer('weather_tile.php?layer=' + weatherLayerDefs[label] + '&z={z}&x={x}&y={y}', {
                 maxZoom: 18,
                 opacity: 0.7,
-                attribution: 'Meteo: <a href="https://openweathermap.org/" target="_blank">OpenWeather</a>'
+                attribution: tr('Meteo:') + ' <a href="https://openweathermap.org/" target="_blank">OpenWeather</a>'
             });
         });
 
@@ -529,12 +579,12 @@ if ($db->querySingle("SELECT name FROM sqlite_master WHERE type='table' AND name
         // ---------------- Schemi di volo (ultimi 14 giorni) ----------------
         const schemi = <?= json_encode($schemi) ?>;
         const schemiLayerGroup = L.layerGroup();
-        const NOMI_SCHEMA = {orbita: '🌀 Orbita', circuito: '🌀 Circuito', area: '📍 Ingresso in area'};
+        const NOMI_SCHEMA = {orbita: tr('🌀 Orbita'), circuito: tr('🌀 Circuito'), area: tr('📍 Ingresso in area')};
         schemi.forEach(s => {
             const testo = `<b>${NOMI_SCHEMA[s.tipo] || s.tipo}</b>${s.zona ? ' «' + esc(s.zona) + '»' : ''}<br>
-                ${esc(s.callsign || 'N/D')} · <a href="scheda.php?hex=${s.hex}" target="_blank">${s.hex}</a>${s.interest ? ` <span class="distintivo-interesse">◆ ${esc(s.interest)}</span>` : ''}<br>
-                ${s.tipo === 'area' ? '' : `${s.minuti} min entro ${Math.round(s.raggio_nm)} NM<br>`}
-                ${s.quota_ft == null ? '' : `circa ${Number(s.quota_ft).toLocaleString('it-IT')} ft<br>`}
+                ${esc(s.callsign || tr('N/D'))} · <a href="scheda.php?hex=${s.hex}" target="_blank">${s.hex}</a>${s.interest ? ` <span class="distintivo-interesse">◆ ${esc(s.interest)}</span>` : ''}<br>
+                ${s.tipo === 'area' ? '' : `${tr('%s min entro %s NM', s.minuti, Math.round(s.raggio_nm))}<br>`}
+                ${s.quota_ft == null ? '' : `${tr('circa %s ft', Number(s.quota_ft).toLocaleString(LOCALE))}<br>`}
                 <small>${s.quando}</small>`;
             const forma = s.tipo === 'area'
                 ? L.circleMarker([s.lat, s.lon], {radius: 6, color: '#5cc8ff', weight: 2, fillColor: '#5cc8ff', fillOpacity: .35})
@@ -546,13 +596,13 @@ if ($db->querySingle("SELECT name FROM sqlite_master WHERE type='table' AND name
 
         // ---------------- Selettore layer unificato ----------------
         const baseLayers = {
-            'Notturna (Esri)': notturnaLayer,
-            '🗺️ Stradale (Esri)': osmLayer,
-            '🛰️ Satellite (Copernicus)': satelliteLayer
+            [tr('Notturna (Esri)')]: notturnaLayer,
+            [tr('🗺️ Stradale (Esri)')]: osmLayer,
+            [tr('🛰️ Satellite (Copernicus)')]: satelliteLayer
         };
         const overlayLayers = Object.assign({
-            '🚧 NOTAM (Italia)': notamLayerGroup,
-            ['🌀 Schemi di volo, 14 giorni (' + schemi.length + ')']: schemiLayerGroup
+            [tr('🚧 NOTAM (Italia)')]: notamLayerGroup,
+            [tr('🌀 Schemi di volo, 14 giorni (%s)', schemi.length)]: schemiLayerGroup
         }, weatherLayers);
         L.control.layers(baseLayers, overlayLayers, {collapsed: true}).addTo(map);
         // ------------------------------------------------------------------
@@ -603,7 +653,7 @@ if ($db->querySingle("SELECT name FROM sqlite_master WHERE type='table' AND name
             if (mode === 'alt' || mode === 'speed') {
                 const max = mode === 'alt' ? ALT_MAX : SPEED_MAX;
                 const unit = mode === 'alt' ? 'ft' : 'kt';
-                const title = mode === 'alt' ? 'Altitudine' : 'Velocità';
+                const title = mode === 'alt' ? tr('Altitudine') : tr('Velocità');
                 const stops = [0, 0.25, 0.5, 0.75, 1].map(r => `hsl(${240 - r * 240}, 85%, 48%)`).join(', ');
                 legend.innerHTML = `
                     <h4>${title}</h4>
@@ -611,7 +661,7 @@ if ($db->querySingle("SELECT name FROM sqlite_master WHERE type='table' AND name
                     <div class="gradient-labels"><span>0 ${unit}</span><span>${max.toLocaleString('it-IT')}+ ${unit}</span></div>
                 `;
             } else if (mode === 'rarity') {
-                let html = '<h4>Rarità</h4>';
+                let html = '<h4>' + tr('Rarità') + '</h4>';
                 Object.keys(RARITY_COLORS).forEach(r => {
                     html += `<div class="legend-row"><span class="legend-swatch" style="background:${RARITY_COLORS[r]};"></span>${r}</div>`;
                 });
@@ -620,11 +670,11 @@ if ($db->querySingle("SELECT name FROM sqlite_master WHERE type='table' AND name
                 const seen = {};
                 visibleMarkers.forEach(m => { seen[m.country || 'ZZ'] = (m.country_flag || '') + ' ' + (m.country || 'ZZ'); });
                 const codes = Object.keys(seen).sort();
-                let html = '<h4>Nazionalità</h4>';
+                let html = '<h4>' + tr('Nazionalità') + '</h4>';
                 codes.forEach(code => {
                     html += `<div class="legend-row"><span class="legend-swatch" style="background:${countryColor(code)};"></span>${seen[code]}</div>`;
                 });
-                legend.innerHTML = html || '<h4>Nazionalità</h4><em>Nessun contatto</em>';
+                legend.innerHTML = html || '<h4>' + tr('Nazionalità') + '</h4><em>' + tr('Nessun contatto') + '</em>';
             }
         }
         // ----------------------------------------------------------------
@@ -684,13 +734,13 @@ if ($db->querySingle("SELECT name FROM sqlite_master WHERE type='table' AND name
             const m = /^(\d{4})-(\d{2})-(\d{2}) (\d{2}):(\d{2}):(\d{2})/.exec(s || '');
             if (!m) return s || '';
             const d = new Date(Date.UTC(+m[1], +m[2] - 1, +m[3], +m[4], +m[5], +m[6]));
-            return d.toLocaleString('it-IT', {timeZone: 'Europe/Rome'});
+            return d.toLocaleString(LOCALE, {timeZone: 'Europe/Rome'});
         }
 
         function updateIsolateButtonLabel() {
             const btn = document.getElementById('isolateTrackBtn');
             if (!btn) return;
-            btn.textContent = isolateTrackHex ? '👁️ Mostra tutti' : '🎯 Isola';
+            btn.textContent = isolateTrackHex ? tr('👁️ Mostra tutti') : tr('🎯 Isola');
         }
 
         function toggleIsolateTrack() {
@@ -734,14 +784,14 @@ if ($db->querySingle("SELECT name FROM sqlite_master WHERE type='table' AND name
                             const wasIsolated = !!isolateTrackHex;
                             hideTrack();
                             if (wasIsolated) updateMarkers();
-                            alert('Traccia non disponibile per il periodo selezionato (servono almeno 2 posizioni).');
+                            alert(tr('Traccia non disponibile per il periodo selezionato (servono almeno 2 posizioni).'));
                             return;
                         }
                         // Refresh da slider: la traccia resta "attiva" e il pannello
                         // visibile, così il pulsante "Isola / Mostra tutti" resta
                         // raggiungibile (prima il pannello spariva e, se l'isolamento
                         // era attivo, la mappa restava bloccata su un solo contatto).
-                        document.getElementById('trackHexLabel').textContent = (label || hex) + ' (nessuna posizione nel periodo)';
+                        document.getElementById('trackHexLabel').textContent = (label || hex) + ' (' + tr('nessuna posizione nel periodo') + ')';
                         document.getElementById('trackInfo').style.display = 'block';
                         return;
                     }
@@ -762,7 +812,7 @@ if ($db->querySingle("SELECT name FROM sqlite_master WHERE type='table' AND name
                         if (i % passo !== 0 && i !== points.length - 1) return;
                         const dot = L.circleMarker([p.lat, p.lon], {
                             radius: p.fitta ? 2 : 3, color: '#ff6600', fillColor: '#ff6600', fillOpacity: 0.9, weight: 1
-                        }).bindPopup(`Alt: ${p.alt_ft ?? '?'} ft, Vel: ${p.gs_kt ?? '?'} kt${p.track == null ? '' : `, Prua: ${String(Math.round(p.track)).padStart(3, '0')}°`}<br><small>${formatUtcIt(p.first_seen_utc)}</small>`);
+                        }).bindPopup(`${tr('Alt:')} ${p.alt_ft ?? '?'} ft, ${tr('Vel:')} ${p.gs_kt ?? '?'} kt${p.track == null ? '' : `, ${tr('Prua:')} ${String(Math.round(p.track)).padStart(3, '0')}°`}<br><small>${formatUtcIt(p.first_seen_utc)}</small>`);
                         trackLayerGroup.addLayer(dot);
                     });
                     // Al primo caricamento (click manuale) centra la mappa sulla traccia;
@@ -772,18 +822,18 @@ if ($db->querySingle("SELECT name FROM sqlite_master WHERE type='table' AND name
                         map.fitBounds(line.getBounds(), {padding: [30, 30]});
                     }
 
-                    document.getElementById('trackHexLabel').textContent = (label || hex) + ' (' + points.length + ' punti)';
+                    document.getElementById('trackHexLabel').textContent = (label || hex) + ' (' + points.length + ' ' + tr('punti') + ')';
                     document.getElementById('trackInfo').style.display = 'block';
                 })
-                .catch(() => { if (seq === trackRequestSeq && !silent) alert('Errore nel caricamento della traccia.'); });
+                .catch(() => { if (seq === trackRequestSeq && !silent) alert(tr('Errore nel caricamento della traccia.')); });
         }
         // -------------------------------------------------------------
 
         const EMERGENCY_SQUAWKS = ['7500', '7600', '7700'];
         const EMERGENCY_SQUAWK_LABELS = {
-            '7500': 'Interferenza illecita (dirottamento)',
-            '7600': 'Guasto radio / perdita comunicazioni',
-            '7700': 'Emergenza generale'
+            '7500': tr('Interferenza illecita (dirottamento)'),
+            '7600': tr('Guasto radio / perdita comunicazioni'),
+            '7700': tr('Emergenza generale')
         };
         function isEmergencySquawk(squawk) {
             return EMERGENCY_SQUAWKS.includes(String(squawk || '').trim());
@@ -794,7 +844,7 @@ if ($db->querySingle("SELECT name FROM sqlite_master WHERE type='table' AND name
         function groundLabel(g) {
             const v = String(g ?? '').trim().toLowerCase();
             if (v === '') return '?';
-            return ['true', '1', 'yes'].includes(v) ? 'Sì' : 'No';
+            return ['true', '1', 'yes'].includes(v) ? tr('Sì') : tr('No');
         }
 
         function updateMarkers() {
@@ -824,18 +874,18 @@ if ($db->querySingle("SELECT name FROM sqlite_master WHERE type='table' AND name
 
             filtered.forEach(m => {
                 const popupContent = `
-                    <b>${m.callsign || 'N/D'}</b>${m.interest ? ` <span class="distintivo-interesse" title="Volo d'interesse, non militare per adsb.fi">◆ ${esc(m.interest)}</span>` : ''}<br>
+                    <b>${m.callsign || tr('N/D')}</b>${m.interest ? ` <span class="distintivo-interesse" title="${esc(tr("Volo d'interesse, non militare per adsb.fi"))}">◆ ${esc(m.interest)}</span>` : ''}<br>
                     ${m.silhouette ? `<img src="${m.silhouette}" style="height:20px;vertical-align:middle;"><br>` : ''}
                     HEX: <a href="${m.hex_url}" target="_blank">${m.hex}</a><br>
-                    Naz: ${m.country_flag || ''} ${m.country || '-'}<br>
-                    Reg: ${m.reg_url ? `<a href="${m.reg_url}" target="_blank">${m.reg}</a>` : (m.reg || '-')}<br>
-                    Modello: ${m.model_url ? `<a href="${m.model_url}" target="_blank">${m.model_t}</a>` : (m.model_t || '-')}<br>
-                    Alt: ${m.alt_ft ?? '?'} ft, Vel: ${m.gs_kt ?? '?'} kt${m.track == null ? '' : `, Prua: ${String(Math.round(m.track)).padStart(3, '0')}°`}<br>
-                    Squawk: ${isEmergencySquawk(m.squawk) ? `<strong style="color:#dc3545;">⚠️ ${m.squawk} — ${EMERGENCY_SQUAWK_LABELS[String(m.squawk).trim()]}</strong>` : (m.squawk || '-')} | Rarità: ${m.rarity || '-'} | Ground: ${groundLabel(m.ground)}<br>
-                    <small>${m.live ? '<span style="color:#3ddc97">● in volo ora</span> · ' : ''}${m.last_seen_it}</small><br>
-                    <a href="#" onclick="showTrack('${m.hex}'); return false;">🛰️ Mostra traccia storica</a><br>
-                    <a href="heatmap.php?hex=${m.hex}" target="_blank">🔥 Heatmap di questo contatto</a><br>
-                    <a href="scheda.php?hex=${m.hex}" target="_blank">🪪 Scheda del contatto</a>
+                    ${tr('Naz:')} ${m.country_flag || ''} ${m.country || '-'}<br>
+                    ${tr('Reg:')} ${m.reg_url ? `<a href="${m.reg_url}" target="_blank">${m.reg}</a>` : (m.reg || '-')}<br>
+                    ${tr('Modello:')} ${m.model_url ? `<a href="${m.model_url}" target="_blank">${m.model_t}</a>` : (m.model_t || '-')}<br>
+                    ${tr('Alt:')} ${m.alt_ft ?? '?'} ft, ${tr('Vel:')} ${m.gs_kt ?? '?'} kt${m.track == null ? '' : `, ${tr('Prua:')} ${String(Math.round(m.track)).padStart(3, '0')}°`}<br>
+                    Squawk: ${isEmergencySquawk(m.squawk) ? `<strong style="color:#dc3545;">⚠️ ${m.squawk} — ${EMERGENCY_SQUAWK_LABELS[String(m.squawk).trim()]}</strong>` : (m.squawk || '-')} | ${tr('Rarità')}: ${m.rarity || '-'} | ${tr('A terra:')} ${groundLabel(m.ground)}<br>
+                    <small>${m.live ? '<span style="color:#3ddc97">● ' + tr('in volo ora') + '</span> · ' : ''}${m.last_seen_it}</small><br>
+                    <a href="#" onclick="showTrack('${m.hex}'); return false;">${tr('🛰️ Mostra traccia storica')}</a><br>
+                    <a href="heatmap.php?hex=${m.hex}" target="_blank">${tr('🔥 Heatmap di questo contatto')}</a><br>
+                    <a href="scheda.php?hex=${m.hex}" target="_blank">${tr('🪪 Scheda del contatto')}</a>
                 `;
 
                 const emergency = isEmergencySquawk(m.squawk);
@@ -858,8 +908,8 @@ if ($db->querySingle("SELECT name FROM sqlite_master WHERE type='table' AND name
             // Messaggio nel pannello invece di alert(): trascinando lo slider su un
             // periodo vuoto l'alert si ripresentava a ogni passo.
             document.getElementById('periodStatus').textContent = filtered.length === 0
-                ? 'Nessun contatto nel periodo selezionato'
-                : filtered.length.toLocaleString('it-IT') + (filtered.length === 1 ? ' contatto' : ' contatti');
+                ? tr('Nessun contatto nel periodo selezionato')
+                : filtered.length.toLocaleString(LOCALE) + ' ' + (filtered.length === 1 ? tr('contatto') : tr('contatti'));
         }
 
         // Aggiorna slider in base ai pulsanti rapidi

@@ -158,10 +158,10 @@ function d_day_it(string $ymd): string {
     return $t ? $t->format('d/m/Y') : $ymd;
 }
 
-$page_title = $detail ? ('Diario · ' . d_day_it($day)) : 'Diario di bordo';
+$page_title = $detail ? (t('Diario') . ' · ' . d_day_it($day)) : t('Diario di bordo');
 ?>
 <!DOCTYPE html>
-<html lang="it">
+<html lang="<?= milair_lingua() ?>">
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1">
@@ -211,30 +211,29 @@ $page_title = $detail ? ('Diario · ' . d_day_it($day)) : 'Diario di bordo';
 
 <?php if (!$detail): /* ================= LISTA ================= */ ?>
 
-    <h1>📓 Diario di bordo</h1>
-    <p class="muted">Sintesi giornaliera dei contatti rilevati: aggregati, ricorrenze e
-        segnalazioni. Una voce per giorno (fuso orario Europe/Rome).</p>
+    <h1><?= t('📓 Diario di bordo') ?></h1>
+    <p class="muted"><?= t('Sintesi giornaliera dei contatti rilevati: aggregati, ricorrenze e segnalazioni. Una voce per giorno (fuso orario Europe/Rome).') ?></p>
 
     <?php if ($is_admin): ?>
     <form method="get" action="diary.php" class="diary-jump">
-        <label>Apri un giorno:
+        <label><?= t('Apri un giorno:') ?>
             <input type="date" name="day" value="<?= d_h(diary_today()) ?>" max="<?= d_h(diary_today()) ?>">
         </label>
-        <button type="submit" class="btn">Vai</button>
-        <a class="btn" href="diary.php?day=<?= d_h(diary_today()) ?>">Oggi</a>
-        <a class="btn" href="diary.php?day=<?= d_h((new DateTime('yesterday', new DateTimeZone('Europe/Rome')))->format('Y-m-d')) ?>">Ieri</a>
+        <button type="submit" class="btn"><?= t('Vai') ?></button>
+        <a class="btn" href="diary.php?day=<?= d_h(diary_today()) ?>"><?= t('Oggi') ?></a>
+        <a class="btn" href="diary.php?day=<?= d_h((new DateTime('yesterday', new DateTimeZone('Europe/Rome')))->format('Y-m-d')) ?>"><?= t('Ieri') ?></a>
     </form>
-    <p class="muted">Come admin vedi anche le bozze non pubblicate.</p>
+    <p class="muted"><?= t('Come admin vedi anche le bozze non pubblicate.') ?></p>
     <?php endif; ?>
 
     <?php if (!$list): ?>
-        <p>Nessuna voce<?= $is_admin ? '' : ' pubblicata' ?> nel diario.</p>
+        <p><?= $is_admin ? t('Nessuna voce nel diario.') : t('Nessuna voce pubblicata nel diario.') ?></p>
     <?php else: ?>
     <div class="table-scroll">
     <table class="diary-list">
         <thead><tr>
-            <th>Giorno</th><th>Contatti</th><th>Principali</th><th>Sintesi</th>
-            <?php if ($is_admin): ?><th>Stato</th><?php endif; ?>
+            <th><?= t('Giorno') ?></th><th><?= t('Contatti') ?></th><th><?= t('Principali') ?></th><th><?= t('Sintesi') ?></th>
+            <?php if ($is_admin): ?><th><?= t('Stato') ?></th><?php endif; ?>
             <th></th>
         </tr></thead>
         <tbody>
@@ -246,13 +245,13 @@ $page_title = $detail ? ('Diario · ' . d_day_it($day)) : 'Diario di bordo';
         ?>
             <tr>
                 <td><a href="diary.php?day=<?= d_h($d) ?>"><?= d_h(d_day_it($d)) ?></a></td>
-                <td><?= number_format((int) $r['event_count']) ?></td>
+                <td><?= milair_nf((int) $r['event_count']) ?></td>
                 <td class="muted"><?= d_h(implode(' · ', array_slice($tps, 0, 4))) ?></td>
                 <td><?= ((int) $r['has_narrative']) ? '📝' : '—' ?></td>
                 <?php if ($is_admin): ?>
                 <td><?= ((int) $r['published']) ? '<span class="badge-pub">pubblicata</span>' : '<span class="badge-draft">bozza</span>' ?></td>
                 <?php endif; ?>
-                <td><a href="diary.php?day=<?= d_h($d) ?>">Apri →</a></td>
+                <td><a href="diary.php?day=<?= d_h($d) ?>"><?= t('Apri →') ?></a></td>
             </tr>
         <?php endforeach; ?>
         </tbody>
@@ -262,16 +261,15 @@ $page_title = $detail ? ('Diario · ' . d_day_it($day)) : 'Diario di bordo';
 
 <?php elseif ($forbidden): /* ============ 404 voce non pubblica ============ */ ?>
 
-    <h1>Voce non disponibile</h1>
-    <p>La voce di diario del <strong><?= d_h(d_day_it($day)) ?></strong> non è ancora
-       stata pubblicata.</p>
-    <p><a href="diary.php">← Torna al diario</a></p>
+    <h1><?= t('Voce non disponibile') ?></h1>
+    <p><?= t('La voce di diario del <strong>%s</strong> non è ancora stata pubblicata.', d_h(d_day_it($day))) ?></p>
+    <p><a href="diary.php"><?= t('← Torna al diario') ?></a></p>
 
 <?php elseif (!$row || !$digest): /* ============ errore ============ */ ?>
 
-    <h1>Diario · <?= d_h(d_day_it($day)) ?></h1>
-    <p>Impossibile mostrare la sintesi di questo giorno.</p>
-    <p><a href="diary.php">← Torna al diario</a></p>
+    <h1><?= t('Diario') ?> · <?= d_h(d_day_it($day)) ?></h1>
+    <p><?= t('Impossibile mostrare la sintesi di questo giorno.') ?></p>
+    <p><a href="diary.php"><?= t('← Torna al diario') ?></a></p>
 
 <?php else: /* ================= DETTAGLIO GIORNO ================= */
     $t = $digest['totals'] ?? [];
@@ -279,11 +277,11 @@ $page_title = $detail ? ('Diario · ' . d_day_it($day)) : 'Diario di bordo';
     $hmax = max(1, max($hours ?: [1]));
 ?>
 
-    <p style="margin-bottom:6px;"><a href="diary.php">← Tutte le voci</a></p>
+    <p style="margin-bottom:6px;"><a href="diary.php"><?= t('← Tutte le voci') ?></a></p>
     <h1>📓 <?= d_h(d_day_it($day)) ?></h1>
     <p class="muted">
-        Finestra: <?= d_h($digest['window_utc'][0] ?? '') ?> → <?= d_h($digest['window_utc'][1] ?? '') ?> UTC.
-        Digest generato: <?= d_h(format_date_it(str_replace('T', ' ', substr((string) ($digest['generated_at'] ?? ''), 0, 19)))) ?>.
+        <?= t('Finestra:') ?> <?= d_h($digest['window_utc'][0] ?? '') ?> → <?= d_h($digest['window_utc'][1] ?? '') ?> UTC.
+        <?= t('Digest generato:') ?> <?= d_h(format_date_it(str_replace('T', ' ', substr((string) ($digest['generated_at'] ?? ''), 0, 19)))) ?>.
         <?php if ($is_admin): ?>
             Stato: <?= ((int) $row['published']) ? '<strong>pubblicata</strong>' : '<strong>bozza</strong>' ?>.
         <?php endif; ?>
@@ -294,13 +292,13 @@ $page_title = $detail ? ('Diario · ' . d_day_it($day)) : 'Diario di bordo';
         <form method="post" action="diary.php">
             <?= csrf_field() ?>
             <input type="hidden" name="day" value="<?= d_h($day) ?>">
-            <button type="submit" name="action" value="refresh" class="btn">↻ Rigenera digest</button>
+            <button type="submit" name="action" value="refresh" class="btn"><?= t('↻ Rigenera digest') ?></button>
             <?php if ((int) $row['published']): ?>
                 <button type="submit" name="action" value="unpublish" class="btn btn-warn"
-                        onclick="return confirm('Ritirare la voce del <?= d_h($day) ?> dal diario pubblico?')">Ritira dal diario</button>
+                        onclick="return confirm('Ritirare la voce del <?= d_h($day) ?> dal diario pubblico?')"><?= t('Ritira dal diario') ?></button>
             <?php else: ?>
                 <button type="submit" name="action" value="publish" class="btn btn-primary"
-                        onclick="return confirm('Pubblicare la voce del <?= d_h($day) ?> nel diario pubblico?')">Pubblica nel diario</button>
+                        onclick="return confirm('Pubblicare la voce del <?= d_h($day) ?> nel diario pubblico?')"><?= t('Pubblica nel diario') ?></button>
             <?php endif; ?>
         </form>
 
@@ -314,19 +312,19 @@ $page_title = $detail ? ('Diario · ' . d_day_it($day)) : 'Diario di bordo';
             <button type="submit" class="btn">
                 <?= $has_narr ? '🧠 Rigenera sintesi IA' : '🧠 Genera sintesi IA' ?>
             </button>
-            <span class="muted">Modello locale · la bozza va riletta prima della pubblicazione.</span>
+            <span class="muted"><?= t('Modello locale · la bozza va riletta prima della pubblicazione.') ?></span>
         </form>
 
         <?php if ($has_narr): ?>
         <form method="post" action="diary.php" class="ai-edit">
             <?= csrf_field() ?>
             <input type="hidden" name="day" value="<?= d_h($day) ?>">
-            <label class="muted" for="nmd">Testo della sintesi (Markdown) — modificabile:</label>
+            <label class="muted" for="nmd"><?= t('Testo della sintesi (Markdown) — modificabile:') ?></label>
             <textarea id="nmd" name="narrative_md" rows="12"><?= d_h($row['narrative_md']) ?></textarea>
             <div>
-                <button type="submit" name="action" value="narrative_save" class="btn btn-primary">Salva modifiche</button>
+                <button type="submit" name="action" value="narrative_save" class="btn btn-primary"><?= t('Salva modifiche') ?></button>
                 <button type="submit" name="action" value="narrative_clear" class="btn btn-warn"
-                        onclick="return confirm('Eliminare la sintesi del <?= d_h($day) ?>?')">Elimina sintesi</button>
+                        onclick="return confirm('Eliminare la sintesi del <?= d_h($day) ?>?')"><?= t('Elimina sintesi') ?></button>
                 <span class="muted">
                     <?= $row['narrative_model'] ? d_h($row['narrative_model']) . ' · ' : '' ?>
                     generata <?= d_h(format_date_it($row['narrative_generated_at'])) ?>
@@ -335,7 +333,7 @@ $page_title = $detail ? ('Diario · ' . d_day_it($day)) : 'Diario di bordo';
         </form>
         <?php endif; ?>
         <?php else: ?>
-        <p class="muted">Assistente IA non configurato (<code>ai_secrets.php</code>).</p>
+        <p class="muted"><?= t('Assistente IA non configurato (') ?><code><?= t('ai_secrets.php') ?></code>).</p>
         <?php endif; ?>
     </div>
     <?php endif; ?>
@@ -346,22 +344,22 @@ $page_title = $detail ? ('Diario · ' . d_day_it($day)) : 'Diario di bordo';
         $pub = (int) $row['published'] === 1;
     ?>
     <div class="diary-narrative">
-        <?php if ($is_admin && !$pub): ?><p class="ai-note" style="border:0;margin:0 0 8px;padding:0;"><strong>Anteprima bozza</strong> — non ancora visibile al pubblico.</p><?php endif; ?>
+        <?php if ($is_admin && !$pub): ?><p class="ai-note" style="border:0;margin:0 0 8px;padding:0;"><strong><?= t('Anteprima bozza') ?></strong> <?= t('— non ancora visibile al pubblico.') ?></p><?php endif; ?>
         <?= diary_md_to_html($row['narrative_md']) ?>
-        <p class="ai-note">Sintesi redatta con assistenza IA locale<?= $row['narrative_model'] ? ' (' . d_h($row['narrative_model']) . ')' : '' ?> e rivista da un operatore. I dati di riferimento sono il digest qui sotto: verificare sempre sui contatti citati.</p>
+        <p class="ai-note"><?= t('Sintesi redatta con assistenza IA locale%s e rivista da un operatore. I dati di riferimento sono il digest qui sotto: verificare sempre sui contatti citati.', $row['narrative_model'] ? ' (' . d_h($row['narrative_model']) . ')' : '') ?><?= milair_en() ? ' The summary is written in Italian.' : '' ?></p>
     </div>
     <?php endif; ?>
 
     <div class="kpi-row">
-        <div class="kpi"><div class="n"><?= number_format((int) ($t['events'] ?? 0)) ?></div><div class="l">contatti</div></div>
-        <div class="kpi"><div class="n"><?= number_format((int) ($t['distinct_hex'] ?? 0)) ?></div><div class="l">velivoli distinti</div></div>
-        <div class="kpi"><div class="n"><?= number_format((int) ($t['rare'] ?? 0)) ?></div><div class="l">rari (Mythic/Legendary)</div></div>
-        <div class="kpi"><div class="n"><?= number_format((int) ($t['emergencies'] ?? 0)) ?></div><div class="l">squawk emergenza</div></div>
+        <div class="kpi"><div class="n"><?= milair_nf((int) ($t['events'] ?? 0)) ?></div><div class="l"><?= t('contatti') ?></div></div>
+        <div class="kpi"><div class="n"><?= milair_nf((int) ($t['distinct_hex'] ?? 0)) ?></div><div class="l"><?= t('velivoli distinti') ?></div></div>
+        <div class="kpi"><div class="n"><?= milair_nf((int) ($t['rare'] ?? 0)) ?></div><div class="l"><?= t('rari (Mythic/Legendary)') ?></div></div>
+        <div class="kpi"><div class="n"><?= milair_nf((int) ($t['emergencies'] ?? 0)) ?></div><div class="l"><?= t('squawk emergenza') ?></div></div>
         <?php if (!empty($t['interest'])): ?>
-        <div class="kpi"><div class="n"><?= number_format((int) $t['interest']) ?></div><div class="l">◆ voli d'interesse</div></div>
+        <div class="kpi"><div class="n"><?= milair_nf((int) $t['interest']) ?></div><div class="l"><?= t('◆ voli d\'interesse') ?></div></div>
         <?php endif; ?>
         <?php if (!empty($t['patterns'])): ?>
-        <div class="kpi"><div class="n"><?= number_format((int) $t['patterns']) ?></div><div class="l">🌀 schemi di volo</div></div>
+        <div class="kpi"><div class="n"><?= milair_nf((int) $t['patterns']) ?></div><div class="l"><?= t('🌀 schemi di volo') ?></div></div>
         <?php endif; ?>
     </div>
 
@@ -371,17 +369,16 @@ $page_title = $detail ? ('Diario · ' . d_day_it($day)) : 'Diario di bordo';
     // calcolati prima che esistessero.
     $int = $digest['interest'] ?? [];
     $schemiGiorno = $digest['patterns'] ?? [];
-    $nomiSchema = ['orbita' => '🌀 Orbita', 'circuito' => '🌀 Circuito', 'area' => '📍 Ingresso in area'];
+    $nomiSchema = ['orbita' => t('🌀 Orbita'), 'circuito' => t('🌀 Circuito'), 'area' => t('📍 Ingresso in area')];
     if (!empty($int['contacts']) || $schemiGiorno): ?>
     <div class="stats-grid">
         <?php if (!empty($int['contacts'])): ?>
         <div class="stats-card">
-            <h2>◆ Voli d'interesse</h2>
-            <p class="muted" style="margin-top:0">Non militari per adsb.fi, seguiti per scelta: <?= (int) $int['distinct_hex'] ?> velivoli,
-               <?= (int) $int['events'] ?> registrazioni<?php foreach ($int['by_list'] as $i => $l): ?><?= $i === 0 ? ' — ' : ', ' ?><span class="distintivo-interesse">◆ <?= d_h($l['list']) ?></span> <?= (int) $l['hex'] ?><?php endforeach; ?>.
-               Non entrano nei conteggi del traffico militare.</p>
+            <h2><?= t('◆ Voli d\'interesse') ?></h2>
+            <p class="muted" style="margin-top:0"><?= t('Non militari per adsb.fi, seguiti per scelta: %d velivoli, %d registrazioni', (int) $int['distinct_hex'], (int) $int['events']) ?><?php foreach ($int['by_list'] as $i => $l): ?><?= $i === 0 ? ' — ' : ', ' ?><span class="distintivo-interesse">◆ <?= d_h($l['list']) ?></span> <?= (int) $l['hex'] ?><?php endforeach; ?>.
+               <?= t('Non entrano nei conteggi del traffico militare.') ?></p>
             <table>
-                <tr><th>Lista</th><th>HEX</th><th>Callsign</th><th>Reg</th><th>Modello</th><th>Reg.ni</th><th>Ore</th></tr>
+                <tr><th><?= t('Lista') ?></th><th>HEX</th><th>Callsign</th><th>Reg</th><th><?= t('Modello') ?></th><th><?= t('Reg.ni') ?></th><th><?= t('Ore') ?></th></tr>
                 <?php foreach ($int['contacts'] as $r): ?>
                 <tr>
                     <td><span class="distintivo-interesse">◆ <?= d_h($r['list']) ?></span></td>
@@ -399,16 +396,16 @@ $page_title = $detail ? ('Diario · ' . d_day_it($day)) : 'Diario di bordo';
 
         <?php if ($schemiGiorno): ?>
         <div class="stats-card">
-            <h2>🌀 Schemi di volo</h2>
+            <h2><?= t('🌀 Schemi di volo') ?></h2>
             <table>
-                <tr><th>Ora</th><th>HEX</th><th>Callsign</th><th>Schema</th><th>Dettaglio</th></tr>
+                <tr><th><?= t('Ora') ?></th><th>HEX</th><th>Callsign</th><th><?= t('Schema') ?></th><th><?= t('Dettaglio') ?></th></tr>
                 <?php foreach ($schemiGiorno as $r): ?>
                 <tr>
                     <td><?= d_h($r['time']) ?></td>
                     <td><a href="scheda.php?hex=<?= urlencode($r['hex']) ?>"><?= d_h($r['hex']) ?></a><?= !empty($r['list']) ? ' <span class="distintivo-interesse">◆ ' . d_h($r['list']) . '</span>' : '' ?></td>
                     <td><?= d_h($r['callsign']) ?></td>
                     <td><?= d_h($nomiSchema[$r['type']] ?? $r['type']) ?><?= !empty($r['area']) ? ' «' . d_h($r['area']) . '»' : '' ?></td>
-                    <td class="muted"><?= $r['type'] === 'area' ? '' : (int) $r['minutes'] . ' min entro ' . (int) $r['radius_nm'] . ' NM' ?><?= $r['alt_ft'] !== null ? ($r['type'] === 'area' ? '' : ', ') . number_format((int) $r['alt_ft'], 0, ',', '.') . ' ft' : '' ?></td>
+                    <td class="muted"><?= $r['type'] === 'area' ? '' : t('%d min entro %d NM', (int) $r['minutes'], (int) $r['radius_nm']) ?><?= $r['alt_ft'] !== null ? ($r['type'] === 'area' ? '' : ', ') . milair_nf((int) $r['alt_ft']) . ' ft' : '' ?></td>
                 </tr>
                 <?php endforeach; ?>
             </table>
@@ -418,53 +415,53 @@ $page_title = $detail ? ('Diario · ' . d_day_it($day)) : 'Diario di bordo';
     <?php endif; ?>
 
     <?php if ((int) ($t['events'] ?? 0) === 0): ?>
-        <p>Nessun contatto militare registrato in questo giorno.</p>
+        <p><?= t('Nessun contatto militare registrato in questo giorno.') ?></p>
     <?php else: ?>
 
     <div class="stats-grid">
 
         <div class="stats-card">
-            <h2>Attività per ora (<?= ($digest['hours_tz'] ?? '') === 'Europe/Rome' ? 'ora italiana' : 'UTC' ?>)</h2>
+            <h2><?= ($digest['hours_tz'] ?? '') === 'Europe/Rome' ? t('Attività per ora (ora italiana)') : t('Attività per ora (UTC)') ?></h2>
             <table><?php for ($h = 0; $h < 24; $h++): if ($hours[$h] === 0) continue; ?>
-                <tr><td><?= sprintf('%02d', $h) ?></td><td><?= number_format($hours[$h]) ?></td><td><?= d_bar($hours[$h], $hmax, 110) ?></td></tr>
+                <tr><td><?= sprintf('%02d', $h) ?></td><td><?= milair_nf($hours[$h]) ?></td><td><?= d_bar($hours[$h], $hmax, 110) ?></td></tr>
             <?php endfor; ?></table>
         </div>
 
         <?php if ($digest['by_operator']): ?>
         <div class="stats-card">
-            <h2>Forze aeree / compagnie</h2>
+            <h2><?= t('Forze aeree / compagnie') ?></h2>
             <table><?php $mx = max(array_map(fn($r) => (int) $r['n'], $digest['by_operator']));
             foreach ($digest['by_operator'] as $r): $ol = getOperatorLogo($r['operator']); ?>
-                <tr><td><?php if ($ol): ?><img src="<?= d_h($ol) ?>" class="op-logo" alt=""><?php endif; ?><a href="index.php?operator=<?= urlencode($r['operator']) ?>"><?= d_h($r['operator']) ?></a></td><td><?= number_format($r['n']) ?></td><td><?= d_bar($r['n'], $mx, 90) ?></td></tr>
+                <tr><td><?php if ($ol): ?><img src="<?= d_h($ol) ?>" class="op-logo" alt=""><?php endif; ?><a href="index.php?operator=<?= urlencode($r['operator']) ?>"><?= d_h($r['operator']) ?></a></td><td><?= milair_nf($r['n']) ?></td><td><?= d_bar($r['n'], $mx, 90) ?></td></tr>
             <?php endforeach; ?></table>
         </div>
         <?php endif; ?>
 
         <?php if ($digest['by_country']): ?>
         <div class="stats-card">
-            <h2>Nazionalità</h2>
+            <h2><?= t('Nazionalità') ?></h2>
             <table><?php $mx = max(array_map(fn($r) => (int) $r['n'], $digest['by_country']));
             foreach ($digest['by_country'] as $r): ?>
-                <tr><td><a href="index.php?country=<?= urlencode($r['country']) ?>"><?= getFlagHtml($r['country']) ?> <?= d_h($r['country']) ?></a></td><td><?= number_format($r['n']) ?></td><td><?= d_bar($r['n'], $mx, 90) ?></td></tr>
+                <tr><td><a href="index.php?country=<?= urlencode($r['country']) ?>"><?= getFlagHtml($r['country']) ?> <?= d_h($r['country']) ?></a></td><td><?= milair_nf($r['n']) ?></td><td><?= d_bar($r['n'], $mx, 90) ?></td></tr>
             <?php endforeach; ?></table>
         </div>
         <?php endif; ?>
 
         <?php if ($digest['by_model']): ?>
         <div class="stats-card">
-            <h2>Modelli</h2>
+            <h2><?= t('Modelli') ?></h2>
             <table><?php $mx = max(array_map(fn($r) => (int) $r['n'], $digest['by_model']));
             foreach ($digest['by_model'] as $r): ?>
-                <tr><td><a href="index.php?model=<?= urlencode($r['model_t']) ?>"><?= d_h($r['model_t']) ?></a></td><td><?= number_format($r['n']) ?></td><td><?= d_bar($r['n'], $mx, 90) ?></td></tr>
+                <tr><td><a href="index.php?model=<?= urlencode($r['model_t']) ?>"><?= d_h($r['model_t']) ?></a></td><td><?= milair_nf($r['n']) ?></td><td><?= d_bar($r['n'], $mx, 90) ?></td></tr>
             <?php endforeach; ?></table>
         </div>
         <?php endif; ?>
 
         <?php if ($digest['repeat_aircraft']): ?>
         <div class="stats-card">
-            <h2>Mezzi ricorrenti nella giornata</h2>
+            <h2><?= t('Mezzi ricorrenti nella giornata') ?></h2>
             <table>
-                <tr><th>HEX</th><th>Callsign</th><th>Modello</th><th>Naz.</th><th>Avvistamenti</th></tr>
+                <tr><th>HEX</th><th>Callsign</th><th><?= t('Modello') ?></th><th><?= t('Naz.') ?></th><th><?= t('Avvistamenti') ?></th></tr>
                 <?php foreach ($digest['repeat_aircraft'] as $r): ?>
                 <tr>
                     <td><a href="index.php?hex=<?= urlencode($r['hex']) ?>"><?= d_h($r['hex']) ?></a></td>
@@ -480,9 +477,9 @@ $page_title = $detail ? ('Diario · ' . d_day_it($day)) : 'Diario di bordo';
 
         <?php if ($digest['rare_contacts']): ?>
         <div class="stats-card">
-            <h2>Contatti rari</h2>
+            <h2><?= t('Contatti rari') ?></h2>
             <table>
-                <tr><th>HEX</th><th>Callsign</th><th>Modello</th><th>Naz.</th><th>Rarità</th></tr>
+                <tr><th>HEX</th><th>Callsign</th><th><?= t('Modello') ?></th><th><?= t('Naz.') ?></th><th><?= t('Rarità') ?></th></tr>
                 <?php foreach ($digest['rare_contacts'] as $r): ?>
                 <tr>
                     <td><a href="index.php?hex=<?= urlencode($r['hex']) ?>"><?= d_h($r['hex']) ?></a></td>
@@ -498,15 +495,15 @@ $page_title = $detail ? ('Diario · ' . d_day_it($day)) : 'Diario di bordo';
 
         <?php if ($digest['emergencies']): ?>
         <div class="stats-card">
-            <h2>⚠ Squawk di emergenza</h2>
+            <h2><?= t('⚠ Squawk di emergenza') ?></h2>
             <table>
-                <tr><th>Ora</th><th>HEX</th><th>Callsign</th><th>Squawk</th></tr>
+                <tr><th><?= t('Ora') ?></th><th>HEX</th><th>Callsign</th><th>Squawk</th></tr>
                 <?php foreach ($digest['emergencies'] as $r): ?>
                 <tr>
                     <td><?= d_h(substr(format_date_it((string) $r['first_seen_utc']), 11, 5)) ?></td>
                     <td><a href="index.php?hex=<?= urlencode($r['hex']) ?>"><?= d_h($r['hex']) ?></a></td>
                     <td><?= d_h($r['callsign']) ?></td>
-                    <td><strong title="<?= d_h($r['label']) ?>"><?= d_h($r['squawk']) ?></strong></td>
+                    <td><strong title="<?= d_h(t((string) $r['label'])) ?>"><?= d_h($r['squawk']) ?></strong></td>
                 </tr>
                 <?php endforeach; ?>
             </table>
@@ -517,16 +514,16 @@ $page_title = $detail ? ('Diario · ' . d_day_it($day)) : 'Diario di bordo';
         $has_novelty = $digest['new_operators'] || $digest['new_countries'] || $digest['recurring_callsigns'];
         if ($has_novelty): ?>
         <div class="stats-card">
-            <h2>Novità e ricorrenze (vs 14 giorni)</h2>
+            <h2><?= t('Novità e ricorrenze (vs 14 giorni)') ?></h2>
             <table>
                 <?php if ($digest['new_operators']): ?>
-                <tr><td>Operatori nuovi</td><td class="muted"><?= d_h(implode(', ', $digest['new_operators'])) ?></td></tr>
+                <tr><td><?= t('Operatori nuovi') ?></td><td class="muted"><?= d_h(implode(', ', $digest['new_operators'])) ?></td></tr>
                 <?php endif; ?>
                 <?php if ($digest['new_countries']): ?>
-                <tr><td>Nazioni nuove</td><td class="muted"><?= d_h(implode(', ', $digest['new_countries'])) ?></td></tr>
+                <tr><td><?= t('Nazioni nuove') ?></td><td class="muted"><?= d_h(implode(', ', $digest['new_countries'])) ?></td></tr>
                 <?php endif; ?>
                 <?php foreach ($digest['recurring_callsigns'] as $r): ?>
-                <tr><td><a href="index.php?callsign=<?= urlencode($r['callsign']) ?>"><?= d_h($r['callsign']) ?></a></td><td class="muted"><?= (int) $r['days'] ?> giorni · <?= (int) $r['n'] ?> avvistamenti oggi</td></tr>
+                <tr><td><a href="index.php?callsign=<?= urlencode($r['callsign']) ?>"><?= d_h($r['callsign']) ?></a></td><td class="muted"><?= t('%d giorni · %d avvistamenti oggi', (int) $r['days'], (int) $r['n']) ?></td></tr>
                 <?php endforeach; ?>
             </table>
         </div>

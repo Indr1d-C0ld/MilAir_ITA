@@ -202,10 +202,10 @@ try {
 }
 ?>
 <!DOCTYPE html>
-<html lang="it">
+<html lang="<?= milair_lingua() ?>">
 <head>
     <meta charset="UTF-8"><meta name="viewport" content="width=device-width, initial-scale=1">
-    <title>ADS‑B MILAIR ITA – Aerei Militari</title>
+    <title><?= t('ADS‑B MILAIR ITA – Aerei Militari') ?></title>
     <?php if ($canEdit): ?>
     <meta name="csrf-token" content="<?= htmlspecialchars(csrf_token()) ?>">
     <?php endif; ?>
@@ -375,9 +375,9 @@ try {
 <body>
     <?php render_nav('index.php'); ?>
 
-    <h2>✈️ Aerei Militari – Italia</h2>
+    <h2><?= t('✈️ Aerei Militari – Italia') ?></h2>
 
-    <div class="rarity-legend" title="Rarità composita: combina frequenza degli avvistamenti, rarità dell'operatore/forza aerea e rarità della nazionalità (vedi update_rarity.php). Soglie fisse, non ricalcolate sulla popolazione corrente.">
+    <div class="rarity-legend" title="<?= t('Rarità composita: combina frequenza degli avvistamenti, rarità dell\'operatore/forza aerea e rarità della nazionalità (vedi update_rarity.php). Soglie fisse, non ricalcolate sulla popolazione corrente.') ?>">
         <span class="legend-item"><span class="legend-color" style="background:#dc3545;"></span> <strong>Mythic</strong></span>
         <span class="legend-item"><span class="legend-color" style="background:#ff8c00;"></span> <strong>Legendary</strong></span>
         <span class="legend-item"><span class="legend-color" style="background:#6f42c1;"></span> <strong>Epic</strong></span>
@@ -394,17 +394,17 @@ try {
             <input type="hidden" name="sort" value="<?= htmlspecialchars($sort) ?>">
             <input type="hidden" name="order" value="<?= htmlspecialchars($order) ?>">
             <?php if ($dateView === 'extended'): ?><input type="hidden" name="dateview" value="extended"><?php endif; ?>
-            <label>Data ultimo avvistamento da: <input type="date" name="date_from" value="<?= htmlspecialchars($dateFrom) ?>"></label>
-            <label>a: <input type="date" name="date_to" value="<?= htmlspecialchars($dateTo) ?>"></label>
-            <label>HEX: <input type="text" name="hex" placeholder="es. 4B..." value="<?= htmlspecialchars($hex) ?>"></label>
-            <label>Callsign: <input type="text" name="callsign" placeholder="es. IAM..." value="<?= htmlspecialchars($callsign) ?>"></label>
-            <label>Reg: <input type="text" name="reg" placeholder="es. MM..." value="<?= htmlspecialchars($reg) ?>"></label>
-            <label>Modello: <input type="text" name="model" placeholder="es. C130" value="<?= htmlspecialchars($model) ?>"></label>
-            <label>Operatore: <input type="text" name="operator" placeholder="es. IAM" maxlength="3" style="text-transform:uppercase;" value="<?= htmlspecialchars($operator) ?>"></label>
-            <label>Note: <input type="text" name="note" placeholder="cerca nelle note..." value="<?= htmlspecialchars($note_search) ?>"></label>
-            <label>Rarità:
+            <label><?= t('Data ultimo avvistamento da:') ?> <input type="date" name="date_from" value="<?= htmlspecialchars($dateFrom) ?>"></label>
+            <label><?= t('a:') ?> <input type="date" name="date_to" value="<?= htmlspecialchars($dateTo) ?>"></label>
+            <label>HEX: <input type="text" name="hex" placeholder="<?= t('es. 4B...') ?>" value="<?= htmlspecialchars($hex) ?>"></label>
+            <label><?= t('Callsign:') ?> <input type="text" name="callsign" placeholder="<?= t('es. IAM...') ?>" value="<?= htmlspecialchars($callsign) ?>"></label>
+            <label><?= t('Reg:') ?> <input type="text" name="reg" placeholder="<?= t('es. MM...') ?>" value="<?= htmlspecialchars($reg) ?>"></label>
+            <label><?= t('Modello:') ?> <input type="text" name="model" placeholder="<?= t('es. C130') ?>" value="<?= htmlspecialchars($model) ?>"></label>
+            <label><?= t('Operatore:') ?> <input type="text" name="operator" placeholder="<?= t('es. IAM') ?>" maxlength="3" style="text-transform:uppercase;" value="<?= htmlspecialchars($operator) ?>"></label>
+            <label><?= t('Note:') ?> <input type="text" name="note" placeholder="<?= t('cerca nelle note...') ?>" value="<?= htmlspecialchars($note_search) ?>"></label>
+            <label><?= t('Rarità:') ?>
                 <select name="rarity">
-                    <option value="">Tutte</option>
+                    <option value=""><?= t('Tutte') ?></option>
                     <option value="Common" <?= $rarity == 'Common' ? 'selected' : '' ?>>Common</option>
                     <option value="Uncommon" <?= $rarity == 'Uncommon' ? 'selected' : '' ?>>Uncommon</option>
                     <option value="Rare" <?= $rarity == 'Rare' ? 'selected' : '' ?>>Rare</option>
@@ -413,9 +413,9 @@ try {
                     <option value="Mythic" <?= $rarity == 'Mythic' ? 'selected' : '' ?>>Mythic</option>
                 </select>
             </label>
-            <label>Nazionalità:
+            <label><?= t('Nazionalità:') ?>
                 <select name="country">
-                    <option value="">Tutte</option>
+                    <option value=""><?= t('Tutte') ?></option>
                     <?php foreach ($availableCountries as $code): ?>
                         <?php $emoji = countryToEmoji($code); ?>
                         <option value="<?= htmlspecialchars($code) ?>" <?= ($country == $code) ? 'selected' : '' ?>>
@@ -424,45 +424,45 @@ try {
                     <?php endforeach; ?>
                 </select>
             </label>
-            <label>Categoria:
+            <label><?= t('Categoria:') ?>
                 <select name="category">
-                    <option value="">Tutte</option>
-                    <option value="aereo" <?= $category === 'aereo' ? 'selected' : '' ?>>✈️ Aerei</option>
-                    <option value="elicottero" <?= $category === 'elicottero' ? 'selected' : '' ?>>🚁 Elicotteri</option>
-                    <option value="drone" <?= $category === 'drone' ? 'selected' : '' ?>>🛸 Droni</option>
-                    <option value="none" <?= $category === 'none' ? 'selected' : '' ?>>❓ Non identificato</option>
+                    <option value=""><?= t('Tutte') ?></option>
+                    <option value="aereo" <?= $category === 'aereo' ? 'selected' : '' ?>><?= t('✈️ Aerei') ?></option>
+                    <option value="elicottero" <?= $category === 'elicottero' ? 'selected' : '' ?>><?= t('🚁 Elicotteri') ?></option>
+                    <option value="drone" <?= $category === 'drone' ? 'selected' : '' ?>><?= t('🛸 Droni') ?></option>
+                    <option value="none" <?= $category === 'none' ? 'selected' : '' ?>><?= t('❓ Non identificato') ?></option>
                 </select>
             </label>
-            <label>Tipo:
-                <select name="tipo" title="I voli d'interesse sono contatti non militari seguiti per scelta (vedi Regole)">
-                    <option value="">Tutti</option>
-                    <option value="mil" <?= $tipo === 'mil' ? 'selected' : '' ?>>Solo militari</option>
-                    <option value="int" <?= $tipo === 'int' ? 'selected' : '' ?>>◆ Solo d'interesse</option>
+            <label><?= t('Tipo:') ?>
+                <select name="tipo" title="<?= t('I voli d\'interesse sono contatti non militari seguiti per scelta (vedi Regole)') ?>">
+                    <option value=""><?= t('Tutti') ?></option>
+                    <option value="mil" <?= $tipo === 'mil' ? 'selected' : '' ?>><?= t('Solo militari') ?></option>
+                    <option value="int" <?= $tipo === 'int' ? 'selected' : '' ?>><?= t('◆ Solo d\'interesse') ?></option>
                 </select>
             </label>
-            <label>Contrassegnati:
+            <label><?= t('Contrassegnati:') ?>
                 <select name="markered">
-                    <option value="">Tutti</option>
-                    <option value="1" <?= $markered === '1' ? 'selected' : '' ?>>Qualsiasi contrassegno</option>
-                    <option value="watch" <?= $markered === 'watch' ? 'selected' : '' ?>>❓ Solo da tenere d'occhio</option>
+                    <option value=""><?= t('Tutti') ?></option>
+                    <option value="1" <?= $markered === '1' ? 'selected' : '' ?>><?= t('Qualsiasi contrassegno') ?></option>
+                    <option value="watch" <?= $markered === 'watch' ? 'selected' : '' ?>><?= t('❓ Solo da tenere d\'occhio') ?></option>
                 </select>
             </label>
-            <label>Correzioni manuali:
-                <input type="checkbox" name="manual" value="1" <?= $manual ? 'checked' : '' ?> title="Mostra solo contatti con dati corretti manualmente dall'analista">
+            <label><?= t('Correzioni manuali:') ?>
+                <input type="checkbox" name="manual" value="1" <?= $manual ? 'checked' : '' ?> title="<?= t('Mostra solo contatti con dati corretti manualmente dall\'analista') ?>">
                 🛠️
             </label>
-            <label>Squawk:
+            <label><?= t('Squawk:') ?>
                 <select name="squawk_filter">
-                    <option value="">Tutti</option>
-                    <option value="emergency" <?= $squawkFilter === 'emergency' ? 'selected' : '' ?>>⚠️ Tutte le emergenze (7500/7600/7700)</option>
+                    <option value=""><?= t('Tutti') ?></option>
+                    <option value="emergency" <?= $squawkFilter === 'emergency' ? 'selected' : '' ?>><?= t('⚠️ Tutte le emergenze (7500/7600/7700)') ?></option>
                     <?php foreach ($emergencySquawks as $code => $meaning): $code = (string)$code; ?>
-                        <option value="<?= $code ?>" <?= $squawkFilter === $code ? 'selected' : '' ?>>⚠️ <?= $code ?> — <?= htmlspecialchars($meaning) ?></option>
+                        <option value="<?= $code ?>" <?= $squawkFilter === $code ? 'selected' : '' ?>>⚠️ <?= $code ?> — <?= htmlspecialchars(t($meaning)) ?></option>
                     <?php endforeach; ?>
                 </select>
             </label>
-            <label>Profilo geografico:
+            <label><?= t('Profilo geografico:') ?>
                 <select name="geofilter">
-                    <option value="">Nessuno</option>
+                    <option value=""><?= t('Nessuno') ?></option>
                     <?php
                     $db2 = new SQLite3($dbPath, SQLITE3_OPEN_READONLY);
                     $db2->busyTimeout(5000);
@@ -473,34 +473,34 @@ try {
                     ?>
                 </select>
             </label>
-            <button type="submit" class="btn">Cerca</button>
-            <a href="index.php" class="btn">Reset</a>
+            <button type="submit" class="btn"><?= t('Cerca') ?></button>
+            <a href="index.php" class="btn"><?= t('Reset') ?></a>
         </form>
         <div class="quick-buttons">
-            <a href="?<?= http_build_query(array_merge($baseParams, ['today' => 1])) ?>" class="btn">Oggi</a>
-            <a href="?<?= http_build_query(array_merge($baseParams, ['week' => 1])) ?>" class="btn">Ultimi 7 giorni</a>
-            <a href="?<?= http_build_query(array_merge($baseParams, ['month' => 1])) ?>" class="btn">Ultimo mese</a>
-            <a href="?<?= http_build_query(array_merge($baseParams, ['year' => 1])) ?>" class="btn">Ultimo anno</a>
-            <a href="?<?= http_build_query($baseParams) ?>" class="btn">Sempre</a>
+            <a href="?<?= http_build_query(array_merge($baseParams, ['today' => 1])) ?>" class="btn"><?= t('Oggi') ?></a>
+            <a href="?<?= http_build_query(array_merge($baseParams, ['week' => 1])) ?>" class="btn"><?= t('Ultimi 7 giorni') ?></a>
+            <a href="?<?= http_build_query(array_merge($baseParams, ['month' => 1])) ?>" class="btn"><?= t('Ultimo mese') ?></a>
+            <a href="?<?= http_build_query(array_merge($baseParams, ['year' => 1])) ?>" class="btn"><?= t('Ultimo anno') ?></a>
+            <a href="?<?= http_build_query($baseParams) ?>" class="btn"><?= t('Sempre') ?></a>
         </div>
     </div>
 
     <div style="margin: 10px 0; display:flex; align-items:center; flex-wrap:wrap; gap:10px;">
         <?php if ($canEdit): /* l'export ricalcola tutta la tabella: solo dopo il login */ ?>
-        <a href="export.php?format=csv&<?= http_build_query($_GET) ?>" class="btn" rel="nofollow">Esporta CSV</a>
-        <a href="export.php?format=pdf&<?= http_build_query($_GET) ?>" target="_blank" class="btn" rel="nofollow">Versione stampabile</a>
+        <a href="export.php?format=csv&<?= http_build_query($_GET) ?>" class="btn" rel="nofollow"><?= t('Esporta CSV') ?></a>
+        <a href="export.php?format=pdf&<?= http_build_query($_GET) ?>" target="_blank" class="btn" rel="nofollow"><?= t('Versione stampabile') ?></a>
         <?php endif; ?>
-        <a href="?<?= http_build_query(array_merge($_GET, ['dateview' => $dateView === 'extended' ? 'compact' : 'extended'])) ?>" class="btn" title="Mostra/nascondi separatamente primo e ultimo avvistamento per identità e per hex">
-            <?= $dateView === 'extended' ? '📅 Colonne data compatte' : '📅 Separa colonne data' ?>
+        <a href="?<?= http_build_query(array_merge($_GET, ['dateview' => $dateView === 'extended' ? 'compact' : 'extended'])) ?>" class="btn" title="<?= t('Mostra/nascondi separatamente primo e ultimo avvistamento per identità e per hex') ?>">
+            <?= $dateView === 'extended' ? t('📅 Colonne data compatte') : t('📅 Separa colonne data') ?>
         </a>
         <label style="margin-left:auto;font-size:0.9em;display:flex;align-items:center;gap:6px;">
-            🔄 Aggiorna automaticamente:
+            <?= t('🔄 Aggiorna automaticamente:') ?>
             <select id="autoRefreshSelect" onchange="setAutoRefresh(this.value)">
-                <option value="0">Disattivato</option>
-                <option value="30">30 secondi</option>
-                <option value="60">1 minuto</option>
-                <option value="120">2 minuti</option>
-                <option value="300">5 minuti</option>
+                <option value="0"><?= t('Disattivato') ?></option>
+                <option value="30"><?= t('30 secondi') ?></option>
+                <option value="60"><?= t('1 minuto') ?></option>
+                <option value="120"><?= t('2 minuti') ?></option>
+                <option value="300"><?= t('5 minuti') ?></option>
             </select>
         </label>
         <span id="autoRefreshCountdown" style="color:#6c757d;font-size:0.85em;min-width:3.5em;"></span>
@@ -512,33 +512,33 @@ try {
     <table class="contacts-table">
         <thead>
             <tr>
-                <th><?= sortLink('hex', 'HEX', $sort, $order, $_GET) ?></th>
-                <th>Mappa</th>
-                <th><?= sortLink('country', 'Naz.', $sort, $order, $_GET) ?></th>
-                <th><?= sortLink('callsign', 'Callsign', $sort, $order, $_GET) ?></th>
-                <th><?= sortLink('operator', 'Operatore', $sort, $order, $_GET) ?></th>
-                <th><?= sortLink('reg', 'Reg', $sort, $order, $_GET) ?></th>
-                <th><?= sortLink('model_t', 'Modello', $sort, $order, $_GET) ?></th>
-                <th><?= sortLink('squawk', 'Squawk', $sort, $order, $_GET) ?></th>
-                <th class="thumb-col">Foto reale</th>
-                <th class="thumb-col">Foto modello</th>
-                <th class="thumb-col">Disegno tecnico</th>
-                <th>Ultima pos.</th>
+                <th><?= sortLink('hex', t('HEX'), $sort, $order, $_GET) ?></th>
+                <th><?= t('Mappa') ?></th>
+                <th><?= sortLink('country', t('Naz.'), $sort, $order, $_GET) ?></th>
+                <th><?= sortLink('callsign', t('Callsign'), $sort, $order, $_GET) ?></th>
+                <th><?= sortLink('operator', t('Operatore'), $sort, $order, $_GET) ?></th>
+                <th><?= sortLink('reg', t('Reg'), $sort, $order, $_GET) ?></th>
+                <th><?= sortLink('model_t', t('Modello'), $sort, $order, $_GET) ?></th>
+                <th><?= sortLink('squawk', t('Squawk'), $sort, $order, $_GET) ?></th>
+                <th class="thumb-col"><?= t('Foto reale') ?></th>
+                <th class="thumb-col"><?= t('Foto modello') ?></th>
+                <th class="thumb-col"><?= t('Disegno tecnico') ?></th>
+                <th><?= t('Ultima pos.') ?></th>
                 <?php if ($dateView === 'extended'): ?>
-                    <th><?= sortLink('ident_first_seen', 'Primo avvist. (ID)', $sort, $order, $_GET) ?></th>
-                    <th><?= sortLink('ident_last_seen', 'Ultimo avvist. (ID)', $sort, $order, $_GET) ?></th>
-                    <th><?= sortLink('hex_first_seen', 'Primo avvist. (Hex)', $sort, $order, $_GET) ?></th>
-                    <th><?= sortLink('hex_last_seen', 'Ultimo avvist. (Hex)', $sort, $order, $_GET) ?></th>
+                    <th><?= sortLink('ident_first_seen', t('Primo avvist. (ID)'), $sort, $order, $_GET) ?></th>
+                    <th><?= sortLink('ident_last_seen', t('Ultimo avvist. (ID)'), $sort, $order, $_GET) ?></th>
+                    <th><?= sortLink('hex_first_seen', t('Primo avvist. (Hex)'), $sort, $order, $_GET) ?></th>
+                    <th><?= sortLink('hex_last_seen', t('Ultimo avvist. (Hex)'), $sort, $order, $_GET) ?></th>
                 <?php else: ?>
-                    <th title="Primo/ultimo avvistamento di questa specifica identità (hex+callsign+reg)"><?= sortLink('ident_last_seen', 'Periodo Identità', $sort, $order, $_GET) ?></th>
-                    <th title="Primo/ultimo avvistamento di questo hex, con qualunque identità"><?= sortLink('hex_last_seen', 'Periodo Hex', $sort, $order, $_GET) ?></th>
+                    <th title="<?= t('Primo/ultimo avvistamento di questa specifica identità (hex+callsign+reg)') ?>"><?= sortLink('ident_last_seen', t('Periodo Identità'), $sort, $order, $_GET) ?></th>
+                    <th title="<?= t('Primo/ultimo avvistamento di questo hex, con qualunque identità') ?>"><?= sortLink('hex_last_seen', t('Periodo Hex'), $sort, $order, $_GET) ?></th>
                 <?php endif; ?>
-                <th><?= sortLink('total_days', 'Giorni tot.', $sort, $order, $_GET) ?></th>
-                <th><?= sortLink('max_consecutive', 'Max consec.', $sort, $order, $_GET) ?></th>
-                <th><?= sortLink('rarity', 'Rarità', $sort, $order, $_GET) ?></th>
-                <th><?= sortLink('note', 'Note', $sort, $order, $_GET) ?></th>
-                <th>Mark</th>
-                <th>Fav</th>
+                <th><?= sortLink('total_days', t('Giorni tot.'), $sort, $order, $_GET) ?></th>
+                <th><?= sortLink('max_consecutive', t('Max consec.'), $sort, $order, $_GET) ?></th>
+                <th><?= sortLink('rarity', t('Rarità'), $sort, $order, $_GET) ?></th>
+                <th><?= sortLink('note', t('Note'), $sort, $order, $_GET) ?></th>
+                <th><?= t('Mark') ?></th>
+                <th><?= t('Fav') ?></th>
             </tr>
         </thead>
         <tbody>
@@ -580,14 +580,14 @@ try {
             ?>
             <tr class="<?= $trClass ?>"<?= $trStyle ?>>
                 <td>
-                    <a href="https://www.flightdb.net/aircraft.php?modes=<?= urlencode($row['hex']) ?>" target="_blank" title="Apri scheda FlightDB"><?= htmlspecialchars($row['hex']) ?></a>
-                    <a href="scheda.php?hex=<?= urlencode($row['hex']) ?>" title="Scheda del contatto: storico, tracce, nominativi, note" class="copy-btn">🪪</a>
-                    <a href="#" onclick="copyToClipboard('<?= htmlspecialchars($row['hex'], ENT_QUOTES) ?>'); return false;" title="Copia HEX" class="copy-btn">📋</a>
+                    <a href="https://www.flightdb.net/aircraft.php?modes=<?= urlencode($row['hex']) ?>" target="_blank" title="<?= t('Apri scheda FlightDB') ?>"><?= htmlspecialchars($row['hex']) ?></a>
+                    <a href="scheda.php?hex=<?= urlencode($row['hex']) ?>" title="<?= t('Scheda del contatto: storico, tracce, nominativi, note') ?>" class="copy-btn">🪪</a>
+                    <a href="#" onclick="copyToClipboard('<?= htmlspecialchars($row['hex'], ENT_QUOTES) ?>'); return false;" title="<?= t('Copia HEX') ?>" class="copy-btn">📋</a>
                     <?php if ($row['is_new_today']): ?>
-                        <span title="Nuovo oggi">💡</span>
+                        <span title="<?= t('Nuovo oggi') ?>">💡</span>
                     <?php endif; ?>
                     <?php if (!empty($row['interest'])): ?>
-                        <a href="?<?= http_build_query(['tipo' => 'int']) ?>" class="distintivo-interesse" title="Volo d'interesse (non militare per adsb.fi), lista «<?= htmlspecialchars($row['interest']) ?>»">◆ <?= htmlspecialchars($row['interest']) ?></a>
+                        <a href="?<?= http_build_query(['tipo' => 'int']) ?>" class="distintivo-interesse" title="<?= t("Volo d'interesse (non militare per adsb.fi), lista «%s»", htmlspecialchars($row['interest'])) ?>">◆ <?= htmlspecialchars($row['interest']) ?></a>
                     <?php endif; ?>
                     <?php if ($canEdit): ?>
                     <a href="#" onclick="openIdentityEditor(event, this); return false;"
@@ -599,18 +599,18 @@ try {
                        data-ovr-callsign="<?= htmlspecialchars($manualOverrides[$row['hex']]['callsign'] ?? '') ?>"
                        data-ovr-model="<?= htmlspecialchars($manualOverrides[$row['hex']]['model_t'] ?? '') ?>"
                        data-has-override="<?= $row['has_override'] ? '1' : '0' ?>"
-                       title="Correggi manualmente identità/foto" class="copy-btn">
+                       title="<?= t('Correggi manualmente identità/foto') ?>" class="copy-btn">
                        <?= $row['has_override'] ? '🛠️' : '✏️' ?>
                     </a>
                     <?php elseif ($row['has_override']): ?>
-                        <span title="Dati corretti manualmente da un collaboratore">🛠️</span>
+                        <span title="<?= t('Dati corretti manualmente da un collaboratore') ?>">🛠️</span>
                     <?php endif; ?>
                 </td>
                 <td>
-                    <a href="map.php?focus=<?= urlencode($row['hex']) ?>" title="Mostra su mappa">🗺️</a>
-                    <a href="heatmap.php?hex=<?= urlencode($row['hex']) ?>" title="Heatmap di questo contatto" target="_blank">🔥</a>
+                    <a href="map.php?focus=<?= urlencode($row['hex']) ?>" title="<?= t('Mostra su mappa') ?>">🗺️</a>
+                    <a href="heatmap.php?hex=<?= urlencode($row['hex']) ?>" title="<?= t('Heatmap di questo contatto') ?>" target="_blank">🔥</a>
                     <?php if (!empty($row['callsign'])): ?>
-                        <a href="https://www.flightradar24.com/<?= urlencode($row['callsign']) ?>" target="_blank" title="Traccia su Flightradar24">✈️</a>
+                        <a href="https://www.flightradar24.com/<?= urlencode($row['callsign']) ?>" target="_blank" title="<?= t('Traccia su Flightradar24') ?>">✈️</a>
                     <?php endif; ?>
                 </td>
                 <td>
@@ -624,8 +624,8 @@ try {
                 </td>
                 <td>
                     <?php if (!empty($row['callsign'])): ?>
-                        <a href="https://www.planespotters.net/search?q=<?= urlencode($row['callsign']) ?>" target="_blank" title="Cerca su Planespotters"><?= htmlspecialchars($row['callsign']) ?></a>
-                        <a href="#" onclick="copyToClipboard('<?= htmlspecialchars($row['callsign'], ENT_QUOTES) ?>'); return false;" title="Copia Callsign" class="copy-btn">📋</a>
+                        <a href="https://www.planespotters.net/search?q=<?= urlencode($row['callsign']) ?>" target="_blank" title="<?= t('Cerca su Planespotters') ?>"><?= htmlspecialchars($row['callsign']) ?></a>
+                        <a href="#" onclick="copyToClipboard('<?= htmlspecialchars($row['callsign'], ENT_QUOTES) ?>'); return false;" title="<?= t('Copia Callsign') ?>" class="copy-btn">📋</a>
                     <?php else: ?>
                         <?= htmlspecialchars($row['callsign']) ?>
                     <?php endif; ?>
@@ -633,21 +633,21 @@ try {
                 <td>
                     <?php if (!empty($row['operator'])): ?>
                         <?php $opLogo = getOperatorLogo($row['operator']); ?>
-                        <a href="?<?= http_build_query(['operator' => $row['operator']]) ?>" class="operator-badge" title="Filtra per operatore/forza aerea <?= htmlspecialchars($row['operator']) ?> (sempre)">
+                        <a href="?<?= http_build_query(['operator' => $row['operator']]) ?>" class="operator-badge" title="<?= t('Filtra per operatore/forza aerea %s (sempre)', htmlspecialchars($row['operator'])) ?>">
                             <?php if ($opLogo): ?>
                                 <img src="<?= htmlspecialchars($opLogo) ?>" class="op-logo" alt="<?= htmlspecialchars($row['operator']) ?>">
                             <?php endif; ?>
                             <?= htmlspecialchars($row['operator']) ?>
                         </a>
                         <?php if ($canEdit && !$opLogo): ?>
-                            <a href="#" class="copy-btn" title="Cerca logo operatore ora" onclick="fetchAssetNow('operator_logo', null, null, this, '<?= htmlspecialchars($row['operator'], ENT_QUOTES) ?>'); return false;">🔄</a>
+                            <a href="#" class="copy-btn" title="<?= t('Cerca logo operatore ora') ?>" onclick="fetchAssetNow('operator_logo', null, null, this, '<?= htmlspecialchars($row['operator'], ENT_QUOTES) ?>'); return false;">🔄</a>
                         <?php endif; ?>
                     <?php endif; ?>
                 </td>
                 <td>
                     <?php if (!empty($row['reg'])): ?>
-                        <a href="https://www.jetphotos.com/photo/keyword/<?= urlencode($row['reg']) ?>" target="_blank" title="Cerca foto su JetPhotos"><?= htmlspecialchars($row['reg']) ?></a>
-                        <a href="#" onclick="copyToClipboard('<?= htmlspecialchars($row['reg'], ENT_QUOTES) ?>'); return false;" title="Copia Reg" class="copy-btn">📋</a>
+                        <a href="https://www.jetphotos.com/photo/keyword/<?= urlencode($row['reg']) ?>" target="_blank" title="<?= t('Cerca foto su JetPhotos') ?>"><?= htmlspecialchars($row['reg']) ?></a>
+                        <a href="#" onclick="copyToClipboard('<?= htmlspecialchars($row['reg'], ENT_QUOTES) ?>'); return false;" title="<?= t('Copia Reg') ?>" class="copy-btn">📋</a>
                     <?php else: ?>
                         <?= htmlspecialchars($row['reg']) ?>
                     <?php endif; ?>
@@ -658,16 +658,16 @@ try {
                         <?php if ($silhouettePath): ?>
                             <img src="<?= htmlspecialchars($silhouettePath) ?>" class="model-silhouette thumb-zoomable" alt="<?= htmlspecialchars($row['model_t']) ?>" title="<?= htmlspecialchars($row['model_t']) ?>">
                         <?php elseif ($canEdit): ?>
-                            <a href="#" class="copy-btn" title="Cerca silhouette ora" onclick="fetchAssetNow('silhouette', null, '<?= htmlspecialchars($row['model_t'], ENT_QUOTES) ?>', this); return false;">🔄</a>
+                            <a href="#" class="copy-btn" title="<?= t('Cerca silhouette ora') ?>" onclick="fetchAssetNow('silhouette', null, '<?= htmlspecialchars($row['model_t'], ENT_QUOTES) ?>', this); return false;">🔄</a>
                         <?php endif; ?>
-                        <a href="https://doc8643.com/aircraft/<?= urlencode($row['model_t']) ?>" target="_blank" title="Apri scheda DOC 8643"><?= htmlspecialchars($row['model_t']) ?></a>
+                        <a href="https://doc8643.com/aircraft/<?= urlencode($row['model_t']) ?>" target="_blank" title="<?= t('Apri scheda DOC 8643') ?>"><?= htmlspecialchars($row['model_t']) ?></a>
                     <?php else: ?>
                         <?= htmlspecialchars($row['model_t']) ?>
                     <?php endif; ?>
                 </td>
                 <td class="squawk-col <?= $row['squawk_is_emergency'] ? 'squawk-emergency' : '' ?>">
                     <?php if (!empty($row['last_squawk'])): ?>
-                        <span <?php if ($row['squawk_is_emergency']): ?>title="⚠️ <?= htmlspecialchars($emergencySquawks[$row['last_squawk']]) ?>"<?php endif; ?>>
+                        <span <?php if ($row['squawk_is_emergency']): ?>title="⚠️ <?= htmlspecialchars(t($emergencySquawks[$row['last_squawk']])) ?>"<?php endif; ?>>
                             <?= $row['squawk_is_emergency'] ? '⚠️ ' : '' ?><?= htmlspecialchars($row['last_squawk']) ?>
                         </span>
                     <?php else: ?>
@@ -676,38 +676,38 @@ try {
                 </td>
                 <td class="thumb-col">
                     <?php if ($fdbPhotoPath): ?>
-                        <a href="<?= htmlspecialchars($fdbPhotoPath) ?>" target="_blank" title="Foto reale di <?= htmlspecialchars($row['hex']) ?>">
+                        <a href="<?= htmlspecialchars($fdbPhotoPath) ?>" target="_blank" title="<?= t('Foto reale di %s', htmlspecialchars($row['hex'])) ?>">
                             <img src="<?= htmlspecialchars($fdbPhotoPath) ?>" class="fdb-photo thumb-zoomable" alt="<?= htmlspecialchars($row['hex']) ?>">
                         </a>
                     <?php elseif ($canEdit): ?>
-                        <a href="#" class="copy-btn" title="Cerca foto reale ora" onclick="fetchAssetNow('fdb_photo', '<?= htmlspecialchars($row['hex'], ENT_QUOTES) ?>', null, this); return false;">🔄</a>
+                        <a href="#" class="copy-btn" title="<?= t('Cerca foto reale ora') ?>" onclick="fetchAssetNow('fdb_photo', '<?= htmlspecialchars($row['hex'], ENT_QUOTES) ?>', null, this); return false;">🔄</a>
                     <?php endif; ?>
                 </td>
                 <td class="thumb-col">
                     <?php if (!empty($row['model_t'])): ?>
                         <?php if ($modelPhotoPath): ?>
-                            <a href="<?= htmlspecialchars($modelPhotoPath) ?>" target="_blank" title="Foto di <?= htmlspecialchars($row['model_t']) ?>">
+                            <a href="<?= htmlspecialchars($modelPhotoPath) ?>" target="_blank" title="<?= t('Foto di %s', htmlspecialchars($row['model_t'])) ?>">
                                 <img src="<?= htmlspecialchars($modelPhotoPath) ?>" class="model-photo thumb-zoomable" alt="<?= htmlspecialchars($row['model_t']) ?>">
                             </a>
                         <?php elseif ($canEdit): ?>
-                            <a href="#" class="copy-btn" title="Cerca foto modello ora" onclick="fetchAssetNow('model_photo', null, '<?= htmlspecialchars($row['model_t'], ENT_QUOTES) ?>', this); return false;">🔄</a>
+                            <a href="#" class="copy-btn" title="<?= t('Cerca foto modello ora') ?>" onclick="fetchAssetNow('model_photo', null, '<?= htmlspecialchars($row['model_t'], ENT_QUOTES) ?>', this); return false;">🔄</a>
                         <?php endif; ?>
                     <?php endif; ?>
                 </td>
                 <td class="thumb-col">
                     <?php if (!empty($row['model_t'])): ?>
                         <?php if ($drawingPath): ?>
-                            <a href="<?= htmlspecialchars($drawingPath) ?>" target="_blank" title="Disegno tecnico di <?= htmlspecialchars($row['model_t']) ?>">
+                            <a href="<?= htmlspecialchars($drawingPath) ?>" target="_blank" title="<?= t('Disegno tecnico di %s', htmlspecialchars($row['model_t'])) ?>">
                                 <img src="<?= htmlspecialchars($drawingPath) ?>" class="model-drawing thumb-zoomable" alt="<?= htmlspecialchars($row['model_t']) ?>">
                             </a>
                         <?php elseif ($canEdit): ?>
-                            <a href="#" class="copy-btn" title="Cerca disegno tecnico ora" onclick="fetchAssetNow('drawing', null, '<?= htmlspecialchars($row['model_t'], ENT_QUOTES) ?>', this); return false;">🔄</a>
+                            <a href="#" class="copy-btn" title="<?= t('Cerca disegno tecnico ora') ?>" onclick="fetchAssetNow('drawing', null, '<?= htmlspecialchars($row['model_t'], ENT_QUOTES) ?>', this); return false;">🔄</a>
                         <?php endif; ?>
                     <?php endif; ?>
                 </td>
                 <td>
                     <?php if (!empty($row['last_lat']) && !empty($row['last_lon'])): ?>
-                        <a href="map.php?focus=<?= urlencode($row['hex']) ?>" title="Mostra su mappa">
+                        <a href="map.php?focus=<?= urlencode($row['hex']) ?>" title="<?= t('Mostra su mappa') ?>">
                             <?= htmlspecialchars($row['last_lat']) ?>, <?= htmlspecialchars($row['last_lon']) ?>
                         </a>
                     <?php else: ?>
@@ -722,11 +722,11 @@ try {
                 <?php else: ?>
                 <td class="period-cell">
                     <span class="period-last"><?= htmlspecialchars(formatDateIt($row['ident_last_seen'])) ?></span>
-                    <span class="period-first">dal <?= htmlspecialchars(formatDateIt($row['ident_first_seen'])) ?></span>
+                    <span class="period-first"><?= t('dal %s', htmlspecialchars(formatDateIt($row['ident_first_seen']))) ?></span>
                 </td>
                 <td class="period-cell">
                     <span class="period-last"><?= htmlspecialchars(formatDateIt($row['hex_last_seen'])) ?></span>
-                    <span class="period-first">dal <?= htmlspecialchars(formatDateIt($row['hex_first_seen'])) ?></span>
+                    <span class="period-first"><?= t('dal %s', htmlspecialchars(formatDateIt($row['hex_first_seen']))) ?></span>
                 </td>
                 <?php endif; ?>
                 <td><?= $row['total_days'] ?></td>
@@ -740,12 +740,12 @@ try {
                         </span>
                     <?php endif; ?>
                     <?php if ($canEdit): ?>
-                        <a href="edit_note.php?hex=<?= urlencode($row['hex']) ?>&amp;return=<?= urlencode('index.php' . (($_SERVER['QUERY_STRING'] ?? '') !== '' ? '?' . $_SERVER['QUERY_STRING'] : '')) ?>" title="Modifica nota" style="font-size:0.8em;">✏️</a>
+                        <a href="edit_note.php?hex=<?= urlencode($row['hex']) ?>&amp;return=<?= urlencode('index.php' . (($_SERVER['QUERY_STRING'] ?? '') !== '' ? '?' . $_SERVER['QUERY_STRING'] : '')) ?>" title="<?= t('Modifica nota') ?>" style="font-size:0.8em;">✏️</a>
                     <?php endif; ?>
                 </td>
                 <td>
                     <?php if ($canEdit): ?>
-                        <button type="button" class="mark-btn" data-hex="<?= htmlspecialchars($row['hex']) ?>" onclick="openMarkerPicker(event, this)" title="Cambia contrassegno">
+                        <button type="button" class="mark-btn" data-hex="<?= htmlspecialchars($row['hex']) ?>" onclick="openMarkerPicker(event, this)" title="<?= t('Cambia contrassegno') ?>">
                             <?= !empty($row['marker_emoji']) ? htmlspecialchars($row['marker_emoji']) : '🔖' ?>
                         </button>
                     <?php elseif (!empty($row['marker_emoji'])): ?>
@@ -768,11 +768,11 @@ try {
     </div>
 
     <?php if ($totalRows === 0): ?>
-        <p style="padding:12px;color:#6c757d;">Nessun contatto corrisponde ai filtri selezionati.</p>
+        <p style="padding:12px;color:#6c757d;"><?= t('Nessun contatto corrisponde ai filtri selezionati.') ?></p>
     <?php endif; ?>
 
     <div class="pagination">
-        <span style="color:#6c757d;margin-right:8px;"><?= number_format($totalRows, 0, ',', '.') ?> righe</span>
+        <span style="color:#6c757d;margin-right:8px;"><?= t('%s righe', milair_nf($totalRows)) ?></span>
         <?php for ($i = 1; $i <= $totalPages; $i++): ?>
             <a href="?<?= http_build_query(array_merge($_GET, ['page' => $i])) ?>"<?= $i === $page ? ' style="font-weight:bold;"' : '' ?>><?= $i ?></a>
         <?php endfor; ?>
@@ -781,35 +781,35 @@ try {
     <!-- Picker emoji condiviso per la colonna Mark: una sola istanza, riposizionata al volo -->
     <div class="marker-picker" id="markerPicker">
         <div class="picker-grid" id="markerPickerGrid"></div>
-        <button type="button" class="picker-remove" onclick="selectMarkerEmoji('')">🗑️ Rimuovi contrassegno</button>
+        <button type="button" class="picker-remove" onclick="selectMarkerEmoji('')"><?= t('🗑️ Rimuovi contrassegno') ?></button>
     </div>
 
     <!-- Modale correzione manuale identità + upload foto -->
     <div class="identity-modal-backdrop" id="identityModalBackdrop" onclick="if (event.target === this) closeIdentityEditor();">
         <div class="identity-modal">
-            <h3>🛠️ Correggi dati contatto</h3>
-            <p class="modal-hint">HEX: <strong id="identityModalHex"></strong> — le correzioni hanno priorità sui dati ricevuti automaticamente. Lascia un campo vuoto per non modificarlo.</p>
+            <h3><?= t('🛠️ Correggi dati contatto') ?></h3>
+            <p class="modal-hint">HEX: <strong id="identityModalHex"></strong> <?= t('— le correzioni hanno priorità sui dati ricevuti automaticamente. Lascia un campo vuoto per non modificarlo.') ?></p>
             <form id="identityForm">
-                <label>Registrazione
-                    <input type="text" id="identityReg" name="reg" placeholder="es. MM82185">
+                <label><?= t('Registrazione') ?>
+                    <input type="text" id="identityReg" name="reg" placeholder="<?= t('es. MM82185') ?>">
                 </label>
                 <label>Callsign
-                    <input type="text" id="identityCallsign" name="callsign" placeholder="es. FIAMM04">
+                    <input type="text" id="identityCallsign" name="callsign" placeholder="<?= t('es. FIAMM04') ?>">
                 </label>
-                <label>Modello (codice ICAO)
-                    <input type="text" id="identityModel" name="model_t" placeholder="es. A139">
+                <label><?= t('Modello (codice ICAO)') ?>
+                    <input type="text" id="identityModel" name="model_t" placeholder="<?= t('es. A139') ?>">
                 </label>
-                <label>Foto reale (sostituisce quella in tabella)
+                <label><?= t('Foto reale (sostituisce quella in tabella)') ?>
                     <input type="file" name="photo_real" accept="image/jpeg,image/png,image/gif,image/webp">
                 </label>
-                <label>Foto modello (sostituisce quella in tabella)
+                <label><?= t('Foto modello (sostituisce quella in tabella)') ?>
                     <input type="file" name="photo_model" accept="image/jpeg,image/png,image/gif,image/webp">
                 </label>
                 <div class="modal-actions">
-                    <button type="button" onclick="clearIdentityOverride()" id="identityClearBtn" style="display:none;">🗑️ Rimuovi correzioni</button>
+                    <button type="button" onclick="clearIdentityOverride()" id="identityClearBtn" style="display:none;"><?= t('🗑️ Rimuovi correzioni') ?></button>
                     <span style="flex:1;"></span>
-                    <button type="button" onclick="closeIdentityEditor()">Annulla</button>
-                    <button type="submit">💾 Salva</button>
+                    <button type="button" onclick="closeIdentityEditor()"><?= t('Annulla') ?></button>
+                    <button type="submit"><?= t('💾 Salva') ?></button>
                 </div>
                 <div class="modal-status" id="identityModalStatus"></div>
             </form>

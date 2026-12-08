@@ -156,7 +156,7 @@ try {
     // Giorno più intenso e heatmap settimana x ora: calcolati in ora italiana
     // (prima in UTC, cioè sfasati di 1-2 ore e con i giorni tagliati alle 01/02).
     $eventsPerDay = [];
-    $heatmapDayNames = ['Domenica', 'Lunedì', 'Martedì', 'Mercoledì', 'Giovedì', 'Venerdì', 'Sabato'];
+    $heatmapDayNames = [t('Domenica'), t('Lunedì'), t('Martedì'), t('Mercoledì'), t('Giovedì'), t('Venerdì'), t('Sabato')];
     $heatmapMatrix = array_fill(0, 7, array_fill(0, 24, 0));
     $res = $db->query("SELECT first_seen_utc FROM events WHERE first_seen_utc IS NOT NULL AND first_seen_utc != ''");
     while ($row = $res->fetchArray(SQLITE3_ASSOC)) {
@@ -197,10 +197,10 @@ try {
 }
 ?>
 <!DOCTYPE html>
-<html lang="it">
+<html lang="<?= milair_lingua() ?>">
 <head>
     <meta charset="UTF-8"><meta name="viewport" content="width=device-width, initial-scale=1">
-    <title>Statistiche MILAIR ITA</title>
+    <title><?= t('Statistiche MILAIR ITA') ?></title>
     <link rel="stylesheet" href="style.css">
     <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.4/dist/chart.umd.min.js"></script>
     <style>
@@ -326,12 +326,12 @@ try {
 </head>
 <body>
     <?php render_nav('stats.php'); ?>
-    <h2>📊 Statistiche e Grafici</h2>
+    <h2><?= t('📊 Statistiche e Grafici') ?></h2>
     <?php if (!empty($haInteresse)): ?>
     <p class="quick-buttons">
-        <a class="btn" href="stats.php"<?= $tipo === 'mil' ? ' style="border-color:var(--ambra)!important;color:var(--ambra)!important"' : '' ?>>Militari</a>
-        <a class="btn" href="stats.php?tipo=int"<?= $tipo === 'int' ? ' style="border-color:var(--ambra)!important;color:var(--ambra)!important"' : '' ?>>◆ D'interesse</a>
-        <a class="btn" href="stats.php?tipo="<?= $tipo === '' ? ' style="border-color:var(--ambra)!important;color:var(--ambra)!important"' : '' ?>>Tutti</a>
+        <a class="btn" href="stats.php"<?= $tipo === 'mil' ? ' style="border-color:var(--ambra)!important;color:var(--ambra)!important"' : '' ?>><?= t('Militari') ?></a>
+        <a class="btn" href="stats.php?tipo=int"<?= $tipo === 'int' ? ' style="border-color:var(--ambra)!important;color:var(--ambra)!important"' : '' ?>><?= t('◆ D\'interesse') ?></a>
+        <a class="btn" href="stats.php?tipo="<?= $tipo === '' ? ' style="border-color:var(--ambra)!important;color:var(--ambra)!important"' : '' ?>><?= t('Tutti') ?></a>
     </p>
     <?php endif; ?>
 
@@ -339,36 +339,36 @@ try {
     <div class="stats-summary">
         <div class="stat-card">
             <div class="stat-value"><?= htmlspecialchars($dbSize) ?></div>
-            <div class="stat-label">Dimensione DB</div>
+            <div class="stat-label"><?= t('Dimensione DB') ?></div>
         </div>
         <div class="stat-card">
-            <div class="stat-value"><?= number_format($numEvents) ?></div>
-            <div class="stat-label">Eventi registrati</div>
+            <div class="stat-value"><?= milair_nf($numEvents) ?></div>
+            <div class="stat-label"><?= t('Eventi registrati') ?></div>
         </div>
         <div class="stat-card">
-            <div class="stat-value"><?= number_format($numAircraft) ?></div>
-            <div class="stat-label">Aeromobili (hex unici)</div>
+            <div class="stat-value"><?= milair_nf($numAircraft) ?></div>
+            <div class="stat-label"><?= t('Aeromobili (hex unici)') ?></div>
         </div>
         <div class="stat-card">
-            <div class="stat-value"><?= number_format($numIdentities) ?></div>
-            <div class="stat-label">Identità (hex+callsign+reg)</div>
+            <div class="stat-value"><?= milair_nf($numIdentities) ?></div>
+            <div class="stat-label"><?= t('Identità (hex+callsign+reg)') ?></div>
         </div>
         <div class="stat-card">
-            <div class="stat-value"><?= number_format($numActiveDays) ?></div>
-            <div class="stat-label">Giorni di attività</div>
+            <div class="stat-value"><?= milair_nf($numActiveDays) ?></div>
+            <div class="stat-label"><?= t('Giorni di attività') ?></div>
         </div>
         <div class="stat-card">
-            <div class="stat-value"><?= number_format($numNotes) ?></div>
-            <div class="stat-label">Note annotate</div>
+            <div class="stat-value"><?= milair_nf($numNotes) ?></div>
+            <div class="stat-label"><?= t('Note annotate') ?></div>
         </div>
     </div>
 
-    <h3>🏆 Record e Primati</h3>
+    <h3><?= t('🏆 Record e Primati') ?></h3>
     <div class="record-cards">
         <?php if ($recordAlt): ?>
         <div class="record-card">
-            <div class="record-label">🚀 Quota massima registrata</div>
-            <div class="record-value"><?= number_format((int)$recordAlt['alt_ft']) ?> ft</div>
+            <div class="record-label"><?= t('🚀 Quota massima registrata') ?></div>
+            <div class="record-value"><?= milair_nf((int)$recordAlt['alt_ft']) ?> ft</div>
             <div class="record-detail">
                 <a href="index.php?hex=<?= urlencode($recordAlt['hex']) ?>"><?= htmlspecialchars($recordAlt['callsign'] ?: $recordAlt['hex']) ?></a>
                 <?= $recordAlt['model_t'] ? ' · ' . htmlspecialchars($recordAlt['model_t']) : '' ?>
@@ -377,8 +377,8 @@ try {
         <?php endif; ?>
         <?php if ($recordSpeed): ?>
         <div class="record-card">
-            <div class="record-label">⚡ Velocità massima registrata</div>
-            <div class="record-value"><?= number_format((float)$recordSpeed['gs_kt'], 1) ?> kt</div>
+            <div class="record-label"><?= t('⚡ Velocità massima registrata') ?></div>
+            <div class="record-value"><?= milair_nf((float)$recordSpeed['gs_kt'], 1) ?> kt</div>
             <div class="record-detail">
                 <a href="index.php?hex=<?= urlencode($recordSpeed['hex']) ?>"><?= htmlspecialchars($recordSpeed['callsign'] ?: $recordSpeed['hex']) ?></a>
                 <?= $recordSpeed['model_t'] ? ' · ' . htmlspecialchars($recordSpeed['model_t']) : '' ?>
@@ -387,8 +387,8 @@ try {
         <?php endif; ?>
         <?php if ($recordStreak && $recordStreak['max_consecutive_days'] > 0): ?>
         <div class="record-card">
-            <div class="record-label">🔥 Streak di giorni consecutivi più lunga</div>
-            <div class="record-value"><?= number_format($recordStreak['max_consecutive_days']) ?> giorni</div>
+            <div class="record-label"><?= t('🔥 Streak di giorni consecutivi più lunga') ?></div>
+            <div class="record-value"><?= milair_nf($recordStreak['max_consecutive_days']) ?> <?= t('giorni') ?></div>
             <div class="record-detail">
                 <a href="index.php?hex=<?= urlencode($recordStreak['hex']) ?>"><?= htmlspecialchars($recordStreak['callsign'] ?: $recordStreak['hex']) ?></a>
                 <?= $recordStreak['model_t'] ? ' · ' . htmlspecialchars($recordStreak['model_t']) : '' ?>
@@ -397,8 +397,8 @@ try {
         <?php endif; ?>
         <?php if ($recordConsistency && $recordConsistency['seen_count'] > 0): ?>
         <div class="record-card">
-            <div class="record-label">📅 Aeromobile più costante (totale giorni visti)</div>
-            <div class="record-value"><?= number_format($recordConsistency['seen_count']) ?> giorni</div>
+            <div class="record-label"><?= t('📅 Aeromobile più costante (totale giorni visti)') ?></div>
+            <div class="record-value"><?= milair_nf($recordConsistency['seen_count']) ?> <?= t('giorni') ?></div>
             <div class="record-detail">
                 <a href="index.php?hex=<?= urlencode($recordConsistency['hex']) ?>"><?= htmlspecialchars($recordConsistency['callsign'] ?: $recordConsistency['hex']) ?></a>
                 <?= $recordConsistency['model_t'] ? ' · ' . htmlspecialchars($recordConsistency['model_t']) : '' ?>
@@ -407,17 +407,17 @@ try {
         <?php endif; ?>
         <?php if ($busiestDay): ?>
         <div class="record-card">
-            <div class="record-label">📈 Giorno più intenso</div>
-            <div class="record-value"><?= number_format($busiestDay['cnt']) ?> eventi</div>
+            <div class="record-label"><?= t('📈 Giorno più intenso') ?></div>
+            <div class="record-value"><?= milair_nf($busiestDay['cnt']) ?> <?= t('eventi') ?></div>
             <div class="record-detail"><?= htmlspecialchars(date('d/m/Y', strtotime($busiestDay['day']))) ?></div>
         </div>
         <?php endif; ?>
     </div>
 
-    <h3>Contatti distinti al giorno (ultimi 30 giorni)</h3>
+    <h3><?= t('Contatti distinti al giorno (ultimi 30 giorni)') ?></h3>
     <canvas id="dailyChart" width="600" height="180"></canvas>
 
-    <h3>🕐 Attività per ora del giorno e giorno della settimana (ora italiana)</h3>
+    <h3><?= t('🕐 Attività per ora del giorno e giorno della settimana (ora italiana)') ?></h3>
     <div class="heatmap-wrap">
         <table class="heatmap">
             <thead>
@@ -437,7 +437,7 @@ try {
                             $ratio = $heatmapMax > 0 ? $cnt / $heatmapMax : 0;
                             $bg = $cnt > 0 ? sprintf('rgba(75, 192, 192, %.2f)', 0.15 + $ratio * 0.85) : 'transparent';
                         ?>
-                            <td class="hm-cell" style="background: <?= $bg ?>;" title="<?= htmlspecialchars($dayName) ?> <?= sprintf('%02d:00', $h) ?> – <?= $cnt ?> eventi"><?= $cnt > 0 ? $cnt : '' ?></td>
+                            <td class="hm-cell" style="background: <?= $bg ?>;" title="<?= htmlspecialchars($dayName) ?> <?= sprintf('%02d:00', $h) ?> – <?= t('%d eventi', $cnt) ?>"><?= $cnt > 0 ? $cnt : '' ?></td>
                         <?php endfor; ?>
                     </tr>
                 <?php endforeach; ?>
@@ -445,109 +445,109 @@ try {
         </table>
     </div>
 
-    <h2>🎖️ Classifiche</h2>
+    <h2><?= t('🎖️ Classifiche') ?></h2>
     <div class="stats-grid">
         <div class="stats-card">
-            <h3>Forze Aeree / Compagnie</h3>
+            <h3><?= t('Forze Aeree / Compagnie') ?></h3>
             <table>
                 <?php $opMax = $topOperators ? max($topOperators) : 0; ?>
                 <?php foreach ($topOperators as $op => $cnt): $logo = getOperatorLogo($op); ?>
                     <tr>
                         <td>
-                            <a href="index.php?operator=<?= urlencode($op) ?>" title="Filtra per <?= htmlspecialchars($op) ?> (sempre)">
+                            <a href="index.php?operator=<?= urlencode($op) ?>" title="<?= t('Filtra per %s (sempre)', htmlspecialchars($op)) ?>">
                                 <?php if ($logo): ?><img src="<?= htmlspecialchars($logo) ?>" class="op-logo" alt=""><?php endif; ?>
                                 <?= htmlspecialchars($op) ?>
                             </a>
                         </td>
-                        <td><?= number_format($cnt) ?></td>
+                        <td><?= milair_nf($cnt) ?></td>
                         <td><?= st_bar($cnt, $opMax) ?></td>
                     </tr>
                 <?php endforeach; ?>
-                <?php if (!$topOperators): ?><tr><td colspan="3">Nessun operatore identificabile dai callsign in archivio.</td></tr><?php endif; ?>
+                <?php if (!$topOperators): ?><tr><td colspan="3"><?= t('Nessun operatore identificabile dai callsign in archivio.') ?></td></tr><?php endif; ?>
             </table>
         </div>
         <div class="stats-card">
-            <h3>Nazionalità</h3>
+            <h3><?= t('Nazionalità') ?></h3>
             <table>
                 <?php $ccMax = $countryValues ? max($countryValues) : 0; ?>
                 <?php foreach ($countryCounts as $cc => $cnt): ?>
                     <tr>
-                        <td><a href="index.php?country=<?= urlencode($cc) ?>" title="Filtra per <?= htmlspecialchars($cc) ?> (sempre)"><?= getFlagHtml($cc) ?> <?= htmlspecialchars($cc) ?></a></td>
-                        <td><?= number_format($cnt) ?></td>
+                        <td><a href="index.php?country=<?= urlencode($cc) ?>" title="<?= t('Filtra per %s (sempre)', htmlspecialchars($cc)) ?>"><?= getFlagHtml($cc) ?> <?= htmlspecialchars($cc) ?></a></td>
+                        <td><?= milair_nf($cnt) ?></td>
                         <td><?= st_bar($cnt, $ccMax) ?></td>
                     </tr>
                 <?php endforeach; ?>
             </table>
         </div>
         <div class="stats-card">
-            <h3>HEX più frequenti</h3>
+            <h3><?= t('HEX più frequenti') ?></h3>
             <table>
                 <?php $hxMax = $topHexes ? max(array_column($topHexes, 'cnt')) : 0; ?>
                 <?php foreach ($topHexes as $r): ?>
                     <tr>
                         <td>
-                            <a href="index.php?hex=<?= urlencode($r['hex']) ?>" title="Filtra per <?= htmlspecialchars($r['hex']) ?> (sempre)"><?= htmlspecialchars($r['hex']) ?></a>
+                            <a href="index.php?hex=<?= urlencode($r['hex']) ?>" title="<?= t('Filtra per %s (sempre)', htmlspecialchars($r['hex'])) ?>"><?= htmlspecialchars($r['hex']) ?></a>
                             <?php if (!empty($r['callsign'])): ?><span class="muted"> (<?= htmlspecialchars($r['callsign']) ?>)</span><?php endif; ?>
                         </td>
-                        <td><?= number_format($r['cnt']) ?></td>
+                        <td><?= milair_nf($r['cnt']) ?></td>
                         <td><?= st_bar($r['cnt'], $hxMax) ?></td>
                     </tr>
                 <?php endforeach; ?>
-                <?php if (!$topHexes): ?><tr><td colspan="3">Nessun dato.</td></tr><?php endif; ?>
+                <?php if (!$topHexes): ?><tr><td colspan="3"><?= t('Nessun dato.') ?></td></tr><?php endif; ?>
             </table>
         </div>
         <div class="stats-card">
-            <h3>Callsign più frequenti</h3>
+            <h3><?= t('Callsign più frequenti') ?></h3>
             <table>
                 <?php $csMax = $topCallsigns ? max(array_column($topCallsigns, 'cnt')) : 0; ?>
                 <?php foreach ($topCallsigns as $r): ?>
                     <tr>
-                        <td><a href="index.php?callsign=<?= urlencode($r['callsign']) ?>" title="Filtra per <?= htmlspecialchars($r['callsign']) ?> (sempre)"><?= htmlspecialchars($r['callsign']) ?></a></td>
-                        <td><?= number_format($r['cnt']) ?></td>
+                        <td><a href="index.php?callsign=<?= urlencode($r['callsign']) ?>" title="<?= t('Filtra per %s (sempre)', htmlspecialchars($r['callsign'])) ?>"><?= htmlspecialchars($r['callsign']) ?></a></td>
+                        <td><?= milair_nf($r['cnt']) ?></td>
                         <td><?= st_bar($r['cnt'], $csMax) ?></td>
                     </tr>
                 <?php endforeach; ?>
-                <?php if (!$topCallsigns): ?><tr><td colspan="3">Nessun dato.</td></tr><?php endif; ?>
+                <?php if (!$topCallsigns): ?><tr><td colspan="3"><?= t('Nessun dato.') ?></td></tr><?php endif; ?>
             </table>
         </div>
         <div class="stats-card">
-            <h3>Registrazioni più frequenti</h3>
+            <h3><?= t('Registrazioni più frequenti') ?></h3>
             <table>
                 <?php $rgMax = $topRegs ? max(array_column($topRegs, 'cnt')) : 0; ?>
                 <?php foreach ($topRegs as $r): ?>
                     <tr>
-                        <td><a href="index.php?reg=<?= urlencode($r['reg']) ?>" title="Filtra per <?= htmlspecialchars($r['reg']) ?> (sempre)"><?= htmlspecialchars($r['reg']) ?></a></td>
-                        <td><?= number_format($r['cnt']) ?></td>
+                        <td><a href="index.php?reg=<?= urlencode($r['reg']) ?>" title="<?= t('Filtra per %s (sempre)', htmlspecialchars($r['reg'])) ?>"><?= htmlspecialchars($r['reg']) ?></a></td>
+                        <td><?= milair_nf($r['cnt']) ?></td>
                         <td><?= st_bar($r['cnt'], $rgMax) ?></td>
                     </tr>
                 <?php endforeach; ?>
-                <?php if (!$topRegs): ?><tr><td colspan="3">Nessun dato.</td></tr><?php endif; ?>
+                <?php if (!$topRegs): ?><tr><td colspan="3"><?= t('Nessun dato.') ?></td></tr><?php endif; ?>
             </table>
         </div>
     </div>
 
-    <h3>Distribuzione Altitudini</h3>
+    <h3><?= t('Distribuzione Altitudini') ?></h3>
     <canvas id="altChart" width="600" height="180"></canvas>
 
-    <h3>Top 10 Modelli più avvistati</h3>
+    <h3><?= t('Top 10 Modelli più avvistati') ?></h3>
     <canvas id="modelChart" width="600" height="250"></canvas>
 
-    <h3>Distribuzione Rarità</h3>
+    <h3><?= t('Distribuzione Rarità') ?></h3>
     <canvas id="rarityChart" width="400" height="250"></canvas>
 
-    <h3>Velocità media per modello (Top 10)</h3>
+    <h3><?= t('Velocità media per modello (Top 10)') ?></h3>
     <canvas id="speedChart" width="600" height="250"></canvas>
 
-    <h3>Top 10 HEX più frequenti</h3>
+    <h3><?= t('Top 10 HEX più frequenti') ?></h3>
     <canvas id="hexChart" width="600" height="250"></canvas>
 
-    <h3>Distribuzione per Nazionalità</h3>
+    <h3><?= t('Distribuzione per Nazionalità') ?></h3>
     <canvas id="countryChart" width="600" height="300"></canvas>
 
-    <h3>📡 Codici Squawk</h3>
+    <h3><?= t('📡 Codici Squawk') ?></h3>
     <?php if (!empty($emergencySquawks)): ?>
         <div class="squawk-alert-banner has-emergency">
-            ⚠️ <?= count($emergencySquawks) ?> codice/i di emergenza (7500/7600/7700) registrato/i in archivio:
+            <?= t('⚠️ %d codice/i di emergenza (7500/7600/7700) registrato/i in archivio:', count($emergencySquawks)) ?>
             <ul>
                 <?php foreach ($emergencySquawks as $es): ?>
                     <li>
@@ -555,18 +555,19 @@ try {
                         squawk <strong><?= htmlspecialchars($es['squawk']) ?></strong> —
                         <a href="index.php?hex=<?= urlencode($es['hex']) ?>"><?= htmlspecialchars($es['callsign'] ?: $es['hex']) ?></a>
                         <?= $es['model_t'] ? ' (' . htmlspecialchars($es['model_t']) . ')' : '' ?>
-                        <?= ($es['alt_ft'] !== '' && $es['alt_ft'] !== null) ? ' — ' . number_format((int)$es['alt_ft']) . ' ft' : '' ?>
+                        <?= ($es['alt_ft'] !== '' && $es['alt_ft'] !== null) ? ' — ' . milair_nf((int)$es['alt_ft']) . ' ft' : '' ?>
                     </li>
                 <?php endforeach; ?>
             </ul>
         </div>
     <?php else: ?>
         <div class="squawk-alert-banner no-emergency">
-            ✅ Nessun codice di emergenza (7500/7600/7700) registrato in archivio.
+            <?= t('✅ Nessun codice di emergenza (7500/7600/7700) registrato in archivio.') ?>
         </div>
     <?php endif; ?>
     <canvas id="squawkChart" width="600" height="250"></canvas>
 
+    <?= lingua_script(['Contatti distinti', 'Conteggio', 'Contatti (ultima quota rilevata)', 'Velocità media (kt)', 'Nodi', 'Numero eventi', 'Numero aeromobili']) ?>
     <script>
         // I colori del tema scuro (tema.css): assi, griglie, testo in monospaziato
         Chart.defaults.color = '#7f94a7';
@@ -580,7 +581,7 @@ try {
             data: {
                 labels: <?= json_encode(array_column($dates, 'day')) ?>,
                 datasets: [{
-                    label: 'Contatti distinti',
+                    label: tr('Contatti distinti'),
                     data: <?= json_encode(array_column($dates, 'cnt')) ?>,
                     borderColor: '#f2a33a',
                     backgroundColor: 'rgba(242, 163, 58, 0.14)',
@@ -590,7 +591,7 @@ try {
             },
             options: {
                 scales: {
-                    y: { beginAtZero: true, title: { display: true, text: 'Conteggio' } }
+                    y: { beginAtZero: true, title: { display: true, text: tr('Conteggio') } }
                 }
             }
         });
@@ -601,14 +602,14 @@ try {
             data: {
                 labels: ['0-10k', '10-20k', '20-30k', '30k+'],
                 datasets: [{
-                    label: 'Contatti (ultima quota rilevata)',
+                    label: tr('Contatti (ultima quota rilevata)'),
                     data: [<?= implode(',', $altBins) ?>],
                     backgroundColor: 'rgba(54, 162, 235, 0.6)'
                 }]
             },
             options: {
                 scales: {
-                    y: { beginAtZero: true, title: { display: true, text: 'Conteggio' } }
+                    y: { beginAtZero: true, title: { display: true, text: tr('Conteggio') } }
                 }
             }
         });
@@ -619,7 +620,7 @@ try {
             data: {
                 labels: <?= json_encode(array_column($models, 'model_t')) ?>,
                 datasets: [{
-                    label: 'Conteggio',
+                    label: tr('Conteggio'),
                     data: <?= json_encode(array_column($models, 'cnt')) ?>,
                     backgroundColor: 'rgba(255, 159, 64, 0.6)'
                 }]
@@ -627,7 +628,7 @@ try {
             options: {
                 indexAxis: 'y',
                 scales: {
-                    x: { beginAtZero: true, title: { display: true, text: 'Conteggio' } }
+                    x: { beginAtZero: true, title: { display: true, text: tr('Conteggio') } }
                 }
             }
         });
@@ -660,14 +661,14 @@ try {
             data: {
                 labels: <?= json_encode(array_column($speedData, 'model_t')) ?>,
                 datasets: [{
-                    label: 'Velocità media (kt)',
+                    label: tr('Velocità media (kt)'),
                     data: <?= json_encode(array_column($speedData, 'avg_speed')) ?>,
                     backgroundColor: 'rgba(75, 192, 192, 0.6)'
                 }]
             },
             options: {
                 scales: {
-                    y: { beginAtZero: true, title: { display: true, text: 'Nodi' } }
+                    y: { beginAtZero: true, title: { display: true, text: tr('Nodi') } }
                 }
             }
         });
@@ -678,7 +679,7 @@ try {
             data: {
                 labels: <?= json_encode(array_column($hexs, 'hex')) ?>,
                 datasets: [{
-                    label: 'Numero eventi',
+                    label: tr('Numero eventi'),
                     data: <?= json_encode(array_column($hexs, 'cnt')) ?>,
                     backgroundColor: 'rgba(153, 102, 255, 0.6)'
                 }]
@@ -686,7 +687,7 @@ try {
             options: {
                 indexAxis: 'y',
                 scales: {
-                    x: { beginAtZero: true, title: { display: true, text: 'Numero eventi' } }
+                    x: { beginAtZero: true, title: { display: true, text: tr('Numero eventi') } }
                 }
             }
         });
@@ -697,7 +698,7 @@ try {
             data: {
                 labels: <?= json_encode($countryLabels) ?>,
                 datasets: [{
-                    label: 'Numero aeromobili',
+                    label: tr('Numero aeromobili'),
                     data: <?= json_encode($countryValues) ?>,
                     backgroundColor: 'rgba(255, 205, 86, 0.6)'
                 }]
@@ -705,7 +706,7 @@ try {
             options: {
                 indexAxis: 'y',
                 scales: {
-                    x: { beginAtZero: true, title: { display: true, text: 'Numero aeromobili' } }
+                    x: { beginAtZero: true, title: { display: true, text: tr('Numero aeromobili') } }
                 }
             }
         });
@@ -716,7 +717,7 @@ try {
             data: {
                 labels: <?= json_encode(array_column($squawkTop, 'squawk')) ?>,
                 datasets: [{
-                    label: 'Numero eventi',
+                    label: tr('Numero eventi'),
                     data: <?= json_encode(array_column($squawkTop, 'cnt')) ?>,
                     backgroundColor: 'rgba(220, 53, 69, 0.6)'
                 }]
@@ -724,7 +725,7 @@ try {
             options: {
                 indexAxis: 'y',
                 scales: {
-                    x: { beginAtZero: true, title: { display: true, text: 'Numero eventi' } }
+                    x: { beginAtZero: true, title: { display: true, text: tr('Numero eventi') } }
                 }
             }
         });

@@ -292,7 +292,7 @@ function countryToEmoji($code) {
 function getFlagHtml($code) {
     $c = strtoupper(trim((string)$code));
     if ($c === '' || $c === 'ZZ') {
-        return '<span title="Nazionalità non determinata">🏳️</span>';
+        return '<span title="' . (function_exists('t') ? t('Nazionalità non determinata') : 'Nazionalità non determinata') . '">🏳️</span>';
     }
     $svgFile = __DIR__ . '/flags/' . $c . '.svg';
     if (preg_match('/^[A-Z]{2}$/', $c) && file_exists($svgFile)) {

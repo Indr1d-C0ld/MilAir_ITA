@@ -32,6 +32,7 @@ Il progetto è nato come strumento "per aeroappassionati" (spotting/monitoraggio
 - [Automazioni (cron / systemd)](#automazioni-cron--systemd)
 - [Ruoli utente e sicurezza](#ruoli-utente-e-sicurezza)
 - [Fonti dati e crediti](#fonti-dati-e-crediti)
+- [Tradurre](#tradurre)
 - [Contribuire](#contribuire)
 - [Licenza](#licenza)
 
@@ -66,6 +67,7 @@ Fino all'ottobre 2026 i contatti passavano da un CSV (`mil.csv`) che `csv_to_db.
 - **Avvisi sul telefono**: ogni alert lascia una riga `ALERT {json}` nel registro di sistema (identificativo `milair-alert`, `journalctl -t milair-alert`), che un bot già presente sul server può inoltrare; in alternativa MilAir li manda da sé a una chat Telegram, compilando [`telegram_secrets.php`](telegram_secrets.php.example). L'avviso porta titolo, dettaglio e i link a mappa e tabella.
 - **Statistiche e heatmap** ([`stats.php`](stats.php), [`heatmap.php`](heatmap.php)) su nazionalità (con bandierine), modelli, frequenza dei contatti, e classifiche (forze aeree/compagnie con logo, callsign, registrazioni). Giorni e ore sono sempre quelli del calendario italiano (Europe/Rome), anche se il database memorizza gli istanti in UTC: il pulsante "Oggi" di tabella, mappa e heatmap copre il giorno di calendario, non le ultime 24 ore.
 - **Diario di bordo** ([`diary.php`](diary.php)): una sintesi giornaliera deterministica dei contatti (per ora, per operatore/nazionalità/modello, mezzi ricorrenti, contatti rari, squawk di emergenza, novità rispetto ai 14 giorni precedenti, più una sezione a parte per i voli d'interesse del giorno, lista per lista, e una per gli schemi di volo riconosciuti; i numeri d'insieme restano quelli del traffico militare). Con [`diary_build.php`](diary_build.php) (cron notturno) la voce di ieri viene calcolata e **pubblicata automaticamente**; senza cron resta calcolabile e pubblicabile a mano dall'admin. Pubblica in lettura solo per i giorni effettivamente pubblicati. Supporta opzionalmente una sintesi narrativa generata da un assistente IA in esecuzione su un server [Ollama](https://ollama.com) nella propria rete locale ([`ai_lib.php`](ai_lib.php), mai un servizio cloud, sempre un passo manuale): la bozza generata va sempre rivista da un operatore.
+- **Due lingue**: le pagine pubbliche (tabella, mappa, heatmap, statistiche, diario, preferiti, scheda del contatto, richieste, accesso) si leggono in italiano o in inglese. Si sceglie con il pulsante **IT / EN** in testata, che ricorda la scelta in un cookie di sola preferenza; senza scelta decide la lingua del browser. La lingua non viaggia negli indirizzi, quindi i collegamenti restano gli stessi. Restano in italiano le pagine riservate, gli alert e ciò che scrivono gli analisti (note, regole, sintesi del diario). Vedi [Tradurre](#tradurre).
 - **Gestione utenti multi-ruolo** ([`admin_users.php`](admin_users.php)) e un modulo di richiesta accesso pubblico con approvazione manuale da parte di un admin ([`richieste.php`](richieste.php) → [`admin_richieste.php`](admin_richieste.php)). Nessun registro di ogni richiesta nel database: le visite si leggono dai log del server web.
 - **Export dati** (dopo il login): [`export.php`](export.php) esporta in CSV (o in versione stampabile/PDF dal browser) esattamente le righe che la tabella mostra con gli stessi parametri — filtri, pulsanti rapidi, correzioni manuali, note automatiche e ordinamento, senza paginazione — perché tabella ed export condividono la stessa pipeline ([`table_lib.php`](table_lib.php)); [`export_rules.php`](export_rules.php) esporta le regole in JSON (reimportabili da `rules.php`).
 
@@ -128,6 +130,8 @@ Tutti e due vengono creati automaticamente (schema `CREATE TABLE IF NOT EXISTS`)
 ├── satellite_tile.php, weather_tile.php                     → proxy server-side per i layer mappa opzionali (con limite per IP e cache a scadenza)
 ├── flight_mil_ita.py                                        → raccolta e registrazione dei contatti
 ├── percorsi.php                                             → dove stanno database, sessioni e cache
+├── lingua_lib.php, lingua_en.php, lingua.php,
+│   controlla_traduzioni.php                                 → le due lingue: t(), dizionario inglese, pulsante IT/EN, controllo
 ├── map_secrets.php.example, ai_secrets.php.example,
 │   telegram_secrets.php.example                             → template chiavi API (copiare senza ".example")
 ├── crontab.txt, milair-logger.service, milair-tmpfiles.conf,
@@ -251,13 +255,23 @@ Misure di sicurezza implementate:
 
 Rispettare i termini d'uso e i limiti di frequenza delle richieste (rate limit) di ciascun servizio esterno — gli intervalli di cron di default sono già tarati per restare entro un uso ragionevole (es. NOTAM ogni 3 ore, per rispettare il `Crawl-delay: 10` dichiarato da notaminfo.com).
 
+## Tradurre
+
+Le frasi si scrivono in italiano dentro `t('…')` ([`lingua_lib.php`](lingua_lib.php)); la versione inglese sta in [`lingua_en.php`](lingua_en.php), un elenco *frase italiana ⇒ frase inglese*. Con valori dentro la frase si usa il formato di `sprintf`: `t('%d contatti', $n)`. Negli script delle pagine le frasi arrivano con `lingua_script([...])` e si usano con `tr('…')`; date e numeri seguono `LOCALE`.
+
+```bash
+php controlla_traduzioni.php     # quante frasi, quali mancano, quali non servono più
+```
+
+Una frase senza traduzione esce in italiano, quindi una pagina non si rompe mai per una traduzione mancante. Prima di un commit il controllo deve dire 0 mancanti. Per aggiungere una lingua: un file `lingua_xx.php`, la sigla in `MILAIR_LINGUE` e il caricamento del dizionario in `t()`.
+
 ## Contribuire
 
 Pull request e segnalazioni di bug sono benvenute. Alcune aree in cui contribuire è particolarmente utile:
 - supporto a Nginx (in alternativa alle regole `.htaccess` per Apache)
 - containerizzazione (Docker/docker-compose)
 - test automatici
-- traduzione dell'interfaccia (attualmente solo in italiano)
+- altre lingue oltre a italiano e inglese, e la traduzione delle pagine riservate
 - taratura delle soglie degli schemi di volo (costanti `SCHEMA_*` in `flight_mil_ita.py`) su traffico reale
 
 ## Licenza

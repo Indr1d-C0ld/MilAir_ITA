@@ -25,16 +25,16 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     if ($honeypot !== '') {
         $sent = true;
     } elseif ($name === '' || mb_strlen($name) > 100) {
-        $flashMsg = 'Inserisci un nome valido.';
+        $flashMsg = t('Inserisci un nome valido.');
         $flashType = 'error';
     } elseif (!filter_var($email, FILTER_VALIDATE_EMAIL)) {
-        $flashMsg = 'Inserisci un indirizzo email valido.';
+        $flashMsg = t('Inserisci un indirizzo email valido.');
         $flashType = 'error';
     } elseif (!in_array($requestType, ['contact', 'collab_access'], true)) {
-        $flashMsg = 'Tipo di richiesta non valido.';
+        $flashMsg = t('Tipo di richiesta non valido.');
         $flashType = 'error';
     } elseif ($message === '' || mb_strlen($message) > 3000) {
-        $flashMsg = 'Inserisci un messaggio (max 3000 caratteri).';
+        $flashMsg = t('Inserisci un messaggio (max 3000 caratteri).');
         $flashType = 'error';
     } else {
         $stmt = $db->prepare("SELECT COUNT(*) AS c FROM requests WHERE ip = ? AND created_at > datetime('now','-1 hour')");
@@ -42,7 +42,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         $recentCount = (int)$stmt->execute()->fetchArray(SQLITE3_ASSOC)['c'];
 
         if ($recentCount >= 5) {
-            $flashMsg = 'Hai inviato troppe richieste di recente. Riprova più tardi.';
+            $flashMsg = t('Hai inviato troppe richieste di recente. Riprova più tardi.');
             $flashType = 'error';
         } else {
             $stmt = $db->prepare("INSERT INTO requests (name, email, request_type, message, ip) VALUES (?, ?, ?, ?, ?)");
@@ -63,10 +63,10 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
 }
 ?>
 <!DOCTYPE html>
-<html lang="it">
+<html lang="<?= milair_lingua() ?>">
 <head>
     <meta charset="UTF-8"><meta name="viewport" content="width=device-width, initial-scale=1">
-    <title>Richieste – MILAIR ITA</title>
+    <title><?= t('Richieste – MILAIR ITA') ?></title>
     <link rel="stylesheet" href="style.css">
     <style>
         .req-box { max-width: 560px; margin: 30px auto; background: #fff; border: 1px solid #dee2e6; border-radius: 10px; padding: 30px; box-shadow: 0 4px 15px rgba(0,0,0,0.06); }
@@ -89,11 +89,11 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     <?php render_nav('richieste.php'); ?>
 
     <div class="req-box">
-        <h2>✉️ Richieste</h2>
-        <p>Usa questo modulo per contattare l'amministratore del portale, oppure per richiedere l'accesso come collaboratore (funzioni di editing: contrassegni, note, correzioni identità, regole).</p>
+        <h2><?= t('✉️ Richieste') ?></h2>
+        <p><?= t('Usa questo modulo per contattare l\'amministratore del portale, oppure per richiedere l\'accesso come collaboratore (funzioni di editing: contrassegni, note, correzioni identità, regole).') ?></p>
 
         <?php if ($sent): ?>
-            <div class="msg-banner success">Richiesta inviata. Verrà esaminata dall'amministratore al più presto.</div>
+            <div class="msg-banner success"><?= t('Richiesta inviata. Verrà esaminata dall\'amministratore al più presto.') ?></div>
         <?php elseif ($flashMsg !== ''): ?>
             <div class="msg-banner error"><?= htmlspecialchars($flashMsg) ?></div>
         <?php endif; ?>
@@ -102,26 +102,26 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         <form method="post">
             <?= csrf_field() ?>
             <label class="website-field" aria-hidden="true">
-                Sito web
+                <?= t('Sito web') ?>
                 <input type="text" name="website" tabindex="-1" autocomplete="off">
             </label>
-            <label>Nome
+            <label><?= t('Nome') ?>
                 <input type="text" name="name" value="<?= htmlspecialchars($_POST['name'] ?? '') ?>" required maxlength="100">
             </label>
-            <label>Email
+            <label><?= t('Email') ?>
                 <input type="email" name="email" value="<?= htmlspecialchars($_POST['email'] ?? '') ?>" required>
             </label>
-            <label>Tipo di richiesta
+            <label><?= t('Tipo di richiesta') ?>
                 <select name="request_type">
-                    <option value="contact" <?= ($_POST['request_type'] ?? '') === 'contact' ? 'selected' : '' ?>>Contatto generico</option>
-                    <option value="collab_access" <?= ($_POST['request_type'] ?? '') === 'collab_access' ? 'selected' : '' ?>>Richiesta accesso collaboratore</option>
+                    <option value="contact" <?= ($_POST['request_type'] ?? '') === 'contact' ? 'selected' : '' ?>><?= t('Contatto generico') ?></option>
+                    <option value="collab_access" <?= ($_POST['request_type'] ?? '') === 'collab_access' ? 'selected' : '' ?>><?= t('Richiesta accesso collaboratore') ?></option>
                 </select>
             </label>
-            <label>Messaggio
+            <label><?= t('Messaggio') ?>
                 <textarea name="message" required maxlength="3000"><?= htmlspecialchars($_POST['message'] ?? '') ?></textarea>
             </label>
-            <div class="req-hint">Max 3000 caratteri.</div>
-            <button type="submit">Invia richiesta</button>
+            <div class="req-hint"><?= t('Max 3000 caratteri.') ?></div>
+            <button type="submit"><?= t('Invia richiesta') ?></button>
         </form>
         <?php endif; ?>
     </div>
