@@ -873,7 +873,7 @@ function notifica_alert(int $id, string $type, ?string $hex, string $title, ?str
         $base = defined('TELEGRAM_URL_SITO') ? rtrim((string)TELEGRAM_URL_SITO, '/') : '';
         if ($base !== '' && $hex) {
             $testo .= "\n" . '<a href="' . htmlspecialchars($base . '/map.php?focus=' . rawurlencode($hex)) . '">mappa</a> · '
-                    . '<a href="' . htmlspecialchars($base . '/index.php?hex=' . rawurlencode($hex)) . '">tabella</a>';
+                    . '<a href="' . htmlspecialchars($base . '/scheda.php?hex=' . rawurlencode($hex)) . '">scheda</a>';
         }
         $ctx = stream_context_create(['http' => [
             'method' => 'POST', 'timeout' => 5, 'ignore_errors' => true,

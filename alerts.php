@@ -209,7 +209,7 @@ function sortLinkAlert($columnKey, $label, $currentSort, $currentOrder, $getPara
                     <tr id="view-<?= $rowId ?>" class="<?= $isUnread ? 'unread-row' : '' ?>">
                         <td><?= htmlspecialchars(format_date_it($a['created_at'])) ?></td>
                         <td><?= $typeLabels[$a['alert_type']] ?? htmlspecialchars($a['alert_type']) ?></td>
-                        <td><?php if ($a['hex']): ?><a href="index.php?hex=<?= urlencode($a['hex']) ?>&sort=ident_last_seen&order=desc" target="_blank"><?= htmlspecialchars($a['hex']) ?></a><?php else: ?>-<?php endif; ?></td>
+                        <td><?php if ($a['hex']): ?><a href="scheda.php?hex=<?= urlencode($a['hex']) ?>" target="_blank" title="Scheda del contatto"><?= htmlspecialchars($a['hex']) ?></a><?php else: ?>-<?php endif; ?></td>
                         <td><?php if ($a['hex']): ?><a href="index.php?hex=<?= urlencode($a['hex']) ?>&sort=ident_last_seen&order=desc" target="_blank"><?= htmlspecialchars($a['title']) ?></a><?php elseif (!empty($a['article_id'])): ?><a href="news_article.php?id=<?= (int)$a['article_id'] ?>" target="_blank"><?= htmlspecialchars($a['title']) ?></a><?php else: ?><?= htmlspecialchars($a['title']) ?><?php endif; ?></td>
                         <td class="detail-cell"><?= htmlspecialchars($a['detail'] ?? '') ?></td>
                         <td><span class="badge <?= $isUnread ? 'unread' : 'readstate' ?>"><?= $isUnread ? 'non letta' : 'letta' ?></span></td>

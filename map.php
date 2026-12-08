@@ -801,7 +801,8 @@ $notamAreasJson = json_encode($notamAreas);
                     Squawk: ${isEmergencySquawk(m.squawk) ? `<strong style="color:#dc3545;">⚠️ ${m.squawk} — ${EMERGENCY_SQUAWK_LABELS[String(m.squawk).trim()]}</strong>` : (m.squawk || '-')} | Rarità: ${m.rarity || '-'} | Ground: ${groundLabel(m.ground)}<br>
                     <small>${m.live ? '<span style="color:#3ddc97">● in volo ora</span> · ' : ''}${m.last_seen_it}</small><br>
                     <a href="#" onclick="showTrack('${m.hex}'); return false;">🛰️ Mostra traccia storica</a><br>
-                    <a href="heatmap.php?hex=${m.hex}" target="_blank">🔥 Heatmap di questo contatto</a>
+                    <a href="heatmap.php?hex=${m.hex}" target="_blank">🔥 Heatmap di questo contatto</a><br>
+                    <a href="scheda.php?hex=${m.hex}" target="_blank">🪪 Scheda del contatto</a>
                 `;
 
                 const emergency = isEmergencySquawk(m.squawk);

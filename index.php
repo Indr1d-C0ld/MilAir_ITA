@@ -581,6 +581,7 @@ try {
             <tr class="<?= $trClass ?>"<?= $trStyle ?>>
                 <td>
                     <a href="https://www.flightdb.net/aircraft.php?modes=<?= urlencode($row['hex']) ?>" target="_blank" title="Apri scheda FlightDB"><?= htmlspecialchars($row['hex']) ?></a>
+                    <a href="scheda.php?hex=<?= urlencode($row['hex']) ?>" title="Scheda del contatto: storico, tracce, nominativi, note" class="copy-btn">🪪</a>
                     <a href="#" onclick="copyToClipboard('<?= htmlspecialchars($row['hex'], ENT_QUOTES) ?>'); return false;" title="Copia HEX" class="copy-btn">📋</a>
                     <?php if ($row['is_new_today']): ?>
                         <span title="Nuovo oggi">💡</span>
