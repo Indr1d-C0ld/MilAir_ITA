@@ -396,8 +396,7 @@ $e = fn($s) => htmlspecialchars((string)$s);
         <div class="riquadro">
             <h3>Voli seguiti · traccia fitta</h3>
             <?php if (!$voli): ?>
-                <p class="vuoto-msg">Ancora nessuno: le tracce fitte (una posizione al minuto) si raccolgono dall'8 dicembre 2026 e
-                   arrivano in archivio a volo finito<?= $inVolo ? '; quello in corso è già sulla cartina' : '' ?>.</p>
+                <p class="vuoto-msg">Ancora nessuno: le tracce fitte (una posizione al minuto) arrivano in archivio a volo finito<?= $inVolo ? '; quello in corso è già sulla cartina' : '' ?>.</p>
             <?php else: ?>
             <div class="scorri"><table>
                 <thead><tr><th>Inizio</th><th>Durata</th><th>Punti</th></tr></thead>

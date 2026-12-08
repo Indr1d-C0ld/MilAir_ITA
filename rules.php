@@ -995,7 +995,7 @@ function getFlagEmoji($code) {
                 <option value="model_t">Modello</option>
             </select>
         </label>
-        <label>Prefisso/Pattern/Intervallo (es. CAI*, I-D*, 300000 - 3003FF): <input type="text" name="interest_pattern" required></label>
+        <label>Prefisso/Pattern/Intervallo (es. ABC*, I-AB*, 300000 - 3003FF): <input type="text" name="interest_pattern" required></label>
         <label>Lista: <input type="text" name="interest_label" list="listeInteresse" maxlength="24" required placeholder="es. Governo"></label>
         <label>Annotazione: <input type="text" name="interest_description" placeholder="perché interessa" style="min-width:220px;"></label>
         <label><input type="checkbox" name="interest_notify" value="1" checked> 🔔 Avvisa</label>

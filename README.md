@@ -1,10 +1,17 @@
 # MilAir ITA
 
-Piattaforma web self-hosted per il monitoraggio in tempo reale del traffico aereo **militare** sopra l'Italia, basata su dati ADS-B pubblici. Raccoglie, archivia e visualizza su una mappa interattiva i contatti radar dei velivoli militari, con un sistema di regole/alert personalizzabili, statistiche, un diario giornaliero e gestione utenti multi-ruolo.
+Piattaforma web self-hosted per il monitoraggio in tempo reale del traffico aereo **militare** sopra l'Italia — e, a scelta, di altri **voli d'interesse** — basata su dati ADS-B pubblici. Raccoglie, archivia e mostra su una mappa interattiva i contatti dei velivoli, con le tracce dei voli e la posizione viva, una scheda per ogni contatto, il riconoscimento di orbite e circuiti, regole e alert personalizzabili (anche su Telegram), statistiche, un diario giornaliero, gestione utenti multi-ruolo e un'[app Android](android/).
 
 Il progetto è nato come strumento "per aeroappassionati" (spotting/monitoraggio open-source di traffico aereo militare, pratica comune e basata su dati già pubblici) e viene condiviso qui affinché altri possano installarlo, studiarlo e migliorarlo.
 
-![La mappa: i contatti colorati per rarità, la legenda e la barra dei controlli](docs/mappa.jpg)
+![La mappa: i contatti colorati per rarità e orientati secondo la prua, la legenda e la barra dei controlli](docs/mappa.jpg)
+
+| | |
+|---|---|
+| [![La tabella dei contatti](docs/tabella.jpg)](docs/tabella.jpg) | [![La scheda di un contatto](docs/scheda.jpg)](docs/scheda.jpg) |
+| La tabella: filtri, operatore, silhouette, foto | La scheda del contatto: numeri, tracce, nominativi, attività |
+| [![Il diario di una giornata](docs/diario.jpg)](docs/diario.jpg) | [![La heatmap](docs/heatmap.jpg)](docs/heatmap.jpg) |
+| Il diario: la sintesi di una giornata | La heatmap delle posizioni |
 
 > ⚠️ Questo repository contiene **solo il codice sorgente**. Database, log, sessioni, cache e immagini scaricate automaticamente (foto/silhouette/disegni) **non sono inclusi**: vengono creati e popolati automaticamente al primo avvio e durante l'uso normale (vedi [Installazione](#installazione)).
 >
@@ -45,19 +52,17 @@ Fino all'ottobre 2026 i contatti passavano da un CSV (`mil.csv`) che `csv_to_db.
 
 ## Funzionalità principali
 
-![La tabella dei contatti con filtri, operatore, silhouette e foto](docs/tabella.jpg)
-
 - **Mappa live** ([`map.php`](map.php)) con marker per ogni contatto, traccia storica on-demand ([`track.php`](track.php)) che si aggiorna automaticamente cambiando la fascia temporale, con opzione per isolare sulla mappa il solo contatto tracciato, overlay meteo (OpenWeather) e satellitare (Sentinel Hub) opzionali, NOTAM italiani, e zone geografiche disegnabili/filtrabili.
-  Su telefono la cartina prende tutto lo schermo: i periodi rapidi stanno in una barra in basso e gli altri filtri si aprono a richiesta. Lo stesso nell'[app Android](android/), dove i rombi ciano sono i voli d'interesse (qui una regola di prova).
+  Su telefono la cartina prende tutto lo schermo: i periodi rapidi stanno in una barra in basso e gli altri filtri si aprono a richiesta. Lo stesso nell'[app Android](android/).
 
-  <p><img src="docs/mappa-telefono.jpg" alt="La mappa su telefono, nel browser" width="300"> &nbsp; <img src="docs/app-mappa.jpg" alt="La mappa nell'app Android, con i voli d'interesse" width="300"></p>
+  <p><img src="docs/mappa-telefono.jpg" alt="La mappa su telefono, nel browser" width="300"> &nbsp; <img src="docs/app-mappa.jpg" alt="La mappa nell'app Android" width="300"></p>
 
 - **Dashboard principale** ([`index.php`](index.php)) con tabella dei contatti, ricerca, filtri, preferiti ([`favorites.php`](favorites.php)), note e correzioni manuali dell'analista su registrazione/callsign/modello ([`save_identity.php`](save_identity.php)). Ogni contatto con callsign riconoscibile (es. `IAM9001`) mostra il codice operatore/forza aerea a 3 lettere derivato automaticamente, col relativo logo se disponibile ([`download_opflags.php`](download_opflags.php)) — badge cliccabile come scorciatoia diretta di ricerca filtrata (`?operator=IAM`, sempre su tutto lo storico). Pulsanti 🔄 in tabella permettono il recupero istantaneo ([`fetch_assets_now.php`](fetch_assets_now.php)) di silhouette/foto/disegni/logo mancanti per un singolo contatto, senza attendere il prossimo ciclo cron; è disponibile anche l'aggiornamento automatico della pagina con intervallo regolabile. Righe di tabella ad altezza fissa e compatta: le note lunghe vengono troncate su una riga (tooltip al passaggio del mouse per leggerle per intero) e le miniature (silhouette, foto reale, foto modello, disegno tecnico) mostrano un'anteprima ingrandita al passaggio del mouse.
 - **Voli d'interesse** (a scelta): contatti che per adsb.fi non sono militari ma interessano per la funzione che svolgono (voli di Stato e di governo, dei servizi, di polizia…). Si definiscono in [`rules.php`](rules.php) come regole su hex, callsign, registrazione o modello, raggruppate in liste. Con almeno una regola attiva il logger interroga anche il traffico generale sopra l'Italia (tre richieste in più al minuto) e registra solo i contatti che corrispondono; senza regole non cambia nulla. In tabella e sulla mappa hanno il distintivo ◆ e il filtro «Tipo»/«Contatti», generano un alert dedicato, hanno la loro sezione nel diario, e restano fuori da statistiche, heatmap e totali del diario salvo scelta diversa.
 - **Scheda del contatto** ([`scheda.php`](scheda.php)): tutto quello che l'archivio sa di un velivolo in una pagina — identità e immagini, primo e ultimo avvistamento, giorni e record, cartina con le tracce del periodo scelto e la posizione viva se è in volo, attività per ora del giorno e negli ultimi 90 giorni, nominativi e marche usati, ultime registrazioni, voli seguiti con la traccia fitta, note e (dopo il login) i suoi alert. Si apre con 🪪 dalla tabella, dal popup della mappa e dagli avvisi.
 - **Schemi di volo**: sulle tracce che tiene in memoria il logger riconosce l'**orbita** (il volo gira in tondo su un punto), il **circuito** (ippodromo più largo: rifornitori, radar volanti, pattugliamenti) e l'**ingresso in un'area sorvegliata** (un profilo geografico di [`geofilter.php`](geofilter.php) con «Avvisa»). Ogni schema si registra una volta per volo (tabella `schemi`, una riga solo quando succede), compare nello strato «Schemi di volo» della mappa e nella scheda del contatto. Gli ingressi nelle aree avvisano sempre; orbite e circuiti solo per voli d'interesse, watchlist e contatti da Rare in su, perché fra addestramento e attese sono frequenti. Le soglie sono costanti `SCHEMA_*` in testa a [`flight_mil_ita.py`](flight_mil_ita.py); `--no-schemi` li spegne.
 - **Motore di regole personalizzate** ([`rules.php`](rules.php)) per evidenziare righe, mappare nazionalità, marcare contatti (es. ❓ = in watchlist) e generare note automatiche in base a pattern su hex/reg/callsign/modello.
-- **Sistema di alert** ([`alert_scan.php`](alert_scan.php), eseguito ogni 5 minuti) che genera notifiche per: contatti in watchlist che ricompaiono, squawk di emergenza (7500/7600/7700), schemi di volo (orbite, circuiti, ingressi nelle aree sorvegliate), voli d'interesse, contatti mai visti prima con rarità *Mythic*/*Legendary* ([`update_rarity.php`](update_rarity.php)), corrispondenze con le regole personalizzate, e regole di notifica su contatti non ancora visti (hex/callsign/reg attesi).
+- **Sistema di alert** ([`alert_scan.php`](alert_scan.php), lanciato dal logger dopo ogni registrazione) che genera notifiche per: contatti in watchlist che ricompaiono, squawk di emergenza (7500/7600/7700), schemi di volo (orbite, circuiti, ingressi nelle aree sorvegliate), voli d'interesse, contatti mai visti prima con rarità *Mythic*/*Legendary* ([`update_rarity.php`](update_rarity.php)), corrispondenze con le regole personalizzate, e regole di notifica su contatti non ancora visti (hex/callsign/reg attesi).
 - **Avvisi sul telefono**: ogni alert lascia una riga `ALERT {json}` nel registro di sistema (identificativo `milair-alert`, `journalctl -t milair-alert`), che un bot già presente sul server può inoltrare; in alternativa MilAir li manda da sé a una chat Telegram, compilando [`telegram_secrets.php`](telegram_secrets.php.example). L'avviso porta titolo, dettaglio e i link a mappa e tabella.
 - **Statistiche e heatmap** ([`stats.php`](stats.php), [`heatmap.php`](heatmap.php)) su nazionalità (con bandierine), modelli, frequenza dei contatti, e classifiche (forze aeree/compagnie con logo, callsign, registrazioni). Giorni e ore sono sempre quelli del calendario italiano (Europe/Rome), anche se il database memorizza gli istanti in UTC: il pulsante "Oggi" di tabella, mappa e heatmap copre il giorno di calendario, non le ultime 24 ore.
 - **Diario di bordo** ([`diary.php`](diary.php)): una sintesi giornaliera deterministica dei contatti (per ora, per operatore/nazionalità/modello, mezzi ricorrenti, contatti rari, squawk di emergenza, novità rispetto ai 14 giorni precedenti, più una sezione a parte per i voli d'interesse del giorno, lista per lista, e una per gli schemi di volo riconosciuti; i numeri d'insieme restano quelli del traffico militare). Con [`diary_build.php`](diary_build.php) (cron notturno) la voce di ieri viene calcolata e **pubblicata automaticamente**; senza cron resta calcolabile e pubblicabile a mano dall'admin. Pubblica in lettura solo per i giorni effettivamente pubblicati. Supporta opzionalmente una sintesi narrativa generata da un assistente IA in esecuzione su un server [Ollama](https://ollama.com) nella propria rete locale ([`ai_lib.php`](ai_lib.php), mai un servizio cloud, sempre un passo manuale): la bozza generata va sempre rivista da un operatore.
@@ -66,7 +71,9 @@ Fino all'ottobre 2026 i contatti passavano da un CSV (`mil.csv`) che `csv_to_db.
 
 ## App Android
 
-Nella cartella [`android/`](android/) c'è un'app per telefono e tablet Android ([`MilAir_ITA-Android-1.1.apk`](android/MilAir_ITA-Android-1.1.apk)) che usa le pagine di un'installazione esistente aggiungendo navigazione nativa, doppio pannello tabella + mappa sui tablet, notifiche degli alert in background, ricerca rapida e modalità monitor. Non richiede modifiche al server: si inserisce l'indirizzo della propria installazione al primo avvio. Dettagli e screenshot nel [README dell'app](android/README.md).
+Nella cartella [`android/`](android/) c'è un'app per telefono e tablet Android, con l'APK pronto ([`MilAir_ITA-Android-1.3.apk`](android/MilAir_ITA-Android-1.3.apk)) e i **sorgenti** (Kotlin, Jetpack Compose). Usa le pagine di un'installazione esistente e aggiunge navigazione nativa, doppio pannello tabella + mappa sui tablet, mappa a tutto riquadro, notifiche degli alert in background, ricerca rapida (un hex completo apre la scheda del contatto) e modalità monitor. Dettagli, installazione e compilazione nel [README dell'app](android/README.md).
+
+<p><img src="docs/app-mappa.jpg" alt="La mappa nell'app Android" width="280"> &nbsp; <img src="docs/app-scheda.jpg" alt="La scheda del contatto nell'app Android" width="280"></p>
 
 ## Architettura
 
@@ -130,11 +137,10 @@ Tutti e due vengono creati automaticamente (schema `CREATE TABLE IF NOT EXISTS`)
 │                                                              caricato da render_nav() dopo gli stili delle pagine)
 ├── fonts/                                                   → JetBrains Mono ridotto ai caratteri latini (woff2), per i dati
 ├── docs/                                                    → immagini di questo README
-├── android/                                                 → app Android (APK e istruzioni)
 ├── leaflet/                                                 → libreria Leaflet + plugin (draw, heat), self-hosted
 ├── flags/                                                   → set di bandiere SVG per codice ISO (nazionalità)
 ├── polygons.json                                            → confini Italia (Natural Earth, per il geofiltro)
-└── android/                                                 → app Android (APK pronto da installare, README, screenshot)
+└── android/                                                 → app Android: APK pronto da installare, sorgenti (Kotlin/Compose), README
 ```
 
 Le seguenti cartelle **non sono nel repository** (create automaticamente, vedi `.gitignore`): `drawings/`, `fdbphotos/`, `photos/`, `silhouettes/`, `opflags/`, oltre a `*.db` e `*.log`; sessioni e cache stanno in `MILAIR_RAM`.
@@ -252,6 +258,7 @@ Pull request e segnalazioni di bug sono benvenute. Alcune aree in cui contribuir
 - containerizzazione (Docker/docker-compose)
 - test automatici
 - traduzione dell'interfaccia (attualmente solo in italiano)
+- taratura delle soglie degli schemi di volo (costanti `SCHEMA_*` in `flight_mil_ita.py`) su traffico reale
 
 ## Licenza
 
