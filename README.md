@@ -4,6 +4,8 @@ Piattaforma web self-hosted per il monitoraggio in tempo reale del traffico aere
 
 Il progetto è nato come strumento "per aeroappassionati" (spotting/monitoraggio open-source di traffico aereo militare, pratica comune e basata su dati già pubblici) e viene condiviso qui affinché altri possano installarlo, studiarlo e migliorarlo.
 
+![La mappa: i contatti colorati per rarità, la legenda e la barra dei controlli](docs/mappa.jpg)
+
 > ⚠️ Questo repository contiene **solo il codice sorgente**. Database, log, sessioni, cache e immagini scaricate automaticamente (foto/silhouette/disegni) **non sono inclusi**: vengono creati e popolati automaticamente al primo avvio e durante l'uso normale (vedi [Installazione](#installazione)).
 >
 > Il progetto è pensato per stare leggero su un piccolo server con SSD: i database si scrivono solo quando cambia davvero qualcosa, sessioni e cache stanno in RAM, le visite anonime non scrivono nulla.
@@ -42,7 +44,13 @@ Fino all'ottobre 2026 i contatti passavano da un CSV (`mil.csv`) che `csv_to_db.
 
 ## Funzionalità principali
 
+![La tabella dei contatti con filtri, operatore, silhouette e foto](docs/tabella.jpg)
+
 - **Mappa live** ([`map.php`](map.php)) con marker per ogni contatto, traccia storica on-demand ([`track.php`](track.php)) che si aggiorna automaticamente cambiando la fascia temporale, con opzione per isolare sulla mappa il solo contatto tracciato, overlay meteo (OpenWeather) e satellitare (Sentinel Hub) opzionali, NOTAM italiani, e zone geografiche disegnabili/filtrabili.
+  Su telefono la cartina prende tutto lo schermo: i periodi rapidi stanno in una barra in basso e gli altri filtri si aprono a richiesta. Lo stesso nell'[app Android](android/), dove i rombi ciano sono i voli d'interesse (qui una regola di prova).
+
+  <p><img src="docs/mappa-telefono.jpg" alt="La mappa su telefono, nel browser" width="300"> &nbsp; <img src="docs/app-mappa.jpg" alt="La mappa nell'app Android, con i voli d'interesse" width="300"></p>
+
 - **Dashboard principale** ([`index.php`](index.php)) con tabella dei contatti, ricerca, filtri, preferiti ([`favorites.php`](favorites.php)), note e correzioni manuali dell'analista su registrazione/callsign/modello ([`save_identity.php`](save_identity.php)). Ogni contatto con callsign riconoscibile (es. `IAM9001`) mostra il codice operatore/forza aerea a 3 lettere derivato automaticamente, col relativo logo se disponibile ([`download_opflags.php`](download_opflags.php)) — badge cliccabile come scorciatoia diretta di ricerca filtrata (`?operator=IAM`, sempre su tutto lo storico). Pulsanti 🔄 in tabella permettono il recupero istantaneo ([`fetch_assets_now.php`](fetch_assets_now.php)) di silhouette/foto/disegni/logo mancanti per un singolo contatto, senza attendere il prossimo ciclo cron; è disponibile anche l'aggiornamento automatico della pagina con intervallo regolabile. Righe di tabella ad altezza fissa e compatta: le note lunghe vengono troncate su una riga (tooltip al passaggio del mouse per leggerle per intero) e le miniature (silhouette, foto reale, foto modello, disegno tecnico) mostrano un'anteprima ingrandita al passaggio del mouse.
 - **Voli d'interesse** (a scelta): contatti che per adsb.fi non sono militari ma interessano per la funzione che svolgono (voli di Stato e di governo, dei servizi, di polizia…). Si definiscono in [`rules.php`](rules.php) come regole su hex, callsign, registrazione o modello, raggruppate in liste. Con almeno una regola attiva il logger interroga anche il traffico generale sopra l'Italia (tre richieste in più al minuto) e registra solo i contatti che corrispondono; senza regole non cambia nulla. In tabella e sulla mappa hanno il distintivo ◆ e il filtro «Tipo»/«Contatti», generano un alert dedicato, e restano fuori da statistiche, heatmap e diario salvo scelta diversa.
 - **Motore di regole personalizzate** ([`rules.php`](rules.php)) per evidenziare righe, mappare nazionalità, marcare contatti (es. ❓ = in watchlist) e generare note automatiche in base a pattern su hex/reg/callsign/modello.
@@ -114,6 +122,8 @@ Tutti e due vengono creati automaticamente (schema `CREATE TABLE IF NOT EXISTS`)
 ├── style.css, tema.css                                       → stile applicazione; tema.css (tema scuro «sala operativa»,
 │                                                              caricato da render_nav() dopo gli stili delle pagine)
 ├── fonts/                                                   → JetBrains Mono ridotto ai caratteri latini (woff2), per i dati
+├── docs/                                                    → immagini di questo README
+├── android/                                                 → app Android (APK e istruzioni)
 ├── leaflet/                                                 → libreria Leaflet + plugin (draw, heat), self-hosted
 ├── flags/                                                   → set di bandiere SVG per codice ISO (nazionalità)
 ├── polygons.json                                            → confini Italia (Natural Earth, per il geofiltro)
