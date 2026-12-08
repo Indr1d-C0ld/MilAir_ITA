@@ -129,6 +129,8 @@ class WebPane(private val c: AppController, val isPrimary: Boolean) {
       append(".table-scroll{-webkit-overflow-scrolling:touch}")
       append("a.copy-btn,a.fav-link{display:inline-block;min-width:24px;text-align:center}")
       append("*{-webkit-tap-highlight-color:rgba(242,163,58,.18)}")
+      // La lingua la decide l'app (impostazioni) e la passa al sito con il cookie
+      append(".lingue{display:none!important}")
       append(".milair-app-filtri{width:100%;text-align:left;margin:0 0 8px;cursor:pointer}")
       append("@media (max-width:699px){.quick-buttons{display:flex!important;flex-wrap:wrap!important;flex-direction:row!important;gap:6px!important}")
       append(".quick-buttons .btn{width:auto!important;flex:1 1 30%!important;margin:0!important;padding:7px 4px!important;font-size:11px!important}}")
@@ -153,7 +155,7 @@ class WebPane(private val c: AppController, val isPrimary: Boolean) {
           ['hex','callsign','reg','model','operator','note','date_from','date_to','rarity','country','category',
            'markered','manual','squawk_filter','geofilter','tipo'].forEach(function(k){ if (q.get(k)) n++; });
           var b = document.createElement('button'); b.type = 'button'; b.className = 'btn milair-app-filtri';
-          function lab(){ b.textContent = (form.style.display === 'none' ? '▸ ' : '▾ ') + 'Filtri' + (n ? ' (' + n + (n === 1 ? ' attivo)' : ' attivi)') : ''); }
+          function lab(){ b.textContent = (form.style.display === 'none' ? '▸ ' : '▾ ') + ${JSONObject.quote(t("Filtri"))} + (n ? ' (' + n + ' ' + (n === 1 ? ${JSONObject.quote(t("attivo"))} : ${JSONObject.quote(t("attivi"))}) + ')' : ''); }
           if (!n) form.style.display = 'none';
           lab();
           b.onclick = function(){ form.style.display = form.style.display === 'none' ? '' : 'none'; lab(); };
@@ -229,7 +231,7 @@ class WebPane(private val c: AppController, val isPrimary: Boolean) {
     override fun onReceivedError(view: WebView, request: WebResourceRequest, err: WebResourceError) {
       if (request.isForMainFrame) {
         root.isRefreshing = false
-        error = "${err.description} (codice ${err.errorCode})"
+        error = t("%s (codice %s)", err.description, err.errorCode)
       }
     }
 
@@ -238,13 +240,13 @@ class WebPane(private val c: AppController, val isPrimary: Boolean) {
       handler.cancel()
       root.isRefreshing = false
       val why = when (err.primaryError) {
-        SslError.SSL_UNTRUSTED -> "emesso da un'autorità non attendibile (se usi una CA privata, installala nelle impostazioni di Android)"
-        SslError.SSL_EXPIRED -> "scaduto"
-        SslError.SSL_IDMISMATCH -> "non corrisponde al nome del server"
-        SslError.SSL_NOTYETVALID -> "non ancora valido"
-        else -> "non valido"
+        SslError.SSL_UNTRUSTED -> t("emesso da un'autorità non attendibile (se usi una CA privata, installala nelle impostazioni di Android)")
+        SslError.SSL_EXPIRED -> t("scaduto")
+        SslError.SSL_IDMISMATCH -> t("non corrisponde al nome del server")
+        SslError.SSL_NOTYETVALID -> t("non ancora valido")
+        else -> t("non valido")
       }
-      error = "Certificato HTTPS $why."
+      error = t("Certificato HTTPS %s.", why)
     }
   }
 

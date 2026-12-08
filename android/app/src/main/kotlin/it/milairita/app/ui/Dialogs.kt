@@ -56,6 +56,8 @@ import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import it.milairita.app.AlertWorker
 import it.milairita.app.AppController
+import it.milairita.app.Lingua
+import it.milairita.app.t
 import it.milairita.app.AppIcons
 import it.milairita.app.BuildConfig
 import it.milairita.app.Pages
@@ -87,17 +89,17 @@ private suspend fun checkServer(base: String): Check = withContext(Dispatchers.I
       val code = conn.responseCode
       val body = if (code == 200) conn.inputStream.bufferedReader().use { it.readText() } else ""
       when {
-        code != 200 -> Check.Fail(base, "Il server risponde HTTP $code su login.php.")
-        !body.contains("milair", ignoreCase = true) -> Check.Fail(base, "Il server risponde, ma non sembra MilAir_ITA.")
+        code != 200 -> Check.Fail(base, t("Il server risponde HTTP %s su login.php.", code))
+        !body.contains("milair", ignoreCase = true) -> Check.Fail(base, t("Il server risponde, ma non sembra MilAir_ITA."))
         else -> Check.Ok(base)
       }
     } finally {
       conn.disconnect()
     }
   } catch (e: javax.net.ssl.SSLException) {
-    Check.Fail(base, "Errore HTTPS: ${e.message}")
+    Check.Fail(base, t("Errore HTTPS: %s", e.message))
   } catch (e: Exception) {
-    Check.Fail(base, "Non raggiungibile: ${e.javaClass.simpleName} ${e.message.orEmpty()}")
+    Check.Fail(base, t("Non raggiungibile: %s", "${e.javaClass.simpleName} ${e.message.orEmpty()}"))
   }
 }
 
@@ -112,20 +114,20 @@ private fun ServerField(c: AppController, initial: String, onSaved: () -> Unit, 
     OutlinedTextField(
       value = text,
       onValueChange = { text = it; check = Check.Idle },
-      label = { Text("Indirizzo di MilAir_ITA") },
+      label = { Text(t("Indirizzo di MilAir_ITA")) },
       placeholder = { Text("https://server.esempio.it/milair_ita/") },
       singleLine = true,
       keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri, imeAction = ImeAction.Done),
       modifier = Modifier.fillMaxWidth(),
-      supportingText = { if (norm.isNotEmpty() && norm != text.trim()) Text("Userò: $norm") },
+      supportingText = { if (norm.isNotEmpty() && norm != text.trim()) Text(t("Userò: %s", norm)) },
     )
     when (val ch = check) {
       is Check.Running -> Row(verticalAlignment = Alignment.CenterVertically) {
         CircularProgressIndicator(Modifier.padding(end = 8.dp).height(20.dp))
-        Text("Verifica in corso…")
+        Text(t("Verifica in corso…"))
       }
       is Check.Fail -> Text("⚠️ ${ch.msg}", color = MaterialTheme.colorScheme.error)
-      is Check.Ok -> Text("✅ MilAir_ITA trovato.")
+      is Check.Ok -> Text(t("✅ MilAir_ITA trovato."))
       Check.Idle -> Unit
     }
     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -141,9 +143,9 @@ private fun ServerField(c: AppController, initial: String, onSaved: () -> Unit, 
             }
           }
         },
-      ) { Text(if (compact) "Verifica e salva" else "Collega") }
+      ) { Text(if (compact) t("Verifica e salva") else t("Collega")) }
       if (check is Check.Fail) {
-        OutlinedButton(onClick = { c.setServer(norm); onSaved() }) { Text("Salva comunque") }
+        OutlinedButton(onClick = { c.setServer(norm); onSaved() }) { Text(t("Salva comunque")) }
       }
     }
   }
@@ -162,8 +164,8 @@ fun SetupScreen(c: AppController) {
       Text("✈️", fontSize = 56.sp, modifier = Modifier.align(Alignment.CenterHorizontally))
       Text("MilAir ITA", style = MaterialTheme.typography.headlineMedium, modifier = Modifier.align(Alignment.CenterHorizontally))
       Text(
-        "Inserisci l'indirizzo con cui raggiungi la tua installazione di MilAir_ITA (la cartella che contiene index.php). " +
-          "Funziona anche via VPN o rete locale, purché in HTTPS.",
+        t("Inserisci l'indirizzo con cui raggiungi la tua installazione di MilAir_ITA (la cartella che contiene index.php). ") +
+          t("Funziona anche via VPN o rete locale, purché in HTTPS."),
         textAlign = TextAlign.Center,
         style = MaterialTheme.typography.bodyMedium,
       )
@@ -186,11 +188,13 @@ fun SettingsDialog(c: AppController) {
   var hideMenu by remember { mutableStateOf(p.hideSiteMenu) }
   var dark by remember { mutableStateOf(p.darkPages) }
   var zoom by remember { mutableFloatStateOf(p.textZoom.toFloat()) }
+  var lingua by remember { mutableStateOf(p.language) }
   var confirmClear by remember { mutableStateOf(false) }
   val bioAvailable = remember { c.activity.canAuthenticate() }
 
   fun close() {
-    val webChanged = hideMenu != p.hideSiteMenu || dark != p.darkPages || zoom.roundToInt() != p.textZoom
+    val webChanged = hideMenu != p.hideSiteMenu || dark != p.darkPages || zoom.roundToInt() != p.textZoom || lingua != p.language
+    if (lingua != p.language) { p.language = lingua; c.syncLanguage() }
     p.notify = notify
     p.notifyMinutes = notifyMin
     p.biometric = bio && bioAvailable
@@ -208,54 +212,62 @@ fun SettingsDialog(c: AppController) {
     Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
       Column(Modifier.safeDrawingPadding()) {
         TopAppBar(
-          title = { Text("Impostazioni") },
-          navigationIcon = { IconButton(onClick = ::close) { Icon(AppIcons.Back, "Chiudi") } },
+          title = { Text(t("Impostazioni")) },
+          navigationIcon = { IconButton(onClick = ::close) { Icon(AppIcons.Back, t("Chiudi")) } },
         )
         Column(
           Modifier.verticalScroll(rememberScrollState()).imePadding().padding(horizontal = 20.dp, vertical = 8.dp)
             .widthIn(max = 640.dp),
           verticalArrangement = Arrangement.spacedBy(10.dp),
         ) {
-          Section("Server")
-          ServerField(c, c.baseUrl, onSaved = { c.toast("Server aggiornato") }, compact = true)
+          Section(t("Server"))
+          ServerField(c, c.baseUrl, onSaved = { c.toast(t("Server aggiornato")) }, compact = true)
 
           HorizontalDivider()
-          Section("Notifiche alert")
-          SwitchRow("Notifica i nuovi alert", "Watchlist, squawk di emergenza, contatti rari. Serve un account collaboratore o admin.", notify) { notify = it }
+          Section(t("Notifiche alert"))
+          SwitchRow(t("Notifica i nuovi alert"), t("Watchlist, squawk di emergenza, contatti rari. Serve un account collaboratore o admin."), notify) { notify = it }
           if (notify) {
-            Text("Controlla ogni", style = MaterialTheme.typography.bodyMedium)
+            Text(t("Controlla ogni"), style = MaterialTheme.typography.bodyMedium)
             Choice(listOf(15, 30, 60), notifyMin, { "$it min" }) { notifyMin = it }
-            OutlinedButton(onClick = { AlertWorker.runNow(c.activity); c.toast("Controllo alert avviato") }) {
-              Text("Controlla alert adesso")
+            OutlinedButton(onClick = { AlertWorker.runNow(c.activity); c.toast(t("Controllo alert avviato")) }) {
+              Text(t("Controlla alert adesso"))
             }
           }
 
           HorizontalDivider()
-          Section("Sicurezza")
+          Section(t("Sicurezza"))
           SwitchRow(
-            "Blocco con impronta / PIN",
-            if (bioAvailable) "Chiede lo sblocco all'apertura e dopo un periodo in background." else "Nessun blocco schermo configurato sul dispositivo.",
+            t("Blocco con impronta / PIN"),
+            if (bioAvailable) t("Chiede lo sblocco all'apertura e dopo un periodo in background.") else t("Nessun blocco schermo configurato sul dispositivo."),
             bio && bioAvailable, enabled = bioAvailable,
           ) { bio = it }
           if (bio && bioAvailable) {
-            Text("Blocca dopo", style = MaterialTheme.typography.bodyMedium)
-            Choice(listOf(0, 1, 5, 15, 60), lockMin, { if (it == 0) "subito" else "$it min" }) { lockMin = it }
+            Text(t("Blocca dopo"), style = MaterialTheme.typography.bodyMedium)
+            Choice(listOf(0, 1, 5, 15, 60), lockMin, { if (it == 0) t("subito") else "$it min" }) { lockMin = it }
           }
 
           HorizontalDivider()
-          Section("Pagine")
-          SwitchRow("Nascondi il menu del sito", "Il menu nativo dell'app lo sostituisce; restano campanella e accedi/esci.", hideMenu) { hideMenu = it }
-          SwitchRow("Scurisci le pagine chiare", "Applica un tema scuro automatico alle pagine che non ne hanno uno.", dark) { dark = it }
-          Text("Dimensione testo: ${zoom.roundToInt()}%", style = MaterialTheme.typography.bodyMedium)
+          Section(t("Lingua"))
+          Choice(listOf("auto", "it", "en"), lingua, { when (it) { "it" -> "Italiano"; "en" -> "English"; else -> t("Come il telefono") } }) {
+            lingua = it
+            Lingua.applica(it)   // l'interfaccia cambia subito; le pagine alla chiusura
+          }
+          Text(t("Vale per l'app e per le pagine del sito."), style = MaterialTheme.typography.bodySmall)
+
+          HorizontalDivider()
+          Section(t("Pagine"))
+          SwitchRow(t("Nascondi il menu del sito"), t("Il menu nativo dell'app lo sostituisce; restano campanella e accedi/esci."), hideMenu) { hideMenu = it }
+          SwitchRow(t("Scurisci le pagine chiare"), t("Applica un tema scuro automatico alle pagine che non ne hanno uno."), dark) { dark = it }
+          Text(t("Dimensione testo: %s%%", zoom.roundToInt()), style = MaterialTheme.typography.bodyMedium)
           Slider(value = zoom, onValueChange = { zoom = (it / 5).roundToInt() * 5f }, valueRange = 70f..160f)
 
           HorizontalDivider()
-          Section("Sessione")
-          OutlinedButton(onClick = { confirmClear = true }) { Text("Cancella sessione e cache") }
+          Section(t("Sessione"))
+          OutlinedButton(onClick = { confirmClear = true }) { Text(t("Cancella sessione e cache")) }
 
           Spacer(Modifier.height(8.dp))
           Text(
-            "MilAir ITA per Android ${BuildConfig.VERSION_NAME} · client per la piattaforma MilAir_ITA",
+            t("MilAir ITA per Android %s · client per la piattaforma MilAir_ITA", BuildConfig.VERSION_NAME),
             style = MaterialTheme.typography.bodySmall,
           )
           Spacer(Modifier.height(24.dp))
@@ -267,10 +279,10 @@ fun SettingsDialog(c: AppController) {
   if (confirmClear) {
     AlertDialog(
       onDismissRequest = { confirmClear = false },
-      title = { Text("Cancellare la sessione?") },
-      text = { Text("Verranno eliminati cookie, dati locali e cache delle pagine. Dovrai accedere di nuovo.") },
-      confirmButton = { TextButton(onClick = { confirmClear = false; c.clearSession() }) { Text("Cancella") } },
-      dismissButton = { TextButton(onClick = { confirmClear = false }) { Text("Annulla") } },
+      title = { Text(t("Cancellare la sessione?")) },
+      text = { Text(t("Verranno eliminati cookie, dati locali e cache delle pagine. Dovrai accedere di nuovo.")) },
+      confirmButton = { TextButton(onClick = { confirmClear = false; c.clearSession() }) { Text(t("Cancella")) } },
+      dismissButton = { TextButton(onClick = { confirmClear = false }) { Text(t("Annulla")) } },
     )
   }
 }
@@ -339,28 +351,28 @@ fun SearchDialog(c: AppController) {
 
   AlertDialog(
     onDismissRequest = { c.showSearch = false },
-    title = { Text("Cerca un contatto") },
+    title = { Text(t("Cerca un contatto")) },
     text = {
       Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
         OutlinedTextField(
           value = text, onValueChange = { text = it }, singleLine = true,
-          placeholder = { Text("HEX, callsign, MM…") },
+          placeholder = { Text(t("HEX, callsign, MM…")) },
           keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
           keyboardActions = KeyboardActions(onSearch = { go() }),
           modifier = Modifier.fillMaxWidth().focusRequester(focus),
           supportingText = {
             val q = text.trim()
-            if (q.isNotEmpty() && hexCompleto(q, resolved(q))) Text("Aprirò la scheda del contatto")
-            else if (q.isNotEmpty() && field == Field.AUTO) Text("Cercherò per ${resolved(q).label}")
+            if (q.isNotEmpty() && hexCompleto(q, resolved(q))) Text(t("Aprirò la scheda del contatto"))
+            else if (q.isNotEmpty() && field == Field.AUTO) Text(t("Cercherò per %s", t(resolved(q).label)))
           },
         )
         FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-          Field.entries.forEach { f -> FilterChip(selected = f == field, onClick = { field = f }, label = { Text(f.label) }, colors = chipColors()) }
+          Field.entries.forEach { f -> FilterChip(selected = f == field, onClick = { field = f }, label = { Text(t(f.label)) }, colors = chipColors()) }
         }
       }
     },
-    confirmButton = { TextButton(onClick = ::go, enabled = text.isNotBlank()) { Text("Cerca") } },
-    dismissButton = { TextButton(onClick = { c.showSearch = false }) { Text("Annulla") } },
+    confirmButton = { TextButton(onClick = ::go, enabled = text.isNotBlank()) { Text(t("Cerca")) } },
+    dismissButton = { TextButton(onClick = { c.showSearch = false }) { Text(t("Annulla")) } },
   )
 }
 
@@ -376,9 +388,9 @@ fun LockScreen(c: AppController) {
       verticalArrangement = Arrangement.Center,
     ) {
       Text("🔒", fontSize = 56.sp)
-      Text("MilAir ITA è bloccata", style = MaterialTheme.typography.titleLarge)
+      Text(t("MilAir ITA è bloccata"), style = MaterialTheme.typography.titleLarge)
       Spacer(Modifier.height(16.dp))
-      Button(onClick = { c.activity.unlock() }) { Text("Sblocca") }
+      Button(onClick = { c.activity.unlock() }) { Text(t("Sblocca")) }
     }
   }
 }

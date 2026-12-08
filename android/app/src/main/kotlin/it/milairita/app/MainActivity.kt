@@ -49,6 +49,7 @@ class MainActivity : FragmentActivity() {
     if (applicationInfo.flags and ApplicationInfo.FLAG_DEBUGGABLE != 0) WebView.setWebContentsDebuggingEnabled(true)
 
     c = AppController(this)
+    Lingua.applica(c.prefs.language)
     AlertNotifier.ensureChannel(this)
     AlertWorker.schedule(this, c.prefs)
     if (c.prefs.biometric && canAuthenticate()) c.locked = true
@@ -143,7 +144,7 @@ class MainActivity : FragmentActivity() {
     })
     prompt.authenticate(
       BiometricPrompt.PromptInfo.Builder()
-        .setTitle("Sblocca MilAir ITA")
+        .setTitle(t("Sblocca MilAir ITA"))
         .setAllowedAuthenticators(BIOMETRIC_WEAK or DEVICE_CREDENTIAL)
         .build()
     )

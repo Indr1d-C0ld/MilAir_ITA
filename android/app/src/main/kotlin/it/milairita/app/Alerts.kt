@@ -78,12 +78,13 @@ object AlertNotifier {
       .putExtra(MainActivity.EXTRA_PATH, Pages.ALERT.path)
       .addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP or Intent.FLAG_ACTIVITY_CLEAR_TOP)
     val pi = PendingIntent.getActivity(ctx, 0, intent, PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
-    val title = if (newOnes == 1) "1 nuovo alert MilAir" else "$newOnes nuovi alert MilAir"
+    Lingua.applica(Prefs(ctx).language)   // il worker gira anche ad app chiusa
+    val title = if (newOnes == 1) t("1 nuovo alert MilAir") else t("%d nuovi alert MilAir", newOnes)
     val n = NotificationCompat.Builder(ctx, CHANNEL)
       .setSmallIcon(R.drawable.ic_stat_alert)
       .setColor(0xFFF2A33A.toInt())
       .setContentTitle(title)
-      .setContentText("Non letti in totale: $count — tocca per aprire le notifiche")
+      .setContentText(t("Non letti in totale: %d — tocca per aprire le notifiche", count))
       .setNumber(count)
       .setContentIntent(pi)
       .setAutoCancel(true)

@@ -72,6 +72,8 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.repeatOnLifecycle
 import it.milairita.app.AppController
+import it.milairita.app.Lingua
+import it.milairita.app.t
 import it.milairita.app.AppIcons
 import it.milairita.app.Page
 import it.milairita.app.Pages
@@ -135,14 +137,14 @@ fun MainScreen(c: AppController) {
               selected = current == p,
               onClick = { c.openPath(p.path) },
               icon = { PageIcon(p, c) },
-              label = { Text(p.label, maxLines = 1, fontSize = 11.sp) },
+              label = { Text(t(p.label), maxLines = 1, fontSize = 11.sp) },
             )
           }
           NavigationRailItem(
             selected = moreSelected,
             onClick = { showMore = true },
             icon = { Text("☰", fontSize = 20.sp) },
-            label = { Text("Altro", fontSize = 11.sp) },
+            label = { Text(t("Altro"), fontSize = 11.sp) },
           )
         }
       }
@@ -164,7 +166,7 @@ fun MainScreen(c: AppController) {
             colors = IconButtonDefaults.filledTonalIconButtonColors(
               containerColor = MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.6f)
             ),
-          ) { Icon(AppIcons.FullscreenExit, "Esci da modalità monitor") }
+          ) { Icon(AppIcons.FullscreenExit, t("Esci da modalità monitor")) }
         }
       }
       if (!useRail && !c.fullscreen) {
@@ -174,14 +176,14 @@ fun MainScreen(c: AppController) {
               selected = current == p,
               onClick = { c.openPath(p.path) },
               icon = { PageIcon(p, c) },
-              label = { Text(p.label, maxLines = 1, overflow = TextOverflow.Ellipsis, fontSize = 11.sp) },
+              label = { Text(t(p.label), maxLines = 1, overflow = TextOverflow.Ellipsis, fontSize = 11.sp) },
             )
           }
           NavigationBarItem(
             selected = moreSelected,
             onClick = { showMore = true },
             icon = { BadgedBox(badge = { if (c.alertCount > 0 && Pages.ALERT !in navPages) Badge() }) { Text("☰", fontSize = 20.sp) } },
-            label = { Text("Altro", fontSize = 11.sp) },
+            label = { Text(t("Altro"), fontSize = 11.sp) },
           )
         }
       }
@@ -217,7 +219,7 @@ private fun PageIcon(p: Page, c: AppController) {
 @Composable
 private fun TopBar(c: AppController, current: Page?, canSplit: Boolean) {
   var menu by remember { mutableStateOf(false) }
-  val title = current?.let { "${it.emoji} ${it.label}" } ?: c.primary.title.ifBlank { "MilAir ITA" }
+  val title = current?.let { "${it.emoji} ${t(it.label)}" } ?: c.primary.title.ifBlank { "MilAir ITA" }
   TopAppBar(
     windowInsets = WindowInsets(0),
     colors = TopAppBarDefaults.topAppBarColors(
@@ -231,41 +233,41 @@ private fun TopBar(c: AppController, current: Page?, canSplit: Boolean) {
         Text(title, maxLines = 1, overflow = TextOverflow.Ellipsis, fontSize = 18.sp)
         if (c.site.loggedIn && c.site.userLabel.isNotBlank()) {
           Text(
-            c.site.userLabel.replace("🚪", "").replace("Esci", "").trim().trimStart('·', '(', ' ').removeSuffix(")").trim(),
+            c.site.userLabel.replace("🚪", "").replace("Esci", "").replace("Sign out", "").trim().trimStart('·', '(', ' ').removeSuffix(")").trim(),
             fontSize = 11.sp, maxLines = 1,
           )
         }
       }
     },
     navigationIcon = {
-      if (c.primary.canGoBack) IconButton(onClick = { c.primary.goBack() }) { Icon(AppIcons.Back, "Indietro") }
+      if (c.primary.canGoBack) IconButton(onClick = { c.primary.goBack() }) { Icon(AppIcons.Back, t("Indietro")) }
     },
     actions = {
-      IconButton(onClick = { c.showSearch = true }) { Icon(AppIcons.Search, "Cerca") }
-      IconButton(onClick = { c.primary.reload() }) { Icon(AppIcons.Refresh, "Ricarica") }
+      IconButton(onClick = { c.showSearch = true }) { Icon(AppIcons.Search, t("Cerca")) }
+      IconButton(onClick = { c.primary.reload() }) { Icon(AppIcons.Refresh, t("Ricarica")) }
       if (canSplit) {
         IconButton(onClick = { c.splitEnabled = !c.splitEnabled; c.prefs.splitEnabled = c.splitEnabled }) {
-          Icon(AppIcons.Split, if (c.splitEnabled) "Pannello singolo" else "Doppio pannello")
+          Icon(AppIcons.Split, if (c.splitEnabled) t("Pannello singolo") else t("Doppio pannello"))
         }
       }
-      IconButton(onClick = { c.fullscreen = true }) { Icon(AppIcons.Fullscreen, "Modalità monitor") }
-      IconButton(onClick = { menu = true }) { Icon(AppIcons.More, "Altro") }
+      IconButton(onClick = { c.fullscreen = true }) { Icon(AppIcons.Fullscreen, t("Modalità monitor")) }
+      IconButton(onClick = { menu = true }) { Icon(AppIcons.More, t("Altro")) }
       DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
-        DropdownMenuItem(text = { Text("Condividi link") }, onClick = { menu = false; c.share(c.primary) })
-        DropdownMenuItem(text = { Text("Apri nel browser") }, onClick = { menu = false; c.openInBrowser(c.primary) })
-        DropdownMenuItem(text = { Text("Stampa / salva PDF") }, onClick = { menu = false; c.print(c.primary) })
+        DropdownMenuItem(text = { Text(t("Condividi link")) }, onClick = { menu = false; c.share(c.primary) })
+        DropdownMenuItem(text = { Text(t("Apri nel browser")) }, onClick = { menu = false; c.openInBrowser(c.primary) })
+        DropdownMenuItem(text = { Text(t("Stampa / salva PDF")) }, onClick = { menu = false; c.print(c.primary) })
         DropdownMenuItem(
-          text = { Text("Schermo sempre acceso") },
+          text = { Text(t("Schermo sempre acceso")) },
           trailingIcon = { Checkbox(checked = c.keepScreenOn, onCheckedChange = null) },
           onClick = { c.keepScreenOn = !c.keepScreenOn; c.prefs.keepScreenOn = c.keepScreenOn },
         )
         HorizontalDivider()
         if (c.site.loggedIn) {
-          DropdownMenuItem(text = { Text("🚪 Esci") }, onClick = { menu = false; c.logout() })
+          DropdownMenuItem(text = { Text(t("🚪 Esci")) }, onClick = { menu = false; c.logout() })
         } else {
-          DropdownMenuItem(text = { Text("🔑 Accedi") }, onClick = { menu = false; c.login() })
+          DropdownMenuItem(text = { Text(t("🔑 Accedi")) }, onClick = { menu = false; c.login() })
         }
-        DropdownMenuItem(text = { Text("⚙️ Impostazioni") }, onClick = { menu = false; c.showSettings = true })
+        DropdownMenuItem(text = { Text(t("⚙️ Impostazioni")) }, onClick = { menu = false; c.showSettings = true })
       }
     },
   )
@@ -319,15 +321,15 @@ private fun SecondaryHeader(c: AppController) {
       Pages.SECONDARY.filter { Pages.visible(it, c.site) }.forEach { p ->
         TextButton(onClick = { c.prefs.secondaryPage = p.path; c.secondary.load(c.url(p.path)) }) {
           Text(
-            "${p.emoji} ${p.label}",
+            "${p.emoji} ${t(p.label)}",
             fontWeight = if (p == current) FontWeight.Bold else FontWeight.Normal,
             fontSize = 13.sp,
           )
         }
       }
     }
-    if (c.secondary.canGoBack) IconButton(onClick = { c.secondary.goBack() }) { Icon(AppIcons.Back, "Indietro") }
-    IconButton(onClick = { c.secondary.reload() }) { Icon(AppIcons.Refresh, "Ricarica pannello") }
+    if (c.secondary.canGoBack) IconButton(onClick = { c.secondary.goBack() }) { Icon(AppIcons.Back, t("Indietro")) }
+    IconButton(onClick = { c.secondary.reload() }) { Icon(AppIcons.Refresh, t("Ricarica pannello")) }
   }
 }
 
@@ -353,11 +355,11 @@ private fun PaneView(pane: WebPane, modifier: Modifier) {
           horizontalAlignment = Alignment.CenterHorizontally,
         ) {
           Text("📡", fontSize = 48.sp)
-          Text("Server non raggiungibile", style = MaterialTheme.typography.titleLarge, textAlign = TextAlign.Center)
+          Text(t("Server non raggiungibile"), style = MaterialTheme.typography.titleLarge, textAlign = TextAlign.Center)
           Spacer(Modifier.height(8.dp))
           Text(err, textAlign = TextAlign.Center, style = MaterialTheme.typography.bodyMedium)
           Spacer(Modifier.height(16.dp))
-          Button(onClick = { pane.reload() }) { Text("Riprova") }
+          Button(onClick = { pane.reload() }) { Text(t("Riprova")) }
         }
       }
     }
@@ -374,16 +376,16 @@ private fun MoreSheet(c: AppController, navPages: List<Page>, current: Page?, on
       normal.forEach { p -> SheetItem(p, p == current, c) { onDismiss(); c.openPath(p.path) } }
       if (admin.isNotEmpty()) {
         HorizontalDivider(Modifier.padding(vertical = 4.dp))
-        Text("Amministrazione", style = MaterialTheme.typography.labelLarge, modifier = Modifier.padding(start = 16.dp, top = 8.dp))
+        Text(t("Amministrazione"), style = MaterialTheme.typography.labelLarge, modifier = Modifier.padding(start = 16.dp, top = 8.dp))
         admin.forEach { p -> SheetItem(p, p == current, c) { onDismiss(); c.openPath(p.path) } }
       }
       HorizontalDivider(Modifier.padding(vertical = 4.dp))
       if (c.site.loggedIn) {
-        ListItem(headlineContent = { Text("🚪 Esci") }, modifier = Modifier.clickableRow { onDismiss(); c.logout() })
+        ListItem(headlineContent = { Text(t("🚪 Esci")) }, modifier = Modifier.clickableRow { onDismiss(); c.logout() })
       } else {
-        ListItem(headlineContent = { Text("🔑 Accedi") }, modifier = Modifier.clickableRow { onDismiss(); c.login() })
+        ListItem(headlineContent = { Text(t("🔑 Accedi")) }, modifier = Modifier.clickableRow { onDismiss(); c.login() })
       }
-      ListItem(headlineContent = { Text("⚙️ Impostazioni") }, modifier = Modifier.clickableRow { onDismiss(); c.showSettings = true })
+      ListItem(headlineContent = { Text(t("⚙️ Impostazioni")) }, modifier = Modifier.clickableRow { onDismiss(); c.showSettings = true })
     }
   }
 }
@@ -391,7 +393,7 @@ private fun MoreSheet(c: AppController, navPages: List<Page>, current: Page?, on
 @Composable
 private fun SheetItem(p: Page, selected: Boolean, c: AppController, onClick: () -> Unit) {
   ListItem(
-    headlineContent = { Text(p.label, fontWeight = if (selected) FontWeight.Bold else FontWeight.Normal) },
+    headlineContent = { Text(t(p.label), fontWeight = if (selected) FontWeight.Bold else FontWeight.Normal) },
     leadingContent = { PageIcon(p, c) },
     modifier = Modifier.clickableRow(onClick),
   )

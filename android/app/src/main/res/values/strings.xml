@@ -1,8 +1,10 @@
 <resources>
-    <string name="app_name">MilAir ITA</string>
-    <string name="sc_map">Mappa</string>
-    <string name="sc_table">Oggi</string>
-    <string name="sc_alerts">Alert</string>
-    <string name="channel_alerts">Alert MilAir</string>
-    <string name="channel_alerts_desc">Nuovi alert: watchlist, squawk di emergenza, contatti rari</string>
+    <!-- Scorciatoie dell'icona e canale delle notifiche: li mostra il sistema, quindi
+         seguono la lingua del telefono (italiano in values-it, inglese per tutti gli altri). -->
+    <string name="app_name" translatable="false">MilAir ITA</string>
+    <string name="sc_map">Map</string>
+    <string name="sc_table">Today</string>
+    <string name="sc_alerts">Alerts</string>
+    <string name="channel_alerts">MilAir alerts</string>
+    <string name="channel_alerts_desc">New alerts: watchlist, emergency squawks, rare contacts</string>
 </resources>

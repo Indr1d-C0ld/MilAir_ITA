@@ -59,6 +59,20 @@ class AppController(val activity: MainActivity) {
 
   fun url(path: String) = baseUrl + path.removePrefix("/")
 
+  /**
+   * Passa al sito la lingua dell'app con il cookie di preferenza `milair_lang`
+   * (lo stesso che imposta il pulsante IT/EN del sito, qui nascosto).
+   */
+  fun syncLanguage() {
+    Lingua.applica(prefs.language)
+    if (baseUrl.isBlank()) return
+    val u = baseUrl.toUri()
+    val percorso = (u.path ?: "/").let { if (it.endsWith("/")) it else "$it/" }
+    val sicuro = if (u.scheme == "https") "; Secure" else ""
+    CookieManager.getInstance().setCookie(baseUrl, "milair_lang=${Lingua.codice}; Max-Age=31536000; Path=$percorso; SameSite=Lax$sicuro")
+    CookieManager.getInstance().flush()
+  }
+
   fun isInternal(uri: Uri): Boolean {
     val base = baseUrl.toUri()
     return uri.host != null && uri.host.equals(base.host, ignoreCase = true) &&
@@ -71,6 +85,7 @@ class AppController(val activity: MainActivity) {
   fun ensureStarted() {
     if (started || baseUrl.isBlank()) return
     started = true
+    syncLanguage()
     val path = pendingPath
     pendingPath = null
     val last = prefs.lastPrimaryUrl
@@ -106,6 +121,7 @@ class AppController(val activity: MainActivity) {
     prefs.lastSecondaryUrl = ""
     prefs.lastAlertCount = -1
     baseUrl = norm
+    syncLanguage()
     site = SiteState()
     alertCount = 0
     AlertWorker.schedule(activity, prefs)
@@ -202,7 +218,7 @@ class AppController(val activity: MainActivity) {
     try {
       activity.startActivity(Intent(Intent.ACTION_VIEW, uri))
     } catch (_: ActivityNotFoundException) {
-      toast("Nessuna app per aprire questo link")
+      toast(t("Nessuna app per aprire questo link"))
     }
   }
 
@@ -215,13 +231,13 @@ class AppController(val activity: MainActivity) {
     val send = Intent(Intent.ACTION_SEND).setType("text/plain")
       .putExtra(Intent.EXTRA_SUBJECT, pane.title)
       .putExtra(Intent.EXTRA_TEXT, pane.url)
-    activity.startActivity(Intent.createChooser(send, "Condividi pagina"))
+    activity.startActivity(Intent.createChooser(send, t("Condividi pagina")))
   }
 
   /** Stampa o salva in PDF la pagina corrente (es. la "Versione stampabile"). */
   fun print(pane: WebPane) {
     val pm = activity.getSystemService(PrintManager::class.java)
-    val name = "MilAir ITA – " + (pane.title.ifBlank { "pagina" })
+    val name = "MilAir ITA – " + (pane.title.ifBlank { t("pagina") })
     pm.print(name, pane.webView.createPrintDocumentAdapter(name), PrintAttributes.Builder().build())
   }
 
@@ -237,9 +253,9 @@ class AppController(val activity: MainActivity) {
       CookieManager.getInstance().getCookie(dlUrl)?.let { req.addRequestHeader("Cookie", it) }
       ua?.let { req.addRequestHeader("User-Agent", it) }
       activity.getSystemService(DownloadManager::class.java).enqueue(req)
-      toast("Download avviato: $fileName")
+      toast(t("Download avviato: %s", fileName))
     } catch (e: Exception) {
-      toast("Download non riuscito: ${e.message}")
+      toast(t("Download non riuscito: %s", e.message))
     }
   }
 
@@ -290,7 +306,7 @@ class AppController(val activity: MainActivity) {
     site = SiteState()
     alertCount = 0
     prefs.lastAlertCount = -1
-    toast("Sessione e cache cancellate")
+    toast(t("Sessione e cache cancellate"))
   }
 
   fun toast(msg: String) = Toast.makeText(activity, msg, Toast.LENGTH_SHORT).show()

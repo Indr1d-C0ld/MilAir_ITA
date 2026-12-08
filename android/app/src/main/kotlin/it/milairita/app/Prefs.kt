@@ -27,6 +27,11 @@ class Prefs(ctx: Context) {
     get() = sp.getInt("lock_minutes", 5)
     set(v) = sp.edit { putInt("lock_minutes", v) }
 
+  /** Lingua dell'app e delle pagine: "auto" (come il telefono), "it", "en". */
+  var language: String
+    get() = sp.getString("language", "auto") ?: "auto"
+    set(v) = sp.edit { putString("language", v) }
+
   var hideSiteMenu: Boolean
     get() = sp.getBoolean("hide_site_menu", true)
     set(v) = sp.edit { putBoolean("hide_site_menu", v) }
