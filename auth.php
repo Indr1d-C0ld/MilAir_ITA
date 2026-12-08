@@ -829,7 +829,66 @@ function create_alert(string $type, ?string $hex, ?int $requestId, string $title
     $stmt->bindValue(4, $title);
     $stmt->bindValue(5, $detail);
     $stmt->execute();
-    return $db->lastInsertRowID();
+    $id = $db->lastInsertRowID();
+    notifica_alert($id, $type, $hex, $title, $detail);
+    return $id;
+}
+
+/**
+ * Porta un alert appena creato fuori dal sito, perche' arrivi subito sul telefono.
+ * Due vie, indipendenti:
+ *
+ *  1. Una riga nel registro di sistema (journal), identificativo `milair-alert`:
+ *       ALERT {"id":..,"type":"..","hex":"..","title":"..","detail":".."}
+ *     Chiunque sorvegli il journal puo' inoltrarla; e' cosi' che il bot Telegram
+ *     di amministrazione del server manda gli avvisi, senza che MilAir conosca il
+ *     suo token. Una riga per alert: gli alert hanno gia' i loro tempi di silenzio.
+ *
+ *  2. Telegram diretto, se esiste telegram_secrets.php con token e chat
+ *     (vedi telegram_secrets.php.example): per chi non ha un bot che legge il journal.
+ *
+ * Mai un errore verso chi chiama: un avviso non consegnato non deve far fallire
+ * ne' la scansione degli alert ne' il modulo delle richieste.
+ */
+function notifica_alert(int $id, string $type, ?string $hex, string $title, ?string $detail): void {
+    try {
+        if (function_exists('syslog')) {
+            @openlog('milair-alert', LOG_NDELAY, LOG_DAEMON);
+            @syslog(LOG_NOTICE, 'ALERT ' . json_encode(
+                ['id' => $id, 'type' => $type, 'hex' => $hex, 'title' => $title, 'detail' => $detail],
+                JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES | JSON_INVALID_UTF8_SUBSTITUTE));
+            @closelog();
+        }
+
+        $segreti = __DIR__ . '/telegram_secrets.php';
+        if (!is_file($segreti)) return;
+        require_once $segreti;
+        if (!defined('TELEGRAM_BOT_TOKEN') || TELEGRAM_BOT_TOKEN === '' || !defined('TELEGRAM_CHAT_ID') || (string)TELEGRAM_CHAT_ID === '') return;
+        if (defined('TELEGRAM_TIPI') && is_array(TELEGRAM_TIPI) && TELEGRAM_TIPI && !in_array($type, TELEGRAM_TIPI, true)) return;
+
+        $icone = ['watchlist' => '❓', 'new_request' => '📬', 'emergency_squawk' => '🚨',
+                  'rare_contact' => '✨', 'custom_rule' => '🎯', 'interest' => '◆'];
+        $testo = ($icone[$type] ?? '🔔') . ' <b>MilAir</b> · ' . htmlspecialchars($title, ENT_NOQUOTES);
+        if ($detail !== null && $detail !== '') $testo .= "\n" . htmlspecialchars($detail, ENT_NOQUOTES);
+        $base = defined('TELEGRAM_URL_SITO') ? rtrim((string)TELEGRAM_URL_SITO, '/') : '';
+        if ($base !== '' && $hex) {
+            $testo .= "\n" . '<a href="' . htmlspecialchars($base . '/map.php?focus=' . rawurlencode($hex)) . '">mappa</a> · '
+                    . '<a href="' . htmlspecialchars($base . '/index.php?hex=' . rawurlencode($hex)) . '">tabella</a>';
+        }
+        $ctx = stream_context_create(['http' => [
+            'method' => 'POST', 'timeout' => 5, 'ignore_errors' => true,
+            'header' => "Content-Type: application/x-www-form-urlencoded\r\n",
+            'content' => http_build_query(['chat_id' => TELEGRAM_CHAT_ID, 'text' => mb_substr($testo, 0, 3900),
+                                           'parse_mode' => 'HTML', 'disable_web_page_preview' => 'true']),
+        ]]);
+        $r = @file_get_contents('https://api.telegram.org/bot' . TELEGRAM_BOT_TOKEN . '/sendMessage', false, $ctx);
+        if ($r === false || strpos($r, '"ok":true') === false) {
+            // senza l'indirizzo della richiesta: contiene il token
+            error_log('MilAir, avviso Telegram non consegnato (alert ' . $id . ')');
+        }
+    } catch (Throwable $e) {
+        error_log('MilAir, notifica_alert: ' . $e->getMessage());
+    }
 }
 
 function get_unread_alert_count(): int {

@@ -56,6 +56,7 @@ Fino all'ottobre 2026 i contatti passavano da un CSV (`mil.csv`) che `csv_to_db.
 - **Voli d'interesse** (a scelta): contatti che per adsb.fi non sono militari ma interessano per la funzione che svolgono (voli di Stato e di governo, dei servizi, di polizia…). Si definiscono in [`rules.php`](rules.php) come regole su hex, callsign, registrazione o modello, raggruppate in liste. Con almeno una regola attiva il logger interroga anche il traffico generale sopra l'Italia (tre richieste in più al minuto) e registra solo i contatti che corrispondono; senza regole non cambia nulla. In tabella e sulla mappa hanno il distintivo ◆ e il filtro «Tipo»/«Contatti», generano un alert dedicato, e restano fuori da statistiche, heatmap e diario salvo scelta diversa.
 - **Motore di regole personalizzate** ([`rules.php`](rules.php)) per evidenziare righe, mappare nazionalità, marcare contatti (es. ❓ = in watchlist) e generare note automatiche in base a pattern su hex/reg/callsign/modello.
 - **Sistema di alert** ([`alert_scan.php`](alert_scan.php), eseguito ogni 5 minuti) che genera notifiche per: contatti in watchlist che ricompaiono, squawk di emergenza (7500/7600/7700), contatti mai visti prima con rarità *Mythic*/*Legendary* ([`update_rarity.php`](update_rarity.php)), corrispondenze con le regole personalizzate, e regole di notifica su contatti non ancora visti (hex/callsign/reg attesi).
+- **Avvisi sul telefono**: ogni alert lascia una riga `ALERT {json}` nel registro di sistema (identificativo `milair-alert`, `journalctl -t milair-alert`), che un bot già presente sul server può inoltrare; in alternativa MilAir li manda da sé a una chat Telegram, compilando [`telegram_secrets.php`](telegram_secrets.php.example). L'avviso porta titolo, dettaglio e i link a mappa e tabella.
 - **Statistiche e heatmap** ([`stats.php`](stats.php), [`heatmap.php`](heatmap.php)) su nazionalità (con bandierine), modelli, frequenza dei contatti, e classifiche (forze aeree/compagnie con logo, callsign, registrazioni). Giorni e ore sono sempre quelli del calendario italiano (Europe/Rome), anche se il database memorizza gli istanti in UTC: il pulsante "Oggi" di tabella, mappa e heatmap copre il giorno di calendario, non le ultime 24 ore.
 - **Diario di bordo** ([`diary.php`](diary.php)): una sintesi giornaliera deterministica dei contatti (per ora, per operatore/nazionalità/modello, mezzi ricorrenti, contatti rari, squawk di emergenza, novità rispetto ai 14 giorni precedenti). Con [`diary_build.php`](diary_build.php) (cron notturno) la voce di ieri viene calcolata e **pubblicata automaticamente**; senza cron resta calcolabile e pubblicabile a mano dall'admin. Pubblica in lettura solo per i giorni effettivamente pubblicati. Supporta opzionalmente una sintesi narrativa generata da un assistente IA in esecuzione su un server [Ollama](https://ollama.com) nella propria rete locale ([`ai_lib.php`](ai_lib.php), mai un servizio cloud, sempre un passo manuale): la bozza generata va sempre rivista da un operatore.
 - **Gestione utenti multi-ruolo** ([`admin_users.php`](admin_users.php)) e un modulo di richiesta accesso pubblico con approvazione manuale da parte di un admin ([`richieste.php`](richieste.php) → [`admin_richieste.php`](admin_richieste.php)). Nessun registro di ogni richiesta nel database: le visite si leggono dai log del server web.
@@ -118,7 +119,8 @@ Tutti e due vengono creati automaticamente (schema `CREATE TABLE IF NOT EXISTS`)
 ├── satellite_tile.php, weather_tile.php                     → proxy server-side per i layer mappa opzionali (con limite per IP e cache a scadenza)
 ├── flight_mil_ita.py                                        → raccolta e registrazione dei contatti
 ├── percorsi.php                                             → dove stanno database, sessioni e cache
-├── map_secrets.php.example, ai_secrets.php.example          → template chiavi API (copiare senza ".example")
+├── map_secrets.php.example, ai_secrets.php.example,
+│   telegram_secrets.php.example                             → template chiavi API (copiare senza ".example")
 ├── crontab.txt, milair-logger.service, milair-tmpfiles.conf,
 │   fix_permissions.sh                                       → esempi di configurazione per il deploy
 ├── mappa_ui.js                                              → barra richiudibile dei controlli di mappa e heatmap
@@ -178,9 +180,10 @@ Tutte le chiavi sono **facoltative**: senza di esse l'app funziona regolarmente,
 |---|---|---|---|
 | `map_secrets.php` | `SENTINELHUB_CLIENT_ID` / `SENTINELHUB_CLIENT_SECRET` | Layer satellitare sulla mappa | [sentinel-hub.com](https://www.sentinel-hub.com) (piano free, OAuth client da creare sul [dashboard](https://apps.sentinel-hub.com/dashboard/)) |
 | `map_secrets.php` | `OPENWEATHER_API_KEY` | Layer meteo sulla mappa | [openweathermap.org/api](https://openweathermap.org/api) (piano free) |
+| `telegram_secrets.php` | `TELEGRAM_BOT_TOKEN` / `TELEGRAM_CHAT_ID` | Avvisi degli alert su Telegram, inviati da MilAir | [@BotFather](https://t.me/BotFather); non serve se un bot sul server inoltra già le righe `milair-alert` del journal |
 | `ai_secrets.php` | `AI_BASE_URL` | Sintesi narrativa IA nel Diario | Nessuna: indirizzo di un server [Ollama](https://ollama.com) nella propria rete locale, non un servizio cloud |
 
-`map_secrets.php` e `ai_secrets.php` sono esclusi dal repository (`.gitignore`) e negati esplicitamente via `.htaccess`: non vengono mai serviti al browser, solo inclusi lato server.
+`map_secrets.php`, `telegram_secrets.php` e `ai_secrets.php` sono esclusi dal repository (`.gitignore`) e negati esplicitamente via `.htaccess`: non vengono mai serviti al browser, solo inclusi lato server.
 
 ## Automazioni (cron / systemd)
 

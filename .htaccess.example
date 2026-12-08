@@ -55,7 +55,7 @@
 
 # Nega l'accesso diretto ai file contenenti le API key (mai serviti al browser,
 # usati solo lato server via require_once)
-<FilesMatch "^(map_secrets|ai_secrets)\.php$">
+<FilesMatch "^(map_secrets|ai_secrets|telegram_secrets)\.php$">
     Require all denied
 </FilesMatch>
 

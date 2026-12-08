@@ -2,6 +2,7 @@
 # Le versioni .example sono tracciate, i file reali no.
 geo_secrets.php
 map_secrets.php
+telegram_secrets.php
 ai_secrets.php
 
 # === Configurazione Apache specifica del deployment ===
