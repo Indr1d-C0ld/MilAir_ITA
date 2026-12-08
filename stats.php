@@ -16,6 +16,12 @@ try {
     $db->enableExceptions(true);
     $db->busyTimeout(5000);
 
+    // Ambito: i numeri restano quelli dei militari; i voli d'interesse si
+    // guardano a parte (o insieme) dal selettore sotto il titolo.
+    $haInteresse = interesse_disponibile($db) && $db->querySingle("SELECT 1 FROM main.aircraft WHERE interest IS NOT NULL LIMIT 1");
+    $tipo = $haInteresse ? tipo_contatti($_GET['tipo'] ?? 'mil', 'mil') : '';
+    ambito_contatti($db, $tipo);
+
     $eventsExist = $db->querySingle("SELECT name FROM sqlite_master WHERE type='table' AND name='aircraft'");
     if (!$eventsExist) {
         throw new Exception("Tabella 'aircraft' mancante. Esegui prima l'import CSV.");
@@ -321,6 +327,13 @@ try {
 <body>
     <?php render_nav('stats.php'); ?>
     <h2>📊 Statistiche e Grafici</h2>
+    <?php if (!empty($haInteresse)): ?>
+    <p class="quick-buttons">
+        <a class="btn" href="stats.php"<?= $tipo === 'mil' ? ' style="border-color:var(--ambra)!important;color:var(--ambra)!important"' : '' ?>>Militari</a>
+        <a class="btn" href="stats.php?tipo=int"<?= $tipo === 'int' ? ' style="border-color:var(--ambra)!important;color:var(--ambra)!important"' : '' ?>>◆ D'interesse</a>
+        <a class="btn" href="stats.php?tipo="<?= $tipo === '' ? ' style="border-color:var(--ambra)!important;color:var(--ambra)!important"' : '' ?>>Tutti</a>
+    </p>
+    <?php endif; ?>
 
     <!-- Dettagli database -->
     <div class="stats-summary">

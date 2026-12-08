@@ -326,6 +326,78 @@ table.heatmap td.hm-cell { color: #06121c; font-weight: 600; }
 .contatto svg { display: block; filter: drop-shadow(0 0 3px rgba(0,0,0,.9)); }
 .contatto.emergenza svg { filter: drop-shadow(0 0 6px rgba(255,91,110,.9)); }
 
+/* ---------------------------------------- barra dei controlli delle mappe ---- */
+/* map.php e heatmap.php: una riga sempre visibile e i filtri a richiesta
+   (mappa_ui.js). Le regole di posizione stanno negli stili delle due pagine. */
+.time-controls.dock { display: block; padding: 8px 10px; max-width: calc(100vw - 24px); }
+.dock-barra { display: flex; align-items: center; gap: 8px 10px; }
+.dock-barra .quick-buttons { display: flex; flex: 1 1 auto; min-width: 0; flex-wrap: nowrap !important; gap: 6px; margin: 0; overflow-x: auto; scrollbar-width: none; }
+.dock-barra .quick-buttons::-webkit-scrollbar { display: none; }
+.dock-barra .quick-buttons a { white-space: nowrap; padding: 7px 10px; flex: none; }
+.dock-barra .quick-buttons a.attivo { border-color: var(--ambra) !important; color: var(--ambra) !important; }
+.dock-barra .period-status { margin-left: auto; white-space: nowrap; font: 12px/1 var(--mono); }
+.dock-apri {
+    flex: none; display: inline-flex; align-items: center; gap: 6px;
+    background: transparent; color: var(--testo); cursor: pointer;
+    border: 1px solid var(--bordo-forte); border-radius: 4px;
+    font: 600 11.5px/1.2 var(--sans); letter-spacing: .06em; text-transform: uppercase; padding: 7px 10px;
+}
+.dock-apri::after { content: "▾"; font-size: 10px; }
+.dock.chiuso .dock-apri::after { content: "▸"; }
+.dock-apri:hover, .dock-apri[aria-expanded="true"] { border-color: var(--ambra); color: var(--titolo); }
+.dock-corpo {
+    display: flex; flex-wrap: wrap; align-items: center; gap: 8px 16px;
+    margin-top: 8px; padding-top: 8px; border-top: 1px solid var(--bordo);
+    font-size: 12.5px;
+}
+.dock.chiuso .dock-corpo { display: none; }
+.dock-corpo input[type="range"] { width: 180px; vertical-align: middle; }
+.dock-corpo label { display: inline-flex; align-items: center; gap: 6px; }
+
+body.pagina-mappa .hex-filter-banner { top: calc(var(--altezza-testata, 120px) + 12px); right: 56px; background: rgba(14,22,30,.9); color: var(--testo); border: 1px solid var(--bordo-forte); }
+
+/* Legenda richiudibile dal titolo */
+.map-legend h4 { cursor: pointer; user-select: none; }
+.map-legend h4::after { content: " ▾"; }
+.map-legend.chiusa h4 { margin: 0; }
+.map-legend.chiusa h4::after { content: " ▸"; }
+.map-legend.chiusa > :not(h4) { display: none; }
+
+/* Contatti d'interesse (non militari seguiti per scelta): rombo ciano */
+.distintivo-interesse {
+    display: inline-block; padding: 1px 5px; margin-left: 4px; border-radius: 3px;
+    border: 1px solid var(--ciano); color: var(--ciano);
+    font: 700 9.5px/1.3 var(--mono); letter-spacing: .06em; text-transform: uppercase; white-space: nowrap;
+    vertical-align: middle;
+}
+.contatto.interesse svg { filter: drop-shadow(0 0 4px rgba(92,200,255,.9)); }
+
+/* Telefono, telefono in orizzontale, riquadri stretti dell'app: alla cartina
+   tutto lo spazio. Via la fascia e il cruscotto, barra a filo in basso. */
+@media (max-width: 760px), (max-height: 520px) {
+    body.pagina-mappa .classifica, body.pagina-mappa .cruscotto { display: none; }
+    body.pagina-mappa .milair-testata { padding: 6px 12px; }
+    body.pagina-mappa .marchio .radar { width: 26px; height: 26px; }
+    body.pagina-mappa .marchio-nome { font-size: 16px; }
+    .time-controls.dock { left: 8px !important; right: 8px; bottom: 22px !important; transform: none !important; max-width: none; }
+    .dock-barra .quick-buttons a { padding: 7px 8px; letter-spacing: .03em; }
+    .dock-barra { gap: 6px; }
+    .dock-corpo { max-height: 34vh; overflow-y: auto; }
+    .dock-corpo label { flex: 1 1 100%; }
+    .dock-corpo input[type="range"] { flex: 1; width: auto; min-width: 0; }
+    .dock-corpo select { flex: 1; min-width: 0; }
+    .notam-controls { display: none; }
+    .map-legend { max-height: 40vh !important; max-width: 170px !important; padding: 7px 10px !important; }
+    .hex-filter-banner { top: auto !important; bottom: 76px; left: 8px; right: 8px; background: rgba(14,22,30,.9) !important; color: var(--testo); border: 1px solid var(--bordo-forte); }
+    .leaflet-control-attribution { max-width: 100vw; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; font-size: 9px; }
+}
+/* Sotto i 1100 px la barra arriva fin sotto il riquadro delle fonti NOTAM */
+@media (max-width: 1100px) { .notam-controls { display: none; } }
+@media (max-height: 520px) {
+    body.pagina-mappa .milair-testata { display: none; }
+    .dock-corpo { max-height: 45vh; }
+}
+
 /* ----------------------------------------------------------- telefono ---- */
 @media (max-width: 760px) {
     .milair-testata { padding: 10px 14px; }

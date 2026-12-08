@@ -95,6 +95,8 @@ function table_params(array $get): array {
         'manual'        => $get['manual'] ?? '',
         'squawk_filter' => $get['squawk_filter'] ?? '',
         'geofilter'     => $get['geofilter'] ?? '',
+        // '' tutti, 'mil' solo militari, 'int' solo voli d'interesse
+        'tipo'          => tipo_contatti($get['tipo'] ?? ''),
     ];
 
     $today = new DateTime('today', new DateTimeZone(TABLE_TZ));
@@ -328,8 +330,9 @@ function table_load(SQLite3 $db, array $p): array {
     $toUtc    = $p['date_to']   !== '' ? table_day_start_utc($p['date_to'], true) : null; // esclusivo
     $todayUtc = table_day_start_utc((new DateTime('today', new DateTimeZone(TABLE_TZ)))->format('Y-m-d'));
 
+    $colInteresse = interesse_disponibile($db) ? 'a.interest' : 'NULL';
     $res = $db->query("
-        SELECT ai.hex, ai.callsign, ai.reg, ai.model_t,
+        SELECT ai.hex, ai.callsign, ai.reg, ai.model_t, $colInteresse AS interest,
                ai.first_seen_utc AS ident_first_seen, ai.last_seen_utc AS ident_last_seen,
                a.first_seen_utc AS hex_first_seen, a.last_seen_utc AS hex_last_seen,
                a.seen_count AS total_days, a.max_consecutive_days,
@@ -408,6 +411,8 @@ function table_load(SQLite3 $db, array $p): array {
             continue;
         }
         if ($p['manual'] !== '' && empty($row['has_override'])) continue;
+        if ($p['tipo'] === 'mil' && $row['interest'] !== null) continue;
+        if ($p['tipo'] === 'int' && $row['interest'] === null) continue;
         if ($p['squawk_filter'] !== '') {
             if ($p['squawk_filter'] === 'emergency' ? empty($row['squawk_is_emergency']) : $row['last_squawk'] !== $p['squawk_filter']) continue;
         }

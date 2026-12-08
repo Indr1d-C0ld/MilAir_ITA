@@ -43,6 +43,8 @@ $db->exec("CREATE TABLE IF NOT EXISTS alert_rules (
     description TEXT
 )");
 
+$db->exec(INTEREST_RULES_SCHEMA); // voli d'interesse (geo_lib.php)
+
 // Migrazione: aggiunge la colonna "description" (annotazione libera sulla regola) se assente
 function ensureColumn(SQLite3 $db, $table, $column, $definition) {
     $exists = false;
@@ -65,6 +67,7 @@ $allowedFields = [
     'note_rules'    => ['hex', 'callsign', 'reg', 'model_t', 'squawk'],
     'marker_rules'  => ['hex', 'callsign', 'reg', 'model_t', 'squawk'],
     'alert_rules'   => ['hex', 'callsign', 'reg', 'model_t'],
+    'interest_rules' => INTEREST_FIELDS,
 ];
 
 // Gestione POST
@@ -225,6 +228,43 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     } elseif (isset($_POST['delete_alert'])) {
         $id = (int)($_POST['id'] ?? 0);
         $db->exec("DELETE FROM alert_rules WHERE id = " . $id);
+    } elseif (isset($_POST['add_interest']) || isset($_POST['edit_interest'])) {
+        // Voli d'interesse: contatti non militari che il logger deve registrare
+        $id = (int)($_POST['id'] ?? 0);
+        $field = $_POST['interest_field'] ?? '';
+        $pattern = normalize_rule_pattern($field, $_POST['interest_pattern'] ?? '') ?? '';
+        $label = mb_substr(trim(preg_replace('/\s+/', ' ', (string)($_POST['interest_label'] ?? ''))), 0, 24);
+        $description = trim($_POST['interest_description'] ?? '');
+        $notify = empty($_POST['interest_notify']) ? 0 : 1;
+        // Un pattern che prende tutto ("*") registrerebbe l'intero traffico civile
+        $troppoLargo = strlen(str_replace(['*', ' ', '-'], '', $pattern)) < 2;
+        if (in_array($field, $allowedFields['interest_rules'], true) && $pattern !== '' && $label !== '' && !$troppoLargo) {
+            if (isset($_POST['add_interest'])) {
+                $stmt = $db->prepare("INSERT INTO interest_rules (field, pattern, label, description, notify) VALUES (?, ?, ?, ?, ?)");
+            } else {
+                $stmt = $db->prepare("UPDATE interest_rules SET field = ?, pattern = ?, label = ?, description = ?, notify = ? WHERE id = ?");
+                $stmt->bindValue(6, $id, SQLITE3_INTEGER);
+            }
+            $stmt->bindValue(1, $field);
+            $stmt->bindValue(2, $pattern);
+            $stmt->bindValue(3, $label);
+            $stmt->bindValue(4, $description !== '' ? $description : null);
+            $stmt->bindValue(5, $notify, SQLITE3_INTEGER);
+            if (isset($_POST['add_interest']) || $id > 0) $stmt->execute();
+        } else {
+            header('Location: rules.php?msgtype=error&msg=' . urlencode("Regola d'interesse non salvata: servono campo, lista e un pattern di almeno due caratteri oltre ai jolly.") . '#interesse');
+            exit;
+        }
+        header('Location: rules.php#interesse');
+        exit;
+    } elseif (isset($_POST['toggle_interest'])) {
+        $db->exec("UPDATE interest_rules SET enabled = 1 - enabled WHERE id = " . (int)($_POST['id'] ?? 0));
+        header('Location: rules.php#interesse');
+        exit;
+    } elseif (isset($_POST['delete_interest'])) {
+        $db->exec("DELETE FROM interest_rules WHERE id = " . (int)($_POST['id'] ?? 0));
+        header('Location: rules.php#interesse');
+        exit;
     } elseif (isset($_POST['import_rules'])) {
         $msg = '';
         $msgtype = 'success';
@@ -244,6 +284,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                     'note_rules'    => ['required' => ['field', 'pattern', 'note'], 'optional' => ['description']],
                     'marker_rules'  => ['required' => ['field', 'pattern', 'emoji'], 'optional' => ['description']],
                     'alert_rules'   => ['required' => ['field', 'pattern'], 'optional' => ['description']],
+                    'interest_rules' => ['required' => ['field', 'pattern', 'label'], 'optional' => ['description', 'enabled', 'notify']],
                 ];
                 $imported = 0;
                 $skipped = 0;
@@ -268,6 +309,8 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                                 if (isset($entry['country_code'])) $entry['country_code'] = strtoupper(trim((string)$entry['country_code']));
                                 if (array_key_exists('bg_color', $entry)) $entry['bg_color'] = normalize_rule_color($entry['bg_color']);
                                 if (isset($entry['bold'])) $entry['bold'] = $entry['bold'] ? 1 : 0;
+                                foreach (['enabled', 'notify'] as $k) { if (isset($entry[$k])) $entry[$k] = $entry[$k] ? 1 : 0; }
+                                if ($table === 'interest_rules' && strlen(str_replace(['*', ' ', '-'], '', $entry['pattern'])) < 2) $valid = false;
                             }
                             foreach ($spec['required'] as $col) {
                                 if (!$valid || !isset($entry[$col]) || trim((string)$entry[$col]) === '') { $valid = false; break; }
@@ -315,6 +358,10 @@ $rowRules = $db->query("SELECT * FROM row_rules ORDER BY id DESC");
 $noteRules = $db->query("SELECT * FROM note_rules ORDER BY id DESC");
 $markerRules = $db->query("SELECT * FROM marker_rules ORDER BY id DESC");
 $alertRules = $db->query("SELECT * FROM alert_rules ORDER BY id DESC");
+$interestRules = [];
+$resI = $db->query("SELECT * FROM interest_rules ORDER BY label COLLATE NOCASE, id");
+while ($r = $resI->fetchArray(SQLITE3_ASSOC)) $interestRules[] = $r;
+$interestLabels = array_values(array_unique(array_column($interestRules, 'label')));
 
 // Elenco nazioni per tooltip (codice ISO => nome), ordinato alfabeticamente per nome
 $countryNames = [
@@ -923,6 +970,103 @@ function getFlagEmoji($code) {
                     </td>
                 </tr>
             <?php endwhile; ?>
+            </tbody>
+        </table>
+    </div>
+
+    <h3 id="interesse">◆ Voli d'interesse (non militari)</h3>
+    <p>MilAir registra i contatti che adsb.fi considera militari. Qui si aggiungono, <strong>a scelta</strong>, altri voli
+       che militari non sono ma interessano per la funzione che svolgono: voli di Stato e di governo, dei servizi,
+       di polizia, antincendio, e così via. Finché non c'è almeno una regola attiva non cambia nulla; con una regola
+       attiva il logger interroga ogni minuto anche il traffico generale sopra l'Italia e registra <em>solo</em> i
+       contatti che corrispondono. In tabella e sulla mappa compaiono con il distintivo
+       <span class="distintivo-interesse">◆ lista</span> e si filtrano con «Tipo»; statistiche, heatmap e diario
+       restano sui militari, salvo scelta diversa. Stessi pattern delle altre regole: prefisso, <code>*</code> come
+       jolly, intervallo <code>BASSO - ALTO</code>. La <strong>lista</strong> è il nome del gruppo (es.
+       <code>Governo</code>, <code>Polizia</code>): regole con la stessa lista stanno insieme.</p>
+    <form method="post" class="filter-bar">
+        <?= csrf_field() ?>
+        <input type="hidden" name="add_interest" value="1">
+        <label>Campo:
+            <select name="interest_field">
+                <option value="callsign">Callsign</option>
+                <option value="reg">Reg</option>
+                <option value="hex">HEX</option>
+                <option value="model_t">Modello</option>
+            </select>
+        </label>
+        <label>Prefisso/Pattern/Intervallo (es. CAI*, I-D*, 300000 - 3003FF): <input type="text" name="interest_pattern" required></label>
+        <label>Lista: <input type="text" name="interest_label" list="listeInteresse" maxlength="24" required placeholder="es. Governo"></label>
+        <label>Annotazione: <input type="text" name="interest_description" placeholder="perché interessa" style="min-width:220px;"></label>
+        <label><input type="checkbox" name="interest_notify" value="1" checked> 🔔 Avvisa</label>
+        <button type="submit">Aggiungi</button>
+    </form>
+    <datalist id="listeInteresse">
+        <?php foreach ($interestLabels as $l): ?><option value="<?= htmlspecialchars($l) ?>"><?php endforeach; ?>
+    </datalist>
+
+    <div class="rules-table-container">
+        <table>
+            <thead><tr><th>ID</th><th>Lista</th><th>Campo</th><th>Prefisso/Intervallo</th><th>Annotazione</th><th>Avviso</th><th>Stato</th><th></th></tr></thead>
+            <tbody>
+            <?php foreach ($interestRules as $rule):
+                $rowId = 'interest-' . $rule['id']; ?>
+                <tr id="view-<?= $rowId ?>">
+                    <td><?= $rule['id'] ?></td>
+                    <td><span class="distintivo-interesse">◆ <?= htmlspecialchars($rule['label']) ?></span></td>
+                    <td><?= htmlspecialchars($rule['field']) ?></td>
+                    <td><?= htmlspecialchars($rule['pattern']) ?></td>
+                    <td><?= htmlspecialchars($rule['description'] ?? '') ?></td>
+                    <td><?= $rule['notify'] ? '🔔' : '—' ?></td>
+                    <td><?= $rule['enabled'] ? 'attiva' : '<span class="muted">sospesa</span>' ?></td>
+                    <td class="actions-cell">
+                        <form method="post">
+                            <?= csrf_field() ?>
+                            <input type="hidden" name="toggle_interest" value="1">
+                            <input type="hidden" name="id" value="<?= $rule['id'] ?>">
+                            <button type="submit" class="btn" title="<?= $rule['enabled'] ? 'Sospendi: il logger smette di cercarla' : 'Riattiva' ?>"><?= $rule['enabled'] ? '⏸' : '▶' ?></button>
+                        </form>
+                        <button type="button" class="btn" onclick="toggleEditRow('<?= $rowId ?>')">✏️</button>
+                        <form method="post" onsubmit="return confirm('Eliminare la regola? I contatti già registrati restano in archivio.');">
+                            <?= csrf_field() ?>
+                            <input type="hidden" name="delete_interest" value="1">
+                            <input type="hidden" name="id" value="<?= $rule['id'] ?>">
+                            <button type="submit" class="btn">✖</button>
+                        </form>
+                    </td>
+                </tr>
+                <tr id="edit-<?= $rowId ?>" class="edit-row">
+                    <td colspan="8">
+                        <form method="post">
+                            <?= csrf_field() ?>
+                            <input type="hidden" name="edit_interest" value="1">
+                            <input type="hidden" name="id" value="<?= $rule['id'] ?>">
+                            <label>Campo:
+                                <select name="interest_field">
+                                    <?php foreach (['callsign' => 'Callsign', 'reg' => 'Reg', 'hex' => 'HEX', 'model_t' => 'Modello'] as $v => $t): ?>
+                                    <option value="<?= $v ?>" <?= $rule['field'] === $v ? 'selected' : '' ?>><?= $t ?></option>
+                                    <?php endforeach; ?>
+                                </select>
+                            </label>
+                            <label>Prefisso/Pattern/Intervallo:
+                                <input type="text" name="interest_pattern" value="<?= htmlspecialchars($rule['pattern']) ?>" required>
+                            </label>
+                            <label>Lista:
+                                <input type="text" name="interest_label" list="listeInteresse" maxlength="24" value="<?= htmlspecialchars($rule['label']) ?>" required>
+                            </label>
+                            <label>Annotazione:
+                                <input type="text" name="interest_description" value="<?= htmlspecialchars($rule['description'] ?? '') ?>" style="min-width:220px;">
+                            </label>
+                            <label><input type="checkbox" name="interest_notify" value="1" <?= $rule['notify'] ? 'checked' : '' ?>> 🔔 Avvisa</label>
+                            <button type="submit">💾 Salva</button>
+                            <button type="button" onclick="toggleEditRow('<?= $rowId ?>')">Annulla</button>
+                        </form>
+                    </td>
+                </tr>
+            <?php endforeach; ?>
+            <?php if (!$interestRules): ?>
+                <tr><td colspan="8" class="muted">Nessuna regola: si registrano solo i contatti militari.</td></tr>
+            <?php endif; ?>
             </tbody>
         </table>
     </div>

@@ -48,7 +48,7 @@ $baseParams = array_intersect_key($_GET, array_flip(['type', 'read', 'date_from'
 
 $where = [];
 $params = [];
-if (in_array($typeFilter, ['watchlist', 'new_request', 'emergency_squawk', 'rare_contact', 'custom_rule'], true)) {
+if (in_array($typeFilter, ['watchlist', 'new_request', 'emergency_squawk', 'rare_contact', 'custom_rule', 'interest'], true)) {
     $where[] = 'alert_type = :type';
     $params[':type'] = $typeFilter;
 }
@@ -98,6 +98,7 @@ $typeLabels = [
     'emergency_squawk' => '🚨 Squawk emergenza',
     'rare_contact'     => '✨ Contatto raro',
     'custom_rule'      => '🎯 Regola personalizzata',
+    'interest'         => "◆ Volo d'interesse",
 ];
 
 function sortLinkAlert($columnKey, $label, $currentSort, $currentOrder, $getParams) {

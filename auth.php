@@ -665,6 +665,7 @@ function render_alert_bell(): void {
         'emergency_squawk'  => '🚨',
         'rare_contact'      => '✨',
         'custom_rule'       => '🎯',
+        'interest'          => '◆',
     ];
 
     echo '<div class="alert-bell-wrap">';

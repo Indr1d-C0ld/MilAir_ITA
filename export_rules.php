@@ -2,6 +2,7 @@
 require_once __DIR__ . '/percorsi.php';
 // Esporta tutte le regole personalizzate (nazionalità, evidenziazione righe, note automatiche, contrassegni) in JSON.
 require_once __DIR__ . '/auth.php';
+require_once __DIR__ . '/geo_lib.php';
 auth_bootstrap();
 require_role('collaboratore');
 
@@ -42,6 +43,8 @@ $db->exec("CREATE TABLE IF NOT EXISTS alert_rules (
     description TEXT
 )");
 
+$db->exec(INTEREST_RULES_SCHEMA);
+
 function fetchRulesTable(SQLite3 $db, $table) {
     $rows = [];
     $res = $db->query("SELECT * FROM $table ORDER BY id");
@@ -59,6 +62,7 @@ $export = [
     'note_rules'    => fetchRulesTable($db, 'note_rules'),
     'marker_rules'  => fetchRulesTable($db, 'marker_rules'),
     'alert_rules'   => fetchRulesTable($db, 'alert_rules'),
+    'interest_rules' => fetchRulesTable($db, 'interest_rules'),
 ];
 
 header('Content-Type: application/json; charset=utf-8');

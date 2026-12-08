@@ -25,8 +25,9 @@ function formatDateIt($utcString) {
 $customRules = loadCountryRules($db); // geo_lib.php: unica fonte, ordine = precedenza
 
 // Legge tutti i marker (limitati a 5000 per performance)
+$colInteresse = interesse_disponibile($db) ? 'a.interest' : 'NULL';
 $res = $db->query("SELECT a.hex, a.callsign, a.reg, a.model_t, a.lat, a.lon, a.alt_ft, a.gs_kt, a.squawk, a.last_seen_utc, a.ground,
-                          r.rarity AS rarity
+                          $colInteresse AS interest, r.rarity AS rarity
                    FROM aircraft a
                    LEFT JOIN rarity_cache r ON a.hex = r.hex
                    WHERE a.lat IS NOT NULL AND a.lon IS NOT NULL
@@ -319,41 +320,55 @@ $notamAreasJson = json_encode($notamAreas);
         <button type="button" onclick="hideTrack(); updateMarkers();">✖ Nascondi</button>
     </div>
 
-    <!-- Controlli temporali -->
-    <div class="time-controls">
-        <div class="quick-buttons">
-            <a href="#" data-period="today">Oggi</a>
-            <a href="#" data-period="week">7 giorni</a>
-            <a href="#" data-period="month">Mese</a>
-            <a href="#" data-period="year">Anno</a>
-            <a href="#" data-period="all">Sempre</a>
+    <!-- Controlli: una barra sempre visibile (periodi rapidi e conteggio) e, sotto
+         «Filtri», tutto il resto. Su telefono e nei riquadri stretti dell'app i
+         filtri partono chiusi: prima il pannello aperto copriva mezza cartina. -->
+    <div class="time-controls dock" id="dock">
+        <div class="dock-barra">
+            <div class="quick-buttons">
+                <a href="#" data-period="today">Oggi</a>
+                <a href="#" data-period="week" class="attivo">7 giorni</a>
+                <a href="#" data-period="month">Mese</a>
+                <a href="#" data-period="year">Anno</a>
+                <a href="#" data-period="all">Sempre</a>
+            </div>
+            <span id="periodStatus" class="period-status"></span>
+            <button type="button" class="dock-apri" id="dockApri" aria-expanded="true" aria-controls="dockCorpo">Filtri</button>
         </div>
-        <label>Unità:
-            <select id="timeUnit">
-                <option value="hours">Ore</option>
-                <option value="days" selected>Giorni</option>
-                <option value="weeks">Settimane</option>
-                <option value="months">Mesi</option>
-            </select>
-        </label>
-        <label>Periodo:
-            <input type="range" id="timeSlider" min="1" max="3650" value="7" style="width: 200px;">
-            <span id="sliderValue">7</span>
-        </label>
-        <span id="periodStatus" class="period-status"></span>
-        <label>Colora per:
-            <select id="colorMode">
-                <option value="none">Nessuna (simbolo neutro)</option>
-                <option value="alt">Altitudine</option>
-                <option value="speed">Velocità</option>
-                <option value="country">Nazionalità</option>
-                <option value="rarity" selected>Rarità</option>
-            </select>
-        </label>
-        <label>
-            <input type="checkbox" id="emergencyOnly">
-            🚨 Solo squawk emergenza
-        </label>
+        <div class="dock-corpo" id="dockCorpo">
+            <label>Unità:
+                <select id="timeUnit">
+                    <option value="hours">Ore</option>
+                    <option value="days" selected>Giorni</option>
+                    <option value="weeks">Settimane</option>
+                    <option value="months">Mesi</option>
+                </select>
+            </label>
+            <label>Periodo:
+                <input type="range" id="timeSlider" min="1" max="3650" value="7">
+                <span id="sliderValue">7</span>
+            </label>
+            <label>Colora per:
+                <select id="colorMode">
+                    <option value="none">Nessuna (simbolo neutro)</option>
+                    <option value="alt">Altitudine</option>
+                    <option value="speed">Velocità</option>
+                    <option value="country">Nazionalità</option>
+                    <option value="rarity" selected>Rarità</option>
+                </select>
+            </label>
+            <label>Contatti:
+                <select id="tipoContatti">
+                    <option value="" selected>Tutti</option>
+                    <option value="mil">Solo militari</option>
+                    <option value="int">Solo d'interesse</option>
+                </select>
+            </label>
+            <label>
+                <input type="checkbox" id="emergencyOnly">
+                🚨 Solo squawk emergenza
+            </label>
+        </div>
     </div>
 
     <script>
@@ -405,18 +420,29 @@ $notamAreasJson = json_encode($notamAreas);
         // «Colora per» (neutro se nessuna colorazione), piu' grande e rosso con
         // un alone per gli squawk di emergenza. Non conosciamo la prua (l'ADS-B
         // registrato non la conserva): punta sempre a nord.
-        function iconaContatto(colore, emergenza) {
-            const lato = emergenza ? 30 : 22;
+        // I voli d'interesse (non militari seguiti per scelta) hanno un rombo
+        // ciano attorno alla sagoma, per non confonderli con i militari.
+        function iconaContatto(colore, emergenza, interesse) {
+            const lato = emergenza ? 30 : (interesse ? 26 : 22);
+            const rombo = interesse ? '<path d="M12 .9 23.1 12 12 23.1.9 12Z" fill="rgba(92,200,255,.10)" stroke="#5cc8ff" stroke-width="1.1"/>' : '';
             const sagoma = 'M12 2.5c.8 0 1.3.9 1.3 2v5.2l7.2 4.3v2l-7.2-2.2v4.6l2.2 1.7v1.6L12 20.8l-3.5.9v-1.6l2.2-1.7v-4.6L3.5 16v-2l7.2-4.3V4.5c0-1.1.5-2 1.3-2z';
             const alone = emergenza ? '<circle cx="12" cy="12" r="11" fill="none" stroke="#ff5b6e" stroke-width="1.2" opacity=".8"/>' : '';
             return L.divIcon({
-                className: 'contatto' + (emergenza ? ' emergenza' : ''),
+                className: 'contatto' + (emergenza ? ' emergenza' : '') + (interesse ? ' interesse' : ''),
                 iconSize: [lato, lato], iconAnchor: [lato / 2, lato / 2], popupAnchor: [0, -lato / 2],
-                html: `<svg viewBox="0 0 24 24" width="${lato}" height="${lato}">${alone}<path d="${sagoma}" fill="${colore}" stroke="#0a0f14" stroke-width="1.1"/></svg>`
+                html: `<svg viewBox="0 0 24 24" width="${lato}" height="${lato}">${rombo}${alone}<path d="${sagoma}" fill="${colore}" stroke="#0a0f14" stroke-width="1.1"/></svg>`
             });
         }
 
         const allMarkers = <?= $markersJson ?>;
+        // Testo scelto da chi scrive le regole: mai dentro l'HTML cosi' com'e'
+        function esc(s) {
+            return String(s ?? '').replace(/[&<>"']/g, c => ({'&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;'}[c]));
+        }
+        // Senza contatti d'interesse in archivio il filtro non serve
+        if (!allMarkers.some(m => m.interest)) {
+            document.getElementById('tipoContatti').closest('label').style.display = 'none';
+        }
         let layerGroup = L.layerGroup().addTo(map);
         let trackLayerGroup = L.layerGroup().addTo(map);
         const focusHex = <?= json_encode($_GET['focus'] ?? '') ?>;
@@ -715,12 +741,15 @@ $notamAreasJson = json_encode($notamAreas);
             const cutoff = getCutoff(unit, value);
             const colorMode = document.getElementById('colorMode').value;
             const emergencyOnly = document.getElementById('emergencyOnly').checked;
+            const tipo = document.getElementById('tipoContatti').value;
 
             // Filtra marker in base a last_seen_utc (ed eventualmente solo squawk di emergenza)
             const filtered = allMarkers.filter(m => {
                 if (isolateTrackHex) return m.hex === isolateTrackHex;
                 if (m.last_seen_ms < cutoff.getTime()) return false;
                 if (emergencyOnly && !isEmergencySquawk(m.squawk)) return false;
+                if (tipo === 'mil' && m.interest) return false;
+                if (tipo === 'int' && !m.interest) return false;
                 return true;
             });
 
@@ -733,7 +762,7 @@ $notamAreasJson = json_encode($notamAreas);
 
             filtered.forEach(m => {
                 const popupContent = `
-                    <b>${m.callsign || 'N/D'}</b><br>
+                    <b>${m.callsign || 'N/D'}</b>${m.interest ? ` <span class="distintivo-interesse" title="Volo d'interesse, non militare per adsb.fi">◆ ${esc(m.interest)}</span>` : ''}<br>
                     ${m.silhouette ? `<img src="${m.silhouette}" style="height:20px;vertical-align:middle;"><br>` : ''}
                     HEX: <a href="${m.hex_url}" target="_blank">${m.hex}</a><br>
                     Naz: ${m.country_flag || ''} ${m.country || '-'}<br>
@@ -751,7 +780,7 @@ $notamAreasJson = json_encode($notamAreas);
                 let marker;
                 // Uno squawk di emergenza ha sempre priorità visiva, indipendentemente dalla colorazione attiva
                 marker = L.marker([m.lat, m.lon], {
-                    icon: iconaContatto(emergency ? '#ff5b6e' : (color || '#cdd7e0'), emergency),
+                    icon: iconaContatto(emergency ? '#ff5b6e' : (color || '#cdd7e0'), emergency, !!m.interest),
                     zIndexOffset: emergency ? 1000 : 0
                 }).bindPopup(popupContent);
                 layerGroup.addLayer(marker);
@@ -815,6 +844,7 @@ $notamAreasJson = json_encode($notamAreas);
         document.getElementById('timeUnit').addEventListener('change', () => { todayMode = false; updateMarkers(); });
         document.getElementById('colorMode').addEventListener('change', updateMarkers);
         document.getElementById('emergencyOnly').addEventListener('change', updateMarkers);
+        document.getElementById('tipoContatti').addEventListener('change', updateMarkers);
 
         // Link "vedi sulla mappa" (map.php?focus=hex): se l'ultimo avvistamento è più
         // vecchio del periodo predefinito (7 giorni) si allarga il periodo quanto
@@ -832,5 +862,6 @@ $notamAreasJson = json_encode($notamAreas);
         // Inizializza
         updateMarkers();
     </script>
+    <script src="mappa_ui.js?v=<?= @filemtime(__DIR__ . '/mappa_ui.js') ?: 1 ?>"></script>
 </body>
 </html>

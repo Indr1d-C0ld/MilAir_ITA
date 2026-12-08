@@ -79,6 +79,10 @@ function diary_get(SQLite3 $db, string $day): ?array {
 function diary_build_digest(SQLite3 $db, string $day): array {
     [$a, $b] = diary_day_bounds_utc($day);
 
+    // Il diario racconta il traffico militare: i voli d'interesse (non
+    // militari seguiti per scelta) ne restano fuori.
+    ambito_contatti($db, 'mil');
+
     // Regole personalizzate di nazionalità (stessa fonte di index.php/stats.php)
     $customRules = loadCountryRules($db); // geo_lib.php: unica fonte, ordine = precedenza
 

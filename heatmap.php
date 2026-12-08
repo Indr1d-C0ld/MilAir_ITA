@@ -1,6 +1,7 @@
 <?php
 require_once __DIR__ . '/percorsi.php';
 require_once __DIR__ . '/auth.php';
+require_once __DIR__ . '/geo_lib.php';
 auth_bootstrap();
 
 $dbPath = EVENTS_DB_PATH;
@@ -21,7 +22,9 @@ if ($hexFilter !== '') {
     // Oltre il limite si tengono le posizioni più recenti: senza ORDER BY SQLite
     // restituiva le prime in ordine di chiave, cioè le più vecchie, e i filtri
     // "Oggi/Settimana" della heatmap sarebbero rimasti vuoti.
-    $res = $db->query("SELECT lat, lon, first_seen_utc FROM events WHERE lat IS NOT NULL AND lon IS NOT NULL ORDER BY first_seen_utc DESC LIMIT 50000");
+    // `i` = posizione di un volo d'interesse (non militare): il filtro «Contatti» le separa
+    $colI = interesse_disponibile($db) ? '(interest IS NOT NULL)' : '0';
+    $res = $db->query("SELECT lat, lon, first_seen_utc, $colI AS i FROM events WHERE lat IS NOT NULL AND lon IS NOT NULL ORDER BY first_seen_utc DESC LIMIT 50000");
 }
 
 $points = [];
@@ -30,6 +33,7 @@ while ($row = $res->fetchArray(SQLITE3_ASSOC)) {
         'lat' => $row['lat'],
         'lon' => $row['lon'],
         'date' => $row['first_seen_utc'],
+        'i' => (int)($row['i'] ?? 0),
         // Millisecondi per i filtri JS (new Date() non legge "... UTC" ovunque).
         'ms' => (strtotime($row['first_seen_utc']) ?: 0) * 1000
     ];
@@ -158,27 +162,42 @@ $pageTitle = $hexFilter !== '' ? 'Heatmap — HEX ' . strtoupper($hexFilter) : '
     </div>
     <?php endif; ?>
 
-    <div class="time-controls">
-        <div class="quick-buttons">
-            <a href="#" data-period="today">Oggi</a>
-            <a href="#" data-period="week">7 giorni</a>
-            <a href="#" data-period="month">Mese</a>
-            <a href="#" data-period="year">Anno</a>
-            <a href="#" data-period="all">Sempre</a>
+    <!-- Stessa barra della mappa dei contatti (vedi map.php e mappa_ui.js) -->
+    <div class="time-controls dock" id="dock">
+        <div class="dock-barra">
+            <div class="quick-buttons">
+                <a href="#" data-period="today">Oggi</a>
+                <a href="#" data-period="week" class="attivo">7 giorni</a>
+                <a href="#" data-period="month">Mese</a>
+                <a href="#" data-period="year">Anno</a>
+                <a href="#" data-period="all">Sempre</a>
+            </div>
+            <span id="periodStatus" class="period-status"></span>
+            <button type="button" class="dock-apri" id="dockApri" aria-expanded="true" aria-controls="dockCorpo">Filtri</button>
         </div>
-        <label>Unità:
-            <select id="timeUnit">
-                <option value="hours">Ore</option>
-                <option value="days" selected>Giorni</option>
-                <option value="weeks">Settimane</option>
-                <option value="months">Mesi</option>
-            </select>
-        </label>
-        <label>Periodo:
-            <input type="range" id="timeSlider" min="1" max="3650" value="7" style="width: 200px;">
-            <span id="sliderValue">7</span>
-        </label>
-        <span id="periodStatus" class="period-status"></span>
+        <div class="dock-corpo" id="dockCorpo">
+            <label>Unità:
+                <select id="timeUnit">
+                    <option value="hours">Ore</option>
+                    <option value="days" selected>Giorni</option>
+                    <option value="weeks">Settimane</option>
+                    <option value="months">Mesi</option>
+                </select>
+            </label>
+            <label>Periodo:
+                <input type="range" id="timeSlider" min="1" max="3650" value="7">
+                <span id="sliderValue">7</span>
+            </label>
+            <?php if ($hexFilter === ''): ?>
+            <label>Contatti:
+                <select id="tipoContatti">
+                    <option value="mil" selected>Solo militari</option>
+                    <option value="int">Solo d'interesse</option>
+                    <option value="">Tutti</option>
+                </select>
+            </label>
+            <?php endif; ?>
+        </div>
     </div>
 
     <script>
@@ -235,7 +254,10 @@ $pageTitle = $hexFilter !== '' ? 'Heatmap — HEX ' . strtoupper($hexFilter) : '
             const value = parseInt(document.getElementById('sliderValue').textContent, 10);
             const cutoff = getCutoff(unit, value);
 
-            const filtered = allPoints.filter(p => p.ms >= cutoff.getTime());
+            const selTipo = document.getElementById('tipoContatti');
+            const tipo = selTipo ? selTipo.value : '';
+            const filtered = allPoints.filter(p => p.ms >= cutoff.getTime()
+                && !(tipo === 'mil' && p.i) && !(tipo === 'int' && !p.i));
 
             if (heatLayer) {
                 map.removeLayer(heatLayer);
@@ -290,7 +312,15 @@ $pageTitle = $hexFilter !== '' ? 'Heatmap — HEX ' . strtoupper($hexFilter) : '
         });
         document.getElementById('timeUnit').addEventListener('change', () => { todayMode = false; updateHeatmap(); });
 
+        const selTipo = document.getElementById('tipoContatti');
+        if (selTipo) {
+            // Senza posizioni d'interesse in archivio il filtro non serve
+            if (!allPoints.some(p => p.i)) selTipo.closest('label').style.display = 'none';
+            selTipo.addEventListener('change', updateHeatmap);
+        }
+
         updateHeatmap();
     </script>
+    <script src="mappa_ui.js?v=<?= @filemtime(__DIR__ . '/mappa_ui.js') ?: 1 ?>"></script>
 </body>
 </html>

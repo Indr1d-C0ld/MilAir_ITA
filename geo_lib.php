@@ -301,3 +301,58 @@ function getFlagHtml($code) {
     $emoji = countryToEmoji($c);
     return $emoji !== '' ? '<span title="' . htmlspecialchars($c) . '">' . $emoji . '</span>' : htmlspecialchars($c);
 }
+
+// ---------------------------------------------------------------------------
+// Voli d'interesse: contatti NON militari per adsb.fi, seguiti per scelta per la
+// funzione che svolgono (voli di Stato, di governo, dei servizi, di polizia...).
+// Le regole (rules.php) dicono al logger quali registrare; il nome della lista
+// finisce in events.interest e aircraft.interest (NULL = contatto militare).
+// ---------------------------------------------------------------------------
+
+const INTEREST_FIELDS = ['hex', 'callsign', 'reg', 'model_t'];
+const INTEREST_RULES_SCHEMA = "CREATE TABLE IF NOT EXISTS interest_rules (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    field TEXT NOT NULL,
+    pattern TEXT NOT NULL,
+    label TEXT NOT NULL,
+    description TEXT,
+    enabled INTEGER NOT NULL DEFAULT 1,
+    notify INTEGER NOT NULL DEFAULT 1
+)";
+
+/** Valore ammesso del filtro «tipo di contatto»: '' (tutti), 'mil', 'int'. */
+function tipo_contatti($v, string $default = ''): string {
+    return in_array($v, ['', 'mil', 'int'], true) ? $v : $default;
+}
+
+/**
+ * La colonna `interest` c'e'? La aggiunge il logger al primo avvio dopo
+ * l'aggiornamento: fino ad allora le pagine si comportano come prima.
+ */
+function interesse_disponibile(SQLite3 $db): bool {
+    static $noto = [];
+    $k = spl_object_id($db);
+    if (!isset($noto[$k])) {
+        $noto[$k] = false;
+        $cols = @$db->query("PRAGMA main.table_info(aircraft)");
+        while ($cols && ($c = $cols->fetchArray(SQLITE3_ASSOC))) {
+            if ($c['name'] === 'interest') { $noto[$k] = true; break; }
+        }
+    }
+    return $noto[$k];
+}
+
+/**
+ * Restringe questa connessione ai soli contatti militari ('mil') o ai soli
+ * d'interesse ('int'): due viste temporanee, `events` e `aircraft`, che coprono
+ * le tabelle omonime. Statistiche, heatmap e diario hanno decine di query su
+ * quelle due tabelle: cosi' restano com'erano, e l'ambito si sceglie in un punto.
+ * Le viste vivono solo nella connessione (schema temp: funzionano anche in sola
+ * lettura) e non hanno rowid: non usarle dove serve (alert_scan.php).
+ */
+function ambito_contatti(SQLite3 $db, string $tipo): void {
+    if ($tipo === '' || !interesse_disponibile($db)) return;
+    $cond = $tipo === 'int' ? 'interest IS NOT NULL' : 'interest IS NULL';
+    $db->exec("CREATE TEMP VIEW IF NOT EXISTS events AS SELECT * FROM main.events WHERE $cond");
+    $db->exec("CREATE TEMP VIEW IF NOT EXISTS aircraft AS SELECT * FROM main.aircraft WHERE $cond");
+}

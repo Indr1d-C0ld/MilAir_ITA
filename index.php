@@ -27,6 +27,7 @@ $markered     = $params['markered'];
 $manual       = $params['manual'];
 $squawkFilter = $params['squawk_filter'];
 $geofilter    = $params['geofilter'];
+$tipo         = $params['tipo'];
 $sort         = $params['sort'];
 $order        = $params['order'];
 $dateView = ($_GET['dateview'] ?? '') === 'extended' ? 'extended' : 'compact';
@@ -36,7 +37,7 @@ $perPage  = 50;
 // Codici squawk di emergenza (ICAO/DO-260B), per evidenziazione, tooltip e filtro.
 $emergencySquawks = EMERGENCY_SQUAWKS;
 
-$baseParams = array_intersect_key($_GET, array_flip(['hex','callsign','reg','model','operator','note','rarity','country','category','markered','manual','squawk_filter','geofilter','sort','order','dateview']));
+$baseParams = array_intersect_key($_GET, array_flip(['hex','callsign','reg','model','operator','note','rarity','country','category','markered','manual','squawk_filter','geofilter','tipo','sort','order','dateview']));
 
 define('SILHOUETTE_DIR', __DIR__ . '/silhouettes');
 define('FLAGS_DIR', __DIR__ . '/flags');
@@ -432,6 +433,13 @@ try {
                     <option value="none" <?= $category === 'none' ? 'selected' : '' ?>>❓ Non identificato</option>
                 </select>
             </label>
+            <label>Tipo:
+                <select name="tipo" title="I voli d'interesse sono contatti non militari seguiti per scelta (vedi Regole)">
+                    <option value="">Tutti</option>
+                    <option value="mil" <?= $tipo === 'mil' ? 'selected' : '' ?>>Solo militari</option>
+                    <option value="int" <?= $tipo === 'int' ? 'selected' : '' ?>>◆ Solo d'interesse</option>
+                </select>
+            </label>
             <label>Contrassegnati:
                 <select name="markered">
                     <option value="">Tutti</option>
@@ -576,6 +584,9 @@ try {
                     <a href="#" onclick="copyToClipboard('<?= htmlspecialchars($row['hex'], ENT_QUOTES) ?>'); return false;" title="Copia HEX" class="copy-btn">📋</a>
                     <?php if ($row['is_new_today']): ?>
                         <span title="Nuovo oggi">💡</span>
+                    <?php endif; ?>
+                    <?php if (!empty($row['interest'])): ?>
+                        <a href="?<?= http_build_query(['tipo' => 'int']) ?>" class="distintivo-interesse" title="Volo d'interesse (non militare per adsb.fi), lista «<?= htmlspecialchars($row['interest']) ?>»">◆ <?= htmlspecialchars($row['interest']) ?></a>
                     <?php endif; ?>
                     <?php if ($canEdit): ?>
                     <a href="#" onclick="openIdentityEditor(event, this); return false;"

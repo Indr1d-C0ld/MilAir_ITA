@@ -7,7 +7,8 @@ if (php_sapi_name() !== 'cli') { http_response_code(403); exit; }
  * Scanner periodico per il sistema di alert. Esegue una scansione incremen-
  * tale (via checkpoint su rowid) delle nuove righe in events.db e genera
  * notifiche in auth.db per: contatti in watchlist (marker ❓) che ricompaiono,
- * squawk di emergenza, contatti mai visti prima con rarità Mythic/Legendary, e
+ * squawk di emergenza, contatti mai visti prima con rarità Mythic/Legendary,
+ * voli d'interesse (non militari seguiti per scelta, se la regola lo chiede), e
  * corrispondenze con le regole di notifica personalizzate (rules.php) — utili
  * per essere avvertiti su contatti attesi ma non ancora presenti in database.
  *
@@ -84,7 +85,19 @@ try {
     // tabella assente: nessuna regola personalizzata da valutare in questo run
 }
 
-$stmt = $eventsDb->prepare("SELECT rowid, hex, first_seen_utc, squawk, callsign, reg, model_t FROM events WHERE rowid > ? ORDER BY rowid ASC");
+// Liste d'interesse che chiedono una notifica (almeno una regola attiva con notify = 1)
+$listeDaNotificare = [];
+try {
+    $resI = $eventsDb->query("SELECT DISTINCT label FROM interest_rules WHERE enabled = 1 AND notify = 1");
+    while ($r = $resI->fetchArray(SQLITE3_ASSOC)) {
+        $listeDaNotificare[$r['label']] = true;
+    }
+} catch (Exception $e) {
+    // tabella assente: nessun volo d'interesse configurato
+}
+$colInteresse = interesse_disponibile($eventsDb) ? 'interest' : 'NULL';
+
+$stmt = $eventsDb->prepare("SELECT rowid, hex, first_seen_utc, squawk, callsign, reg, model_t, $colInteresse AS interest FROM events WHERE rowid > ? ORDER BY rowid ASC");
 $stmt->bindValue(1, $lastRowid, SQLITE3_INTEGER);
 $res = $stmt->execute();
 
@@ -116,11 +129,22 @@ while ($row = $res->fetchArray(SQLITE3_ASSOC)) {
         touchCooldown($authDb, $hex, 'emergency_squawk');
     }
 
+    // --- Volo d'interesse: un avviso per contatto, non piu' di uno all'ora ---
+    $lista = (string)($row['interest'] ?? '');
+    if ($lista !== '' && isset($listeDaNotificare[$lista]) && !onCooldown($authDb, $hex, 'interest')) {
+        create_alert('interest', $hex, null,
+            "Volo d'interesse (" . $lista . '): ' . hexLabel($eventsDb, $hex),
+            'Contatto non militare seguito per scelta — rilevato alle ' . format_date_it($row['first_seen_utc']) . '.');
+        touchCooldown($authDb, $hex, 'interest');
+    }
+
     // --- Rare contact: prima apparizione assoluta di questo hex ---
+    // (non per i voli d'interesse: hanno gia' il loro avviso, e la rarita' e'
+    // pensata sul traffico militare)
     $stmtA = $eventsDb->prepare("SELECT first_seen_utc FROM aircraft WHERE hex = ?");
     $stmtA->bindValue(1, $hex);
     $aRow = $stmtA->execute()->fetchArray(SQLITE3_ASSOC);
-    if ($aRow && $aRow['first_seen_utc'] === $row['first_seen_utc']) {
+    if ($lista === '' && $aRow && $aRow['first_seen_utc'] === $row['first_seen_utc']) {
         $stmtR = $eventsDb->prepare("SELECT rarity FROM rarity_cache WHERE hex = ?");
         $stmtR->bindValue(1, $hex);
         $rRow = $stmtR->execute()->fetchArray(SQLITE3_ASSOC);

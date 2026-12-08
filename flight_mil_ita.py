@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 # -*- coding: utf-8 -*-
 """
-Monitor ADS-B — SOLO voli militari (endpoint /v2/mil).
+Monitor ADS-B — voli militari (endpoint /v2/mil) e, a scelta, voli «d'interesse».
 
 Interroga adsb.fi ogni --interval secondi, tiene i contatti dentro il
 perimetro di polygons.json e li registra DIRETTAMENTE in events.db: evento,
@@ -14,12 +14,22 @@ Prima i contatti passavano da un CSV (mil.csv) che csv_to_db.py rileggeva per
 intero ogni 5 minuti, riscrivendo ogni volta migliaia di righe gia' importate
 (16.556 aerei aggiornati per importare un solo evento nuovo). Ora ogni
 contatto si scrive una volta, quando arriva, in una sola transazione.
+
+VOLI D'INTERESSE. Alcuni voli non sono militari per adsb.fi ma interessano lo
+stesso per la funzione che svolgono (voli di Stato, di governo, dei servizi, di
+polizia...). Si seguono solo se in rules.php esiste almeno una regola
+d'interesse attiva (tabella interest_rules: campo, pattern, lista): allora, oltre
+a /v2/mil, a ogni giro si interroga il traffico generale sopra l'Italia (tre
+cerchi da 250 NM, il massimo che l'API concede) e si registrano i soli contatti
+che corrispondono a una regola, con il nome della lista nella colonna
+`interest`. Senza regole attive non parte nessuna richiesta in piu'.
 """
 
 import argparse
 import datetime as dt
 import json
 import os
+import re
 import sys
 import time
 import fcntl
@@ -31,6 +41,12 @@ from typing import Dict, List, Optional, Tuple, Iterable
 import requests
 
 API_MIL = "https://opendata.adsb.fi/api/v2/mil"
+API_ZONA = "https://opendata.adsb.fi/api/v3/lat/{lat}/lon/{lon}/dist/{nm}"
+# Tre cerchi da 250 NM (il raggio massimo dell'API) che coprono tutto il
+# perimetro di polygons.json: nord, centro-sud, Tirreno con Sardegna e Sicilia
+# occidentale fino a Lampedusa (il vertice piu' lontano dista 231 NM da un centro).
+ZONE_ITALIA = "44.5,10.5,250;39.0,16.0,250;38.5,12.0,250"
+CAMPI_INTERESSE = ("hex", "callsign", "reg", "model_t")
 
 HTTP_TIMEOUT = 15
 HTTP_RETRIES = 2
@@ -52,6 +68,7 @@ class Aircraft:
     model_t: Optional[str] = None
     category: Optional[str] = None
     is_mil: bool = False
+    interest: Optional[str] = None   # nome della lista d'interesse; None = militare
 
 def safe_int(val):
     try:
@@ -124,12 +141,14 @@ def in_any_polygon(lat, lon, polygons):
     pt = (lat, lon)
     return any(point_in_polygon(pt, poly) for poly in polygons)
 
-def fetch_military() -> List[dict]:
+def fetch_adsb(url: str, cosa: str) -> Optional[List[dict]]:
+    """Una richiesta ad adsb.fi (una al secondo al massimo, con ritentativi).
+    Ritorna la lista dei contatti, o None se la richiesta e' fallita."""
     api_rate_guard()
     last_exc = None
     for attempt in range(HTTP_RETRIES + 1):
         try:
-            r = requests.get(API_MIL, timeout=HTTP_TIMEOUT)
+            r = requests.get(url, timeout=HTTP_TIMEOUT)
             r.raise_for_status()
             raw = r.json() or {}
             if isinstance(raw, dict) and "ac" in raw:
@@ -140,16 +159,115 @@ def fetch_military() -> List[dict]:
                 data = raw
             else:
                 return []
-            for ac in data:
-                if isinstance(ac, dict):
-                    ac["force_mil"] = True
-            return data
+            return [ac for ac in (data or []) if isinstance(ac, dict)]
         except Exception as e:
             last_exc = e
             if attempt < HTTP_RETRIES:
                 time.sleep(HTTP_BACKOFF * (attempt + 1))
-    print(f"[WARN] Fetch militare fallito {API_MIL} — {last_exc}", file=sys.stderr)
-    return []
+    print(f"[WARN] Fetch {cosa} fallito {url} — {last_exc}", file=sys.stderr, flush=True)
+    return None
+
+
+def fetch_military() -> List[dict]:
+    return fetch_adsb(API_MIL, "militare") or []
+
+
+def leggi_zone(testo: str) -> List[Tuple[float, float, int]]:
+    """"lat,lon,nm;lat,lon,nm" -> [(lat, lon, nm)]; il raggio non supera 250 NM."""
+    zone = []
+    for pezzo in testo.split(";"):
+        parti = [p.strip() for p in pezzo.split(",")]
+        if len(parti) != 3:
+            continue
+        try:
+            zone.append((float(parti[0]), float(parti[1]), max(1, min(250, int(float(parti[2]))))))
+        except ValueError:
+            continue
+    return zone
+
+
+def fetch_zone(zone: List[Tuple[float, float, int]]) -> List[dict]:
+    """Il traffico generale nelle zone, senza doppioni (i cerchi si sovrappongono)."""
+    visti: Dict[str, dict] = {}
+    for lat, lon, nm in zone:
+        for ac in fetch_adsb(API_ZONA.format(lat=lat, lon=lon, nm=nm), "zona") or []:
+            hx = (ac.get("hex") or "").lower()
+            if hx and hx not in visti:
+                visti[hx] = ac
+    return list(visti.values())
+
+
+# --- Regole d'interesse: lo stesso confronto di patternMatch() in geo_lib.php ---
+
+def range_match(value: str, low: str, high: str) -> bool:
+    low, high = low.strip().rstrip("*").upper(), high.strip().rstrip("*").upper()
+    if not low or not high:
+        return False
+    v_low = value[:len(low)] if len(value) >= len(low) else value.ljust(len(low), "0")
+    v_high = value[:len(high)] if len(value) >= len(high) else value.ljust(len(high), "0")
+    return v_low >= low and v_high <= high
+
+
+def pattern_match(value: str, pattern: str) -> bool:
+    """Prefisso, jolly '*' o intervallo "BASSO - ALTO" (spazi attorno al trattino)."""
+    value = (value or "").strip().upper()
+    pattern = (pattern or "").strip()
+    m = re.match(r"^(\S+)\s+-\s+(\S+)$", pattern)
+    if m:
+        return range_match(value, m.group(1), m.group(2))
+    pattern = pattern.upper()
+    if "*" not in pattern:
+        return value.startswith(pattern)
+    return re.fullmatch(".*".join(re.escape(p) for p in pattern.split("*")), value) is not None
+
+
+def regole_interesse(conn: sqlite3.Connection) -> List[Tuple[str, str, str]]:
+    """Le regole attive (campo, pattern, lista), nell'ordine in cui valgono.
+    Rilette a ogni giro: una regola aggiunta in rules.php vale dal minuto dopo."""
+    try:
+        return [(f, p, l) for f, p, l in conn.execute(
+            "SELECT field, pattern, label FROM interest_rules WHERE enabled = 1 ORDER BY id")
+            if f in CAMPI_INTERESSE and (p or "").strip()]
+    except sqlite3.Error:
+        return []
+
+
+def lista_interesse(ac: "Aircraft", regole: List[Tuple[str, str, str]]) -> Optional[str]:
+    valori = {"hex": ac.hex, "callsign": ac.flight, "reg": ac.reg or "", "model_t": ac.model_t or ""}
+    for campo, pattern, lista in regole:
+        if valori[campo] and pattern_match(valori[campo], pattern):
+            return lista
+    return None
+
+
+def da_adsb(ac: dict, is_mil: bool) -> "Aircraft":
+    """Un contatto come lo da' adsb.fi (formato readsb) -> Aircraft."""
+    # readsb/tar1090 non hanno un campo "ground": un aereo a terra ha
+    # alt_baro == "ground".
+    alt_raw = ac.get("alt_baro")
+    if alt_raw == "ground":
+        on_ground = True
+    elif safe_int(alt_raw) is not None:
+        on_ground = False
+    else:
+        on_ground = safe_bool(ac.get("ground"))
+    return Aircraft(
+        (ac.get("hex") or "").lower(),
+        (ac.get("flight") or "").strip(),
+        safe_float(ac.get("lat")),
+        safe_float(ac.get("lon")),
+        safe_int(ac.get("alt_baro")),
+        safe_float(ac.get("gs")),
+        safe_float(ac.get("seen_pos_timestamp") or ac.get("seen_timestamp")),
+        (ac.get("r") or ac.get("reg") or "").strip() or None,
+        str(ac.get("squawk")).strip() if ac.get("squawk") else None,
+        on_ground,
+        (ac.get("desc") or None),
+        (ac.get("t") or None),
+        (ac.get("category") or None),
+        is_mil,
+    )
+
 
 def api_rate_guard():
     lockfile = "/tmp/adsbfi_api.lock"
@@ -210,6 +328,16 @@ SCHEMA = """
     -- per intervallo di date, ma NON quelle per solo hex (track.php,
     -- heatmap.php?hex=..., il Diario).
     CREATE INDEX IF NOT EXISTS idx_events_hex ON events(hex);
+    -- Voli d'interesse (non militari seguiti per scelta): le regole si gestiscono
+    -- in rules.php; `label` e' il nome della lista, che finisce in events.interest
+    -- e aircraft.interest.
+    CREATE TABLE IF NOT EXISTS interest_rules (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        field TEXT NOT NULL, pattern TEXT NOT NULL, label TEXT NOT NULL,
+        description TEXT,
+        enabled INTEGER NOT NULL DEFAULT 1,
+        notify INTEGER NOT NULL DEFAULT 1
+    );
 """
 
 
@@ -226,6 +354,8 @@ def apri_db(path: str) -> sqlite3.Connection:
         cols = [r[1] for r in conn.execute(f"PRAGMA table_info({table})")]
         if "category" not in cols:
             conn.execute(f"ALTER TABLE {table} ADD COLUMN category TEXT")
+        if "interest" not in cols:
+            conn.execute(f"ALTER TABLE {table} ADD COLUMN interest TEXT")
     conn.commit()
     return conn
 
@@ -254,9 +384,12 @@ def registra(conn: sqlite3.Connection, righe: List[dict]) -> int:
         valori = (r["callsign"] or None, r["reg"] or None, r["model_t"] or None, r["lat"], r["lon"],
                   r["alt_ft"], r["gs_kt"], r["squawk"] or None, r["ground"], r["category"] or None)
         callsign, reg, model, lat, lon, alt, gs, squawk, ground, category = valori
+        interesse = r.get("interest") or None
 
         # 1. evento storico
-        cur.execute("INSERT OR IGNORE INTO events VALUES (?,?,?,?,?,?,?,?,?,?,?,?)", (ts, hx) + valori)
+        cur.execute("""INSERT OR IGNORE INTO events (first_seen_utc, hex, callsign, reg, model_t, lat, lon,
+                           alt_ft, gs_kt, squawk, ground, category, interest)
+                       VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?)""", (ts, hx) + valori + (interesse,))
         if cur.rowcount == 0:
             continue                      # gia' registrato: niente da fare
         nuovi += 1
@@ -269,12 +402,12 @@ def registra(conn: sqlite3.Connection, righe: List[dict]) -> int:
         if cur.execute("SELECT 1 FROM aircraft WHERE hex = ?", (hx,)).fetchone():
             cur.execute("""UPDATE aircraft SET last_seen_utc=?, seen_count=seen_count+?,
                                callsign=?, reg=?, model_t=?, lat=?, lon=?, alt_ft=?, gs_kt=?, squawk=?, ground=?,
-                               category=COALESCE(?, category)
-                           WHERE hex=?""", (ts, 1 if giorno_nuovo else 0) + valori + (hx,))
+                               category=COALESCE(?, category), interest=?
+                           WHERE hex=?""", (ts, 1 if giorno_nuovo else 0) + valori + (interesse, hx))
         else:
             cur.execute("""INSERT INTO aircraft (hex, first_seen_utc, last_seen_utc, seen_count, max_consecutive_days,
-                               callsign, reg, model_t, lat, lon, alt_ft, gs_kt, squawk, ground, category)
-                           VALUES (?,?,?,1,0,?,?,?,?,?,?,?,?,?,?)""", (hx, ts, ts) + valori)
+                               callsign, reg, model_t, lat, lon, alt_ft, gs_kt, squawk, ground, category, interest)
+                           VALUES (?,?,?,1,0,?,?,?,?,?,?,?,?,?,?,?)""", (hx, ts, ts) + valori + (interesse,))
         if giorno_nuovo:
             date = [d for (d,) in cur.execute("SELECT date FROM daily_hex WHERE hex = ? ORDER BY date", (hx,))]
             cur.execute("UPDATE aircraft SET max_consecutive_days=? WHERE hex=?", (serie_massima(date), hx))
@@ -323,7 +456,7 @@ def lancia_dopo(script: List[str]) -> None:
 
 def main():
     qui = os.path.dirname(os.path.abspath(__file__))
-    ap = argparse.ArgumentParser(description="Monitor ADS-B SOLO voli militari")
+    ap = argparse.ArgumentParser(description="Monitor ADS-B: voli militari e, a scelta, voli d'interesse")
     ap.add_argument("--interval", type=int, default=60)
     ap.add_argument("--db", type=str, default=percorso_dati("events.db"))
     ap.add_argument("--mil-cooldown", type=int, default=1800,
@@ -331,7 +464,15 @@ def main():
     ap.add_argument("--polygons-file", type=str, default=os.path.join(qui, "polygons.json"))
     ap.add_argument("--dopo", type=str, default="update_rarity.php,alert_scan.php",
                     help="script PHP (nella cartella del logger) da lanciare dopo ogni registrazione, separati da virgole")
+    ap.add_argument("--zone", type=str, default=ZONE_ITALIA,
+                    help="zone del traffico generale per i voli d'interesse: lat,lon,NM separate da ';' (max 250 NM)")
+    ap.add_argument("--interesse-ogni", type=int, default=1,
+                    help="ogni quanti giri cercare i voli d'interesse (1 = a ogni giro)")
+    ap.add_argument("--no-interesse", action="store_true",
+                    help="mai il traffico generale, anche se ci sono regole d'interesse attive")
     args = ap.parse_args()
+    zone = leggi_zone(args.zone)
+    giro = 0
     dopo = [os.path.join(qui, n.strip()) for n in args.dopo.split(",") if n.strip()]
 
     polygons = load_polygons_from_geojson(args.polygons_file) if args.polygons_file else []
@@ -344,37 +485,32 @@ def main():
         t0 = time.time()
         merged = fetch_military()
         aircraft: List[Aircraft] = []
+        militari = set()
         for ac in merged:
             try:
-                # readsb/tar1090 non hanno un campo "ground": un aereo a terra ha
-                # alt_baro == "ground".
-                alt_raw = ac.get("alt_baro")
-                if alt_raw == "ground":
-                    on_ground = True
-                elif safe_int(alt_raw) is not None:
-                    on_ground = False
-                else:
-                    on_ground = safe_bool(ac.get("ground"))
-                aircraft.append(
-                    Aircraft(
-                        (ac.get("hex") or "").lower(),
-                        (ac.get("flight") or "").strip(),
-                        safe_float(ac.get("lat")),
-                        safe_float(ac.get("lon")),
-                        safe_int(ac.get("alt_baro")),
-                        safe_float(ac.get("gs")),
-                        safe_float(ac.get("seen_pos_timestamp") or ac.get("seen_timestamp")),
-                        (ac.get("r") or ac.get("reg") or "").strip() or None,
-                        str(ac.get("squawk")).strip() if ac.get("squawk") else None,
-                        on_ground,
-                        (ac.get("desc") or None),
-                        (ac.get("t") or None),
-                        (ac.get("category") or None),
-                        True
-                    )
-                )
+                a = da_adsb(ac, True)
             except Exception:
                 continue
+            aircraft.append(a)
+            militari.add(a.hex)
+
+        # Voli d'interesse: solo con regole attive, e mai un contatto che il
+        # giro militare ha gia' (o che adsb.fi marca militare: dbFlags bit 0)
+        regole = [] if args.no_interesse or not zone else regole_interesse(conn)
+        if regole and giro % max(1, args.interesse_ogni) == 0:
+            for ac in fetch_zone(zone):
+                try:
+                    if safe_int(ac.get("dbFlags")) and safe_int(ac.get("dbFlags")) & 1:
+                        continue
+                    a = da_adsb(ac, False)
+                except Exception:
+                    continue
+                if not a.hex or a.hex in militari:
+                    continue
+                a.interest = lista_interesse(a, regole)
+                if a.interest:
+                    aircraft.append(a)
+        giro += 1
 
         if polygons:
             aircraft = [ac for ac in aircraft if ac.lat and ac.lon and in_any_polygon(ac.lat, ac.lon, polygons)]
@@ -395,6 +531,7 @@ def main():
                 "squawk": ac.squawk or "",
                 "ground": None if ac.ground is None else str(ac.ground),
                 "category": ac.category or "",
+                "interest": ac.interest,
             })
             last_mil_alert[ac.hex] = now_ts
 
@@ -402,7 +539,7 @@ def main():
             try:
                 nuovi = registra(conn, righe)
                 if nuovi:
-                    print(f"{nuovi} contatti registrati: " + ", ".join(f"{r['hex']} {r['callsign'] or '-'}" for r in righe[:8])
+                    print(f"{nuovi} contatti registrati: " + ", ".join(f"{r['hex']} {r['callsign'] or '-'}" + (f" [{r['interest']}]" if r.get("interest") else "") for r in righe[:8])
                           + (" …" if len(righe) > 8 else ""), flush=True)
                     lancia_dopo(dopo)
             except sqlite3.Error as e:
