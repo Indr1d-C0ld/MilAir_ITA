@@ -55,6 +55,11 @@ Regole:
   un hex nei dati, descrivilo senza backtick.
 - In "Ricorrenze e correlazioni" segnala lo stesso mezzo/operatore/nazione
   che compare più volte nella giornata o rispetto ai 14 giorni precedenti.
+- I campi "interest" (voli d'interesse: non militari, seguiti per scelta e
+  raggruppati in liste) e "patterns" (orbite, circuiti, ingressi in aree
+  sorvegliate) sono fuori dai totali militari: se non sono vuoti citali in
+  "Contatti insoliti", dicendo che si tratta di voli non militari o di schemi
+  di volo, senza attribuire loro scopi.
 - Se i dati sono scarsi o assenti, dichiaralo in una riga e fermati.
 - Niente preamboli o chiuse: solo le cinque sezioni.
 TXT;
@@ -69,6 +74,8 @@ function ai_user_message(array $digest): string {
         }
     }
     unset($slim['by_hour']); // poco utile alla narrativa, occupa spazio
+    if (!empty($slim['interest']['contacts'])) $slim['interest']['contacts'] = array_slice($slim['interest']['contacts'], 0, 20);
+    if (!empty($slim['patterns'])) $slim['patterns'] = array_slice($slim['patterns'], 0, 20);
 
     $json = json_encode(
         $slim,

@@ -980,8 +980,8 @@ function getFlagEmoji($code) {
        di polizia, antincendio, e così via. Finché non c'è almeno una regola attiva non cambia nulla; con una regola
        attiva il logger interroga ogni minuto anche il traffico generale sopra l'Italia e registra <em>solo</em> i
        contatti che corrispondono. In tabella e sulla mappa compaiono con il distintivo
-       <span class="distintivo-interesse">◆ lista</span> e si filtrano con «Tipo»; statistiche, heatmap e diario
-       restano sui militari, salvo scelta diversa. Stessi pattern delle altre regole: prefisso, <code>*</code> come
+       <span class="distintivo-interesse">◆ lista</span> e si filtrano con «Tipo»; nel diario hanno
+       una sezione a parte; statistiche, heatmap e totali del diario restano sui militari, salvo scelta diversa. Stessi pattern delle altre regole: prefisso, <code>*</code> come
        jolly, intervallo <code>BASSO - ALTO</code>. La <strong>lista</strong> è il nome del gruppo (es.
        <code>Governo</code>, <code>Polizia</code>): regole con la stessa lista stanno insieme.</p>
     <form method="post" class="filter-bar">

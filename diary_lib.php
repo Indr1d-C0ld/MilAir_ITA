@@ -79,8 +79,11 @@ function diary_get(SQLite3 $db, string $day): ?array {
 function diary_build_digest(SQLite3 $db, string $day): array {
     [$a, $b] = diary_day_bounds_utc($day);
 
-    // Il diario racconta il traffico militare: i voli d'interesse (non
-    // militari seguiti per scelta) ne restano fuori.
+    // Il diario racconta il traffico militare: gli aggregati qui sotto contano
+    // solo quello. I voli d'interesse (non militari seguiti per scelta) hanno
+    // una sezione a parte, calcolata prima di restringere l'ambito.
+    $interesse = diary_interesse($db, $a, $b);
+    $schemi = diary_schemi($db, $a, $b);
     ambito_contatti($db, 'mil');
 
     // Regole personalizzate di nazionalità (stessa fonte di index.php/stats.php)
@@ -253,6 +256,8 @@ function diary_build_digest(SQLite3 $db, string $day): array {
             'distinct_hex' => count($hexCounts),
             'rare'        => count($rareContacts),
             'emergencies' => count($emergencies),
+            'interest'    => $interesse['distinct_hex'],
+            'patterns'    => count($schemi),
         ],
         'by_hour'             => $byHour,
         'hours_tz'            => 'Europe/Rome', // i digest salvati prima di questo campo hanno ore UTC
@@ -265,7 +270,94 @@ function diary_build_digest(SQLite3 $db, string $day): array {
         'new_operators'       => $newOperators,
         'new_countries'       => $newCountries,
         'recurring_callsigns' => array_values($recurringCallsigns),
+        // Voli d'interesse (non militari, fuori dagli aggregati qui sopra) e
+        // schemi di volo riconosciuti nel giorno: assenti nei digest piu' vecchi.
+        'interest'            => $interesse,
+        'patterns'            => $schemi,
     ];
+}
+
+/**
+ * I voli d'interesse del giorno: quanti, per lista, e uno per uno (hex,
+ * nominativo, marche, modello, lista, registrazioni, prima e ultima ora italiana).
+ * `new` = visto oggi per la prima volta in assoluto. Legge main.events, quindi non
+ * risente dell'ambito «solo militari» del resto del digest.
+ */
+function diary_interesse(SQLite3 $db, string $a, string $b): array {
+    $vuoto = ['events' => 0, 'distinct_hex' => 0, 'by_list' => [], 'contacts' => []];
+    if (!interesse_disponibile($db)) return $vuoto;
+
+    $st = $db->prepare("SELECT e.hex, e.callsign, e.reg, e.model_t, e.interest, e.first_seen_utc,
+                               (SELECT first_seen_utc FROM main.aircraft x WHERE x.hex = e.hex) AS primo
+                        FROM main.events e
+                        WHERE e.first_seen_utc >= ? AND e.first_seen_utc < ? AND e.interest IS NOT NULL
+                        ORDER BY e.first_seen_utc");
+    $st->bindValue(1, $a, SQLITE3_TEXT);
+    $st->bindValue(2, $b, SQLITE3_TEXT);
+    $res = $st->execute();
+
+    $rome = new DateTimeZone('Europe/Rome');
+    $ora = function (string $utc) use ($rome): string {
+        $t = strtotime($utc);
+        return $t !== false ? (new DateTime('@' . $t))->setTimezone($rome)->format('H:i') : '';
+    };
+    $eventi = 0;
+    $voli = [];    // hex => riga
+    $liste = [];   // lista => ['n' => registrazioni, 'hex' => [hex => true]]
+    while ($r = $res->fetchArray(SQLITE3_ASSOC)) {
+        $eventi++;
+        $hex = $r['hex'];
+        $lista = (string) $r['interest'];
+        $liste[$lista]['n'] = ($liste[$lista]['n'] ?? 0) + 1;
+        $liste[$lista]['hex'][$hex] = true;
+        if (!isset($voli[$hex])) {
+            $voli[$hex] = ['hex' => $hex, 'callsign' => '', 'reg' => '', 'model_t' => '', 'list' => $lista,
+                           'n' => 0, 'first' => $ora($r['first_seen_utc']), 'last' => '',
+                           'new' => $r['primo'] !== null && $r['primo'] >= $a];
+        }
+        $v = &$voli[$hex];
+        $v['n']++;
+        $v['last'] = $ora($r['first_seen_utc']);
+        $v['list'] = $lista;
+        foreach (['callsign', 'reg', 'model_t'] as $f) {
+            if (!empty($r[$f])) $v[$f] = $r[$f];   // l'ultimo valore non vuoto
+        }
+        unset($v);
+    }
+    $perLista = [];
+    foreach ($liste as $nome => $l) {
+        $perLista[] = ['list' => (string) $nome, 'n' => $l['n'], 'hex' => count($l['hex'])];
+    }
+    usort($perLista, fn($x, $y) => $y['n'] <=> $x['n']);
+    $contatti = array_values($voli);
+    usort($contatti, fn($x, $y) => [$x['list'], $x['first']] <=> [$y['list'], $y['first']]);
+
+    return ['events' => $eventi, 'distinct_hex' => count($voli), 'by_list' => $perLista,
+            'contacts' => array_slice($contatti, 0, 60)];
+}
+
+/** Gli schemi di volo riconosciuti nel giorno (orbite, circuiti, ingressi nelle aree sorvegliate). */
+function diary_schemi(SQLite3 $db, string $a, string $b): array {
+    if (!$db->querySingle("SELECT 1 FROM main.sqlite_master WHERE type = 'table' AND name = 'schemi'")) return [];
+    $st = $db->prepare("SELECT hex, callsign, tipo, zona, raggio_nm, minuti, quota_ft, interest, rilevato_utc
+                        FROM main.schemi WHERE rilevato_utc >= ? AND rilevato_utc < ? ORDER BY id LIMIT 80");
+    $st->bindValue(1, $a, SQLITE3_TEXT);
+    $st->bindValue(2, $b, SQLITE3_TEXT);
+    $res = $st->execute();
+    $rome = new DateTimeZone('Europe/Rome');
+    $out = [];
+    while ($r = $res->fetchArray(SQLITE3_ASSOC)) {
+        $t = strtotime($r['rilevato_utc']);
+        $out[] = [
+            'hex' => $r['hex'], 'callsign' => (string) ($r['callsign'] ?? ''), 'type' => $r['tipo'],
+            'area' => $r['zona'], 'radius_nm' => $r['raggio_nm'] !== null ? round((float) $r['raggio_nm']) : null,
+            'minutes' => $r['minuti'] !== null ? (int) $r['minuti'] : null,
+            'alt_ft' => $r['quota_ft'] !== null ? (int) $r['quota_ft'] : null,
+            'list' => $r['interest'],
+            'time' => $t !== false ? (new DateTime('@' . $t))->setTimezone($rome)->format('H:i') : '',
+        ];
+    }
+    return $out;
 }
 
 /** Inserisce/aggiorna il digest del giorno (non tocca narrativa / published). */

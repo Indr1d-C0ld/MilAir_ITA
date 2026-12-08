@@ -357,10 +357,68 @@ $page_title = $detail ? ('Diario · ' . d_day_it($day)) : 'Diario di bordo';
         <div class="kpi"><div class="n"><?= number_format((int) ($t['distinct_hex'] ?? 0)) ?></div><div class="l">velivoli distinti</div></div>
         <div class="kpi"><div class="n"><?= number_format((int) ($t['rare'] ?? 0)) ?></div><div class="l">rari (Mythic/Legendary)</div></div>
         <div class="kpi"><div class="n"><?= number_format((int) ($t['emergencies'] ?? 0)) ?></div><div class="l">squawk emergenza</div></div>
+        <?php if (!empty($t['interest'])): ?>
+        <div class="kpi"><div class="n"><?= number_format((int) $t['interest']) ?></div><div class="l">◆ voli d'interesse</div></div>
+        <?php endif; ?>
+        <?php if (!empty($t['patterns'])): ?>
+        <div class="kpi"><div class="n"><?= number_format((int) $t['patterns']) ?></div><div class="l">🌀 schemi di volo</div></div>
+        <?php endif; ?>
     </div>
 
+    <?php
+    // Voli d'interesse e schemi di volo: fuori dai numeri militari qui sopra, e
+    // mostrati anche in un giorno senza contatti militari. Assenti nei digest
+    // calcolati prima che esistessero.
+    $int = $digest['interest'] ?? [];
+    $schemiGiorno = $digest['patterns'] ?? [];
+    $nomiSchema = ['orbita' => '🌀 Orbita', 'circuito' => '🌀 Circuito', 'area' => '📍 Ingresso in area'];
+    if (!empty($int['contacts']) || $schemiGiorno): ?>
+    <div class="stats-grid">
+        <?php if (!empty($int['contacts'])): ?>
+        <div class="stats-card">
+            <h2>◆ Voli d'interesse</h2>
+            <p class="muted" style="margin-top:0">Non militari per adsb.fi, seguiti per scelta: <?= (int) $int['distinct_hex'] ?> velivoli,
+               <?= (int) $int['events'] ?> registrazioni<?php foreach ($int['by_list'] as $i => $l): ?><?= $i === 0 ? ' — ' : ', ' ?><span class="distintivo-interesse">◆ <?= d_h($l['list']) ?></span> <?= (int) $l['hex'] ?><?php endforeach; ?>.
+               Non entrano nei conteggi del traffico militare.</p>
+            <table>
+                <tr><th>Lista</th><th>HEX</th><th>Callsign</th><th>Reg</th><th>Modello</th><th>Reg.ni</th><th>Ore</th></tr>
+                <?php foreach ($int['contacts'] as $r): ?>
+                <tr>
+                    <td><span class="distintivo-interesse">◆ <?= d_h($r['list']) ?></span></td>
+                    <td><a href="scheda.php?hex=<?= urlencode($r['hex']) ?>"><?= d_h($r['hex']) ?></a><?= !empty($r['new']) ? ' <span title="Visto oggi per la prima volta">💡</span>' : '' ?></td>
+                    <td><?= d_h($r['callsign']) ?></td>
+                    <td><?= d_h($r['reg']) ?></td>
+                    <td><?= d_h($r['model_t']) ?></td>
+                    <td><?= (int) $r['n'] ?></td>
+                    <td><?= d_h($r['first']) ?><?= ($r['last'] !== '' && $r['last'] !== $r['first']) ? '–' . d_h($r['last']) : '' ?></td>
+                </tr>
+                <?php endforeach; ?>
+            </table>
+        </div>
+        <?php endif; ?>
+
+        <?php if ($schemiGiorno): ?>
+        <div class="stats-card">
+            <h2>🌀 Schemi di volo</h2>
+            <table>
+                <tr><th>Ora</th><th>HEX</th><th>Callsign</th><th>Schema</th><th>Dettaglio</th></tr>
+                <?php foreach ($schemiGiorno as $r): ?>
+                <tr>
+                    <td><?= d_h($r['time']) ?></td>
+                    <td><a href="scheda.php?hex=<?= urlencode($r['hex']) ?>"><?= d_h($r['hex']) ?></a><?= !empty($r['list']) ? ' <span class="distintivo-interesse">◆ ' . d_h($r['list']) . '</span>' : '' ?></td>
+                    <td><?= d_h($r['callsign']) ?></td>
+                    <td><?= d_h($nomiSchema[$r['type']] ?? $r['type']) ?><?= !empty($r['area']) ? ' «' . d_h($r['area']) . '»' : '' ?></td>
+                    <td class="muted"><?= $r['type'] === 'area' ? '' : (int) $r['minutes'] . ' min entro ' . (int) $r['radius_nm'] . ' NM' ?><?= $r['alt_ft'] !== null ? ($r['type'] === 'area' ? '' : ', ') . number_format((int) $r['alt_ft'], 0, ',', '.') . ' ft' : '' ?></td>
+                </tr>
+                <?php endforeach; ?>
+            </table>
+        </div>
+        <?php endif; ?>
+    </div>
+    <?php endif; ?>
+
     <?php if ((int) ($t['events'] ?? 0) === 0): ?>
-        <p>Nessun contatto registrato in questo giorno.</p>
+        <p>Nessun contatto militare registrato in questo giorno.</p>
     <?php else: ?>
 
     <div class="stats-grid">
