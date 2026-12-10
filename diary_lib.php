@@ -88,6 +88,8 @@ function diary_build_digest(SQLite3 $db, string $day): array {
 
     // Regole personalizzate di nazionalità (stessa fonte di index.php/stats.php)
     $customRules = loadCountryRules($db); // geo_lib.php: unica fonte, ordine = precedenza
+    $operatorRules = loadOperatorRules($db);   // operatore come in tabella: nominativo, regola o storico
+    $operatorHistory = loadOperatorHistory($db, $operatorRules);
 
     $stmt = $db->prepare("SELECT hex, callsign, reg, model_t, squawk, first_seen_utc
                            FROM events WHERE first_seen_utc >= ? AND first_seen_utc < ?
@@ -122,7 +124,7 @@ function diary_build_digest(SQLite3 $db, string $day): array {
             $byHour[(int) $localTime->format('G')]++;
         }
 
-        $op = operatorFromCallsign($row['callsign']);
+        [$op] = resolveOperator($row['hex'], $row['callsign'], $row['reg'], $row['model_t'], $operatorRules, $operatorHistory);
         $cc = getCountryCode($row['hex'], $row['reg'], $row['callsign'], $customRules);
 
         if ($op !== null) {
@@ -209,7 +211,7 @@ function diary_build_digest(SQLite3 $db, string $day): array {
     $prevCountries = [];
     $callsignDays = []; // callsign => set di giorni distinti visti nelle 2 settimane precedenti (esclude oggi)
     while ($row = $prevRes->fetchArray(SQLITE3_ASSOC)) {
-        $op = operatorFromCallsign($row['callsign']);
+        [$op] = resolveOperator($row['hex'], $row['callsign'], $row['reg'], '', $operatorRules, $operatorHistory);
         if ($op !== null) $prevOperators[$op] = true;
         $cc = getCountryCode($row['hex'], $row['reg'], $row['callsign'], $customRules);
         if ($cc !== 'ZZ') $prevCountries[$cc] = true;

@@ -101,9 +101,14 @@ $customRules = loadCountryRules($db); // geo_lib.php: unica fonte, ordine = prec
 $rows = [];
 $operatorCounts = [];
 $countryCounts = [];
-$res = $db->query("SELECT hex, seen_count, reg, callsign FROM aircraft");
+// L'operatore come lo mostra la tabella: dal nominativo, da una regola o dallo
+// storico del velivolo (geo_lib.php). Prima contava solo il nominativo, e un
+// elicottero che vola come VOLPE valeva «operatore ignoto» pur avendone uno.
+$operatorRules = loadOperatorRules($db);
+$operatorHistory = loadOperatorHistory($db, $operatorRules);
+$res = $db->query("SELECT hex, seen_count, reg, callsign, model_t FROM aircraft");
 while ($r = $res->fetchArray(SQLITE3_ASSOC)) {
-    $op = operatorFromCallsign($r['callsign']);
+    [$op] = resolveOperator($r['hex'], $r['callsign'], $r['reg'], $r['model_t'], $operatorRules, $operatorHistory);
     $cc = getCountryCode($r['hex'], $r['reg'], $r['callsign'], $customRules);
     $r['op'] = $op;
     $r['cc'] = $cc;
@@ -141,7 +146,7 @@ $tierCounts = ['Mythic' => 0, 'Legendary' => 0, 'Epic' => 0, 'Rare' => 0, 'Uncom
 $nuova = [];
 foreach ($rows as $r) {
     $scPts = rarityPoints((int)$r['seen_count']);
-    // Operatore non derivabile dal callsign (es. nomignoli di reparto irregolari): punteggio
+    // Operatore non ricavabile (né dal nominativo, né da regole o storico): punteggio
     // neutro (metà scala), per non premiare né penalizzare un formato di callsign atipico.
     $opPts = $r['op'] !== null ? rarityPoints($operatorCounts[$r['op']]) : 2.5;
     $ccPts = rarityPoints($countryCounts[$r['cc']]);
