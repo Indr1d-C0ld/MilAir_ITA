@@ -95,7 +95,7 @@ RewriteRule ^cache/ - [F,L]
 # Oggi restituiscono una pagina vuota (non producono output), quindi non c'è una
 # fuga di dati: negarle è difesa in profondità, perché un errore futuro in una di
 # esse potrebbe altrimenti diventare visibile all'esterno.
-<FilesMatch "^(auth|percorsi|geo_lib|diary_lib|ai_lib|table_lib|lingua_lib|lingua_en|fdb_lib|ps_lib)\.php$">
+<FilesMatch "^(auth|percorsi|geo_lib|diary_lib|ai_lib|table_lib|lingua_lib|lingua_en|ps_lib)\.php$">
     Require all denied
 </FilesMatch>
 <Files "crontab.txt">

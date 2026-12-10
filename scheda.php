@@ -113,7 +113,7 @@ if ($a) {
         t('Disegno tecnico')         => scheda_immagine('drawings', $modello, ['jpg']),
     ]);
 
-    // Senza una foto locale si chiede a Planespotters.net (ps_lib.php): l'immagine
+    // La foto reale viene da Planespotters.net o Airport-Data.com (ps_lib.php): l'immagine
     // la carica il browser da loro, con link alla pagina e nome del fotografo
     $fotoPs = isset($immagini[t('Foto di questo velivolo')]) ? null : ps_foto($hex);
 
@@ -364,7 +364,7 @@ $e = fn($s) => htmlspecialchars((string)$s);
             <h3><?= t('Immagini') ?></h3>
             <div class="immagini">
                 <?php if ($fotoPs): ?>
-                    <figure><a href="<?= $e($fotoPs['link']) ?>" target="_blank" rel="noopener"><img src="<?= $e($fotoPs['thumb_large']) ?>" class="model-photo" alt="<?= $e(t('Foto di questo velivolo')) ?>"></a><figcaption><?= $e(t('Foto di questo velivolo')) ?> · © <?= $e($fotoPs['fotografo'] ?: 'Planespotters.net') ?> · <a href="<?= $e($fotoPs['link']) ?>" target="_blank" rel="noopener">Planespotters.net</a></figcaption></figure>
+                    <figure><a href="<?= $e($fotoPs['link']) ?>" target="_blank" rel="noopener"><img src="<?= $e($fotoPs['thumb_large']) ?>" class="model-photo" alt="<?= $e(t('Foto di questo velivolo')) ?>"></a><figcaption><?= $e(t('Foto di questo velivolo')) ?> · © <?= $e($fotoPs['fotografo'] ?: $fotoPs['fonte']) ?> · <a href="<?= $e($fotoPs['link']) ?>" target="_blank" rel="noopener"><?= $e($fotoPs['fonte']) ?></a></figcaption></figure>
                 <?php endif; ?>
                 <?php foreach ($immagini as $didascalia => $src): $classe = strpos($src, 'silhouettes/') === 0 ? 'model-silhouette' : (strpos($src, 'drawings/') === 0 ? 'model-drawing' : 'model-photo'); ?>
                     <figure><a href="<?= $e($src) ?>" target="_blank"><img src="<?= $e($src) ?>" class="<?= $classe ?>" alt="<?= $e($didascalia) ?>"></a><figcaption><?= $e($didascalia) ?></figcaption></figure>

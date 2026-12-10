@@ -1,7 +1,7 @@
 <?php
 /**
- * La foto reale di un contatto da Planespotters.net, per le righe della tabella
- * che non ne hanno una in fdbphotos/. Risponde in JSON a fetch() da index.php:
+ * La foto reale di un contatto da Planespotters.net o Airport-Data.com, per le
+ * righe della tabella che non ne hanno una caricata a mano in fdbphotos/. Risponde in JSON a fetch() da index.php:
  * {"foto": {"thumb","thumb_large","link","fotografo"}} oppure {"foto": null}.
  * Regole e limiti in ps_lib.php; qui si accettano solo hex presenti nel
  * database, cosi' nessuno puo' usare questa pagina per interrogare l'API a

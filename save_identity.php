@@ -157,7 +157,7 @@ function handleImageUpload($fieldName, $destDir, $destBasename, &$errors) {
 }
 
 $uploadErrors = [];
-// fdbphotos/ usa il nome file in MAIUSCOLO (convenzione di download_fdb_photos.php e
+// fdbphotos/ usa il nome file in MAIUSCOLO (convenzione storica, la stessa di
 // getFdbPhotoPath() in index.php) — a differenza della tabella manual_overrides, dove
 // l'hex resta minuscolo come nelle altre tabelle del database.
 $photoRealSaved = handleImageUpload('photo_real', __DIR__ . '/fdbphotos', $hex, $uploadErrors);

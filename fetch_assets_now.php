@@ -1,10 +1,10 @@
 <?php
 /**
  * Recupero "su richiesta" di un singolo asset (silhouette, foto modello,
- * disegno tecnico, foto reale) per un contatto specifico — stessa identica
+ * disegno tecnico) per un contatto specifico — stessa identica
  * logica di download_silhouettes.php/download_photos.php/download_drawings.php
- * (duplicata qui per lo stesso motivo: file cron autonomi; la foto reale invece
- * ha la sua regola in fdb_lib.php, condivisa), ma eseguita subito, per un solo hex/modello, invece di attendere
+ * (duplicata qui per lo stesso motivo: file cron autonomi; la foto reale non
+ * si scarica: vedi ps_lib.php), ma eseguita subito, per un solo hex/modello, invece di attendere
  * il prossimo ciclo cron (fino a 6 ore). Risponde in JSON via fetch() da index.php.
  */
 require_once __DIR__ . '/auth.php';
@@ -55,8 +55,6 @@ function fetchUrlCurl(string $url) {
     curl_close($ch);
     return $data === false ? false : $data;
 }
-
-require_once __DIR__ . '/fdb_lib.php';   // la foto reale: una sola regola, la stessa del giro notturno
 
 switch ($type) {
     case 'silhouette':
@@ -138,18 +136,6 @@ switch ($type) {
             respond(true, ['path' => 'opflags/' . $safeOperator . '.' . $ext]);
         }
         respond(false, ['error' => 'nessun logo trovato per questo codice operatore']);
-
-    case 'fdb_photo':
-        if (!preg_match('/^[0-9A-F]{6}$/', $hex)) respond(false, ['error' => 'hex non valido']);
-        $local = __DIR__ . '/fdbphotos/' . $hex . '.jpg';
-        if (fdb_file_valido($local)) {
-            respond(true, ['path' => 'fdbphotos/' . $hex . '.jpg', 'already' => true]);
-        }
-        @unlink($local);   // c'era, ma non era una fotografia
-        $foto = fdb_foto($hex);
-        if (!$foto) respond(false, ['error' => 'FlightDB non collega una foto di questo velivolo']);
-        if (@file_put_contents($local, $foto['dati']) === false) respond(false, ['error' => 'impossibile salvare l\'immagine sul server']);
-        respond(true, ['path' => 'fdbphotos/' . $hex . '.jpg']);
 
     default:
         http_response_code(400);

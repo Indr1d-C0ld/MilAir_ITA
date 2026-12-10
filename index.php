@@ -44,7 +44,7 @@ define('FLAGS_DIR', __DIR__ . '/flags');
 define('PHOTOS_DIR', __DIR__ . '/photos');
 define('DRAWINGS_DIR', __DIR__ . '/drawings');
 define('FDBPHOTOS_DIR', __DIR__ . '/fdbphotos');
-require_once __DIR__ . '/ps_lib.php';   // foto da Planespotters.net dove manca quella locale
+require_once __DIR__ . '/ps_lib.php';   // foto reali da Planespotters.net e Airport-Data.com
 $psAttivo = ps_attivo();
 define('OPFLAGS_DIR', __DIR__ . '/opflags');
 /**
@@ -694,9 +694,6 @@ try {
                     <?php else: ?>
                         <?php if ($psAttivo): ?><span class="ps-attesa" data-hex="<?= htmlspecialchars(strtoupper($row['hex'])) ?>"></span><?php endif; ?>
                     <?php endif; ?>
-                    <?php if (!$fdbPhotoPath && $canEdit): ?>
-                        <a href="#" class="copy-btn" title="<?= t('Cerca foto reale ora') ?>" onclick="fetchAssetNow('fdb_photo', '<?= htmlspecialchars($row['hex'], ENT_QUOTES) ?>', null, this); return false;">🔄</a>
-                    <?php endif; ?>
                 </td>
                 <td class="thumb-col">
                     <?php if (!empty($row['model_t'])): ?>
@@ -1077,7 +1074,7 @@ try {
         setAutoRefresh(select.value);
     });
 
-    // Foto reali da Planespotters.net per le righe senza foto locale. Si
+    // Foto reali da Planespotters.net o Airport-Data.com (ps_lib.php). Si
     // chiedono solo per le righe che entrano nello schermo, poche alla volta;
     // l'immagine la carica il browser dal loro indirizzo, la miniatura porta
     // alla pagina della foto e sotto c'e' il nome del fotografo (condizioni
@@ -1085,19 +1082,18 @@ try {
     (function() {
         var attese = document.querySelectorAll('.ps-attesa');
         if (!attese.length || !('IntersectionObserver' in window)) return;
-        var TITOLO = <?= json_encode(t('Foto reale di %s su Planespotters.net'), JSON_HEX_TAG | JSON_HEX_AMP) ?>;
+        var TITOLO = <?= json_encode(t('Foto reale di %s su %s'), JSON_HEX_TAG | JSON_HEX_AMP) ?>;
         var coda = [], inCorso = 0;
         function mostra(el, f) {
             var box = document.createElement('span'); box.className = 'ps-foto';
             var a = document.createElement('a'); a.href = f.link; a.target = '_blank'; a.rel = 'noopener';
-            a.title = TITOLO.replace('%s', el.dataset.hex);
+            a.title = TITOLO.replace('%s', el.dataset.hex).replace('%s', f.fonte || '');
             var img = document.createElement('img'); img.src = f.thumb; img.dataset.zoom = f.thumb_large;
             img.className = 'fdb-photo thumb-zoomable'; img.alt = el.dataset.hex; img.referrerPolicy = 'strict-origin-when-cross-origin';
             a.appendChild(img); box.appendChild(a);
             var c = document.createElement('span'); c.className = 'ps-credito';
-            c.textContent = '© ' + (f.fotografo || 'Planespotters.net'); c.title = c.textContent + ' · Planespotters.net';
+            c.textContent = '© ' + (f.fotografo || f.fonte); c.title = c.textContent + ' · ' + f.fonte;
             box.appendChild(c);
-            var cerca = el.parentNode.querySelector('.copy-btn'); if (cerca) cerca.remove();
             el.replaceWith(box);
         }
         function avanti() {
