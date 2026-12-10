@@ -35,7 +35,7 @@ object Lingua {
   private val EN = mapOf(
     // pagine
     "Tabella" to "Table", "Mappa" to "Map", "Heatmap" to "Heatmap", "Statistiche" to "Statistics",
-    "Diario" to "Logbook", "Favoriti" to "Favourites", "Notizie" to "News", "Alert" to "Alerts",
+    "Diario" to "Logbook", "Schemi" to "Patterns", "Favoriti" to "Favourites", "Notizie" to "News", "Alert" to "Alerts",
     "Regole" to "Rules", "Filtro geografico" to "Geographic filter", "Richieste" to "Requests",
     "Utenti" to "Users", "Log accessi" to "Access log", "Statistiche accessi" to "Access statistics",
     "Richieste ricevute" to "Requests received", "Feed RSS" to "RSS feeds",

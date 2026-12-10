@@ -75,7 +75,7 @@ Fino all'ottobre 2026 i contatti passavano da un CSV (`mil.csv`) che `csv_to_db.
 
 ## App Android
 
-Nella cartella [`android/`](android/) c'è un'app per telefono e tablet Android, con l'APK pronto ([`MilAir_ITA-Android-1.4.apk`](android/MilAir_ITA-Android-1.4.apk)) e i **sorgenti** (Kotlin, Jetpack Compose). Usa le pagine di un'installazione esistente e aggiunge navigazione nativa, doppio pannello tabella + mappa sui tablet, mappa a tutto riquadro, notifiche degli alert in background, ricerca rapida (un hex completo apre la scheda del contatto), modalità monitor e interfaccia in italiano o in inglese. Dettagli, installazione e compilazione nel [README dell'app](android/README.md).
+Nella cartella [`android/`](android/) c'è un'app per telefono e tablet Android, con l'APK pronto ([`MilAir_ITA-Android-1.5.apk`](android/MilAir_ITA-Android-1.5.apk)) e i **sorgenti** (Kotlin, Jetpack Compose). Usa le pagine di un'installazione esistente e aggiunge navigazione nativa, doppio pannello tabella + mappa sui tablet, mappa a tutto riquadro, notifiche degli alert in background, ricerca rapida (un hex completo apre la scheda del contatto), modalità monitor e interfaccia in italiano o in inglese. Dettagli, installazione e compilazione nel [README dell'app](android/README.md).
 
 <p><img src="docs/app-mappa.jpg" alt="La mappa nell'app Android" width="280"> &nbsp; <img src="docs/app-scheda.jpg" alt="La scheda del contatto nell'app Android" width="280"></p>
 

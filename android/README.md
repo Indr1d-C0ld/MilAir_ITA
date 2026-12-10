@@ -4,7 +4,7 @@ App per telefono e tablet Android (10 o successivo) che rende più comodo usare 
 È un client nativo "ibrido": le pagine restano quelle del server, l'app aggiunge navigazione nativa, doppio
 pannello sui tablet, notifiche degli alert e le comodità che il browser non dà. **Non richiede modifiche al server**; dalla 1.2 dà il meglio con una piattaforma che abbia la barra dei controlli della mappa (`mappa_ui.js`) e la scheda del contatto (`scheda.php`).
 
-**Download:** [`MilAir_ITA-Android-1.4.apk`](MilAir_ITA-Android-1.4.apk) · 3,4 MB · versione 1.4 (08/12/2026)
+**Download:** [`MilAir_ITA-Android-1.5.apk`](MilAir_ITA-Android-1.5.apk) · 3,4 MB · versione 1.5 (11/12/2026)
 · SHA-256 `53e2bb5eb0ae73ed1742929f040127e882128f73dd7fc8a42671ee6c76a0065d`
 
 I **sorgenti** (Kotlin, Jetpack Compose) sono in questa stessa cartella: vedi [Compilare](#compilare).
@@ -35,7 +35,7 @@ I **sorgenti** (Kotlin, Jetpack Compose) sono in questa stessa cartella: vedi [C
 2. Al primo avvio inserisci l'indirizzo della cartella di MilAir ITA, ad esempio `https://server.esempio.it/milair_ita/`. L'app verifica che `login.php` risponda.
 3. Per gli alert accedi con un account collaboratore o admin e consenti le notifiche.
 
-Da computer, con il debug USB o wireless attivo: `adb install -r MilAir_ITA-Android-1.4.apk`.
+Da computer, con il debug USB o wireless attivo: `adb install -r MilAir_ITA-Android-1.5.apk`.
 
 L'APK è firmato con una chiave di sviluppo: per aggiornarlo basta installare sopra la versione nuova pubblicata qui.
 
@@ -65,6 +65,7 @@ Dove sta cosa, in `app/src/main/kotlin/it/milairita/app/`:
 
 ## Versioni
 
+- **1.5** (11/12/2026): la pagina «Schemi» (orbite, circuiti, ingressi in area) ha una voce propria nel menu, con icona e traduzione. Serve la piattaforma con `schemi.php`.
 - **1.4** (08/12/2026): interfaccia in italiano e in inglese, con la lingua scelta nelle impostazioni e passata al sito.
 - **1.3** (08/12/2026): scheda del contatto (titolo, instradamento fra i riquadri, apertura diretta dalla ricerca di un hex); sorgenti pubblicati.
 

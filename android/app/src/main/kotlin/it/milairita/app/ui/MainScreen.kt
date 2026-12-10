@@ -198,7 +198,7 @@ fun MainScreen(c: AppController) {
 private fun navPages(rail: Boolean, c: AppController): List<Page> {
   val s = c.site
   val list = if (rail) {
-    listOf(Pages.TABELLA, Pages.MAPPA, Pages.HEATMAP, Pages.STATS, Pages.DIARIO, Pages.FAVORITI, Pages.NOTIZIE, Pages.ALERT)
+    listOf(Pages.TABELLA, Pages.MAPPA, Pages.HEATMAP, Pages.STATS, Pages.DIARIO, Pages.SCHEMI, Pages.FAVORITI, Pages.NOTIZIE, Pages.ALERT)
   } else {
     val fourth = listOf(Pages.ALERT, Pages.NOTIZIE, Pages.HEATMAP).first { Pages.visible(it, s) }
     listOf(Pages.TABELLA, Pages.MAPPA, Pages.STATS, fourth)

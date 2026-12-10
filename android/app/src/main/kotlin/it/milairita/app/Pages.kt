@@ -28,6 +28,7 @@ object Pages {
   val HEATMAP = Page("heatmap.php", "Heatmap", "🔥")
   val STATS = Page("stats.php", "Statistiche", "📊")
   val DIARIO = Page("diary.php", "Diario", "📓")
+  val SCHEMI = Page("schemi.php", "Schemi", "🌀")
   val FAVORITI = Page("favorites.php", "Favoriti", "⭐")
   val NOTIZIE = Page("news.php", "Notizie", "📰")
   val ALERT = Page("alerts.php", "Alert", "🔔", needsLogin = true)
@@ -44,7 +45,7 @@ object Pages {
   val SCHEDA = Page("scheda.php", "Scheda del contatto", "🪪")
 
   val ALL = listOf(
-    TABELLA, MAPPA, HEATMAP, STATS, DIARIO, FAVORITI, NOTIZIE, ALERT,
+    TABELLA, MAPPA, HEATMAP, STATS, DIARIO, SCHEMI, FAVORITI, NOTIZIE, ALERT,
     REGOLE, GEOFILTRO, RICHIESTE,
     ADMIN_UTENTI, ADMIN_LOG, ADMIN_STATS, ADMIN_RICHIESTE, ADMIN_FEED,
   )
