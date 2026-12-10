@@ -99,7 +99,9 @@ function getModelPhotoPath($type) {
     $webPath   = 'photos/' . $safeType . '.jpg';
 
     if (file_exists($localFile) && filesize($localFile) > 0) {
-        return $webPath;
+        // ?v=: i file si servono con una settimana di cache; se la foto cambia
+        // (corretta, ricaricata a mano) il browser deve prendere quella nuova
+        return $webPath . '?v=' . filemtime($localFile);
     }
 
     return null;
@@ -122,7 +124,9 @@ function getDrawingPath($type) {
     $webPath   = 'drawings/' . $safeType . '.jpg';
 
     if (file_exists($localFile) && filesize($localFile) > 0) {
-        return $webPath;
+        // ?v=: i file si servono con una settimana di cache; se la foto cambia
+        // (corretta, ricaricata a mano) il browser deve prendere quella nuova
+        return $webPath . '?v=' . filemtime($localFile);
     }
 
     return null;
@@ -141,7 +145,9 @@ function getFdbPhotoPath($hex) {
     $webPath   = 'fdbphotos/' . $safeHex . '.jpg';
 
     if (file_exists($localFile) && filesize($localFile) > 0) {
-        return $webPath;
+        // ?v=: i file si servono con una settimana di cache; se la foto cambia
+        // (corretta, ricaricata a mano) il browser deve prendere quella nuova
+        return $webPath . '?v=' . filemtime($localFile);
     }
 
     return null;

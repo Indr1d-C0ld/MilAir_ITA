@@ -61,7 +61,7 @@ function scheda_immagine(string $cartella, string $nome, array $estensioni): ?st
     if ($nome === '') return null;
     foreach ($estensioni as $e) {
         $f = __DIR__ . "/$cartella/$nome.$e";
-        if (is_file($f) && filesize($f) > 0) return "$cartella/$nome.$e";
+        if (is_file($f) && filesize($f) > 0) return "$cartella/$nome.$e?v=" . filemtime($f);   // la cache dura una settimana: cosi' un file cambiato si vede subito
     }
     return null;
 }
