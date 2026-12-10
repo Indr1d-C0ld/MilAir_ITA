@@ -651,9 +651,8 @@ try {
                             <?php if ($opLogo): ?>
                                 <img src="<?= htmlspecialchars($opLogo) ?>" class="op-logo" alt="<?= htmlspecialchars($row['operator']) ?>">
                             <?php endif; ?>
-                            <?= htmlspecialchars($row['operator']) ?>
+                            <?= htmlspecialchars($row['operator']) ?><?php if (!empty($row['operator_src'])): ?><span class="op-dedotto" title="<?= htmlspecialchars(operatorOriginLabel($row['operator_src'])) ?>">≈</span><?php endif; ?>
                         </a>
-                        <?php if (!empty($row['operator_src'])): ?><span class="op-dedotto" title="<?= htmlspecialchars(operatorOriginLabel($row['operator_src'])) ?>">≈</span><?php endif; ?>
                         <?php if ($canEdit && !$opLogo): ?>
                             <a href="#" class="copy-btn" title="<?= t('Cerca logo operatore ora') ?>" onclick="fetchAssetNow('operator_logo', null, null, this, '<?= htmlspecialchars($row['operator'], ENT_QUOTES) ?>'); return false;">🔄</a>
                         <?php endif; ?>

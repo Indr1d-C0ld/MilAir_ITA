@@ -121,7 +121,7 @@ try {
     // anche gli operatori dedotti da regole e storico, come in tabella: cosi' il
     // numero qui e le righe che si aprono con un clic coincidono nel criterio
     $operatorRules = loadOperatorRules($db);
-    $operatorHistory = loadOperatorHistory($db);
+    $operatorHistory = loadOperatorHistory($db, $operatorRules);
     $res = $db->query("SELECT hex, callsign, reg, model_t FROM aircraft");
     while ($row = $res->fetchArray(SQLITE3_ASSOC)) {
         [$op] = resolveOperator($row['hex'], $row['callsign'] ?? '', $row['reg'] ?? '', $row['model_t'] ?? '', $operatorRules, $operatorHistory);

@@ -277,13 +277,19 @@ function loadOperatorRules(SQLite3 $db): array {
     return $rules;
 }
 
-/** hex (minuscolo) => codice, solo per i velivoli il cui storico indica un unico operatore. */
-function loadOperatorHistory(SQLite3 $db): array {
+/**
+ * hex (minuscolo) => codice, solo per i velivoli il cui storico indica un unico
+ * operatore. Contano i nominativi ICAO e, passando le regole, anche le
+ * identita' a cui una regola assegna un operatore: cosi' una riga senza
+ * nominativo eredita l'operatore che lo stesso velivolo ha quando vola come
+ * VOLPE o FIAMMA.
+ */
+function loadOperatorHistory(SQLite3 $db, array $rules = []): array {
     $per = [];
     try {
-        $res = @$db->query("SELECT hex, callsign FROM aircraft_identity WHERE callsign IS NOT NULL AND callsign != ''");
+        $res = @$db->query("SELECT hex, callsign, reg, model_t FROM aircraft_identity");
         while ($res && ($r = $res->fetchArray(SQLITE3_ASSOC))) {
-            $op = operatorFromCallsign($r['callsign']);
+            [$op] = resolveOperator($r['hex'], $r['callsign'], $r['reg'], $r['model_t'], $rules, []);
             if ($op !== null) $per[strtolower((string)$r['hex'])][$op] = true;
         }
     } catch (Throwable $e) {

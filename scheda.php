@@ -85,7 +85,7 @@ if ($a) {
     }
 
     $paese = getCountryCode($a['hex'], $a['reg'], $a['callsign'], loadCountryRules($db));
-    [$operatore, $operatoreOrigine] = resolveOperator($a['hex'], $a['callsign'] ?? '', $a['reg'] ?? '', $a['model_t'] ?? '', loadOperatorRules($db), loadOperatorHistory($db));
+    [$operatore, $operatoreOrigine] = resolveOperator($a['hex'], $a['callsign'] ?? '', $a['reg'] ?? '', $a['model_t'] ?? '', $regoleOperatore = loadOperatorRules($db), loadOperatorHistory($db, $regoleOperatore));
     $logoOperatore = $operatore ? getOperatorLogo($operatore) : null;
     $rarita = $a['rarity'] ?: 'Common';
     $squawk = trim((string)($a['squawk'] ?? ''));

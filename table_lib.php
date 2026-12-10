@@ -307,7 +307,7 @@ function table_load(SQLite3 $db, array $p): array {
     $rowRules     = table_load_rules($db, "SELECT field, pattern, bg_color, bold FROM row_rules");
     $noteRules    = table_load_rules($db, "SELECT field, pattern, note FROM note_rules");
     $operatorRules   = loadOperatorRules($db);
-    $operatorHistory = loadOperatorHistory($db);
+    $operatorHistory = loadOperatorHistory($db, $operatorRules);
     $markerRules  = table_load_rules($db, "SELECT field, pattern, emoji FROM marker_rules");
 
     $markersData = [];
