@@ -511,6 +511,7 @@ const ICONE_MENU = [
     'heatmap'    => '<path d="M12 3c1 3 5 5.2 5 10a5 5 0 0 1-10 0c0-2.5 1.4-4.1 2.5-5 .3 1.6 1.1 2.6 2.4 3 .6-2.6-.4-5.4.1-8z"/>',
     'statistiche'=> '<path d="M3 21h18M6.5 17v-5M11 17V7M15.5 17v-8M20 17V4"/>',
     'diario'     => '<path d="M5 4h11a3 3 0 0 1 3 3v13H8a3 3 0 0 1-3-3V4z"/><path d="M5 17a3 3 0 0 1 3-3h11M9 8h6"/>',
+    'schemi'     => '<circle cx="12" cy="12" r="8" stroke-dasharray="5 3"/><circle cx="12" cy="12" r="3"/>',
     'favoriti'   => '<path d="m12 3.5 2.6 5.3 5.9.9-4.3 4.1 1 5.8L12 16.8l-5.2 2.8 1-5.8-4.3-4.1 5.9-.9z"/>',
     'richieste'  => '<rect x="3" y="5" width="18" height="14" rx="1.5"/><path d="m3.5 6.5 8.5 6 8.5-6"/>',
     'regole'     => '<path d="M4 6h9M17 6h3M4 12h3M11 12h9M4 18h11M19 18h1"/><circle cx="15" cy="6" r="2"/><circle cx="9" cy="12" r="2"/><circle cx="17" cy="18" r="2"/>',
@@ -569,6 +570,7 @@ function render_nav(string $current = ''): void {
         'heatmap.php'   => ['heatmap', t('Heatmap')],
         'stats.php'     => ['statistiche', t('Statistiche')],
         'diary.php'     => ['diario', t('Diario')],
+        'schemi.php'    => ['schemi', t('Schemi')],
         'favorites.php' => ['favoriti', t('Favoriti')],
     ];
     if ($user) {

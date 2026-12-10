@@ -43,7 +43,6 @@ define('SILHOUETTE_DIR', __DIR__ . '/silhouettes');
 define('FLAGS_DIR', __DIR__ . '/flags');
 define('PHOTOS_DIR', __DIR__ . '/photos');
 define('DRAWINGS_DIR', __DIR__ . '/drawings');
-define('FDBPHOTOS_DIR', __DIR__ . '/fdbphotos');
 require_once __DIR__ . '/ps_lib.php';   // foto reali da Planespotters.net e Airport-Data.com
 $psAttivo = ps_attivo();
 define('OPFLAGS_DIR', __DIR__ . '/opflags');
@@ -134,26 +133,6 @@ function getDrawingPath($type) {
     return null;
 }
 
-/**
- * Restituisce il percorso web (relativo) della foto reale da fdbphotos.
- */
-function getFdbPhotoPath($hex) {
-    if (empty($hex)) {
-        return null;
-    }
-
-    $safeHex = strtoupper(trim($hex));
-    $localFile = FDBPHOTOS_DIR . '/' . $safeHex . '.jpg';
-    $webPath   = 'fdbphotos/' . $safeHex . '.jpg';
-
-    if (file_exists($localFile) && filesize($localFile) > 0) {
-        // ?v=: i file si servono con una settimana di cache; se la foto cambia
-        // (corretta, ricaricata a mano) il browser deve prendere quella nuova
-        return $webPath . '?v=' . filemtime($localFile);
-    }
-
-    return null;
-}
 /**
  * Funzione per generare il link di ordinamento.
  */
@@ -563,7 +542,6 @@ try {
                 $flagPath = file_exists(FLAGS_DIR . '/' . strtoupper($countryCode) . '.svg') ? $flagFile : null;
                 $modelPhotoPath = getModelPhotoPath($row['model_t']);
                 $drawingPath = getDrawingPath($row['model_t']);
-                $fdbPhotoPath = getFdbPhotoPath($row['hex']);
                 $isFav = in_array($row['hex'], $favoritesHex);
                 $returnUrl = $_SERVER['REQUEST_URI'];
 
@@ -689,13 +667,7 @@ try {
                     <?php endif; ?>
                 </td>
                 <td class="thumb-col">
-                    <?php if ($fdbPhotoPath): ?>
-                        <a href="<?= htmlspecialchars($fdbPhotoPath) ?>" target="_blank" title="<?= t('Foto reale di %s', htmlspecialchars($row['hex'])) ?>">
-                            <img src="<?= htmlspecialchars($fdbPhotoPath) ?>" class="fdb-photo thumb-zoomable" alt="<?= htmlspecialchars($row['hex']) ?>">
-                        </a>
-                    <?php else: ?>
-                        <?php if ($psAttivo): ?><span class="ps-attesa" data-hex="<?= htmlspecialchars(strtoupper($row['hex'])) ?>"></span><?php endif; ?>
-                    <?php endif; ?>
+                    <?php if ($psAttivo): ?><span class="ps-attesa" data-hex="<?= htmlspecialchars(strtoupper($row['hex'])) ?>"></span><?php endif; ?>
                 </td>
                 <td class="thumb-col">
                     <?php if (!empty($row['model_t'])): ?>
@@ -812,9 +784,6 @@ try {
                 </label>
                 <label><?= t('Modello (codice ICAO)') ?>
                     <input type="text" id="identityModel" name="model_t" placeholder="<?= t('es. A139') ?>">
-                </label>
-                <label><?= t('Foto reale (sostituisce quella in tabella)') ?>
-                    <input type="file" name="photo_real" accept="image/jpeg,image/png,image/gif,image/webp">
                 </label>
                 <label><?= t('Foto modello (sostituisce quella in tabella)') ?>
                     <input type="file" name="photo_model" accept="image/jpeg,image/png,image/gif,image/webp">

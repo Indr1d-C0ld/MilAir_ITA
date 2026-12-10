@@ -157,10 +157,7 @@ function handleImageUpload($fieldName, $destDir, $destBasename, &$errors) {
 }
 
 $uploadErrors = [];
-// fdbphotos/ usa il nome file in MAIUSCOLO (convenzione storica, la stessa di
-// getFdbPhotoPath() in index.php) — a differenza della tabella manual_overrides, dove
-// l'hex resta minuscolo come nelle altre tabelle del database.
-$photoRealSaved = handleImageUpload('photo_real', __DIR__ . '/fdbphotos', $hex, $uploadErrors);
+// La foto reale non si carica piu': arriva dalle fonti (ps_lib.php), senza copie sul server.
 $modelForPhoto = $modelT !== '' ? $modelT : sanitizeCode($_POST['current_model_t'] ?? '');
 $photoModelSaved = false;
 if ($modelForPhoto !== '') {
@@ -170,7 +167,6 @@ if ($modelForPhoto !== '') {
 respond(true, [
     'hex' => $hexLower,
     'cleared' => $clearOverride,
-    'photo_real_saved' => $photoRealSaved,
     'photo_model_saved' => $photoModelSaved,
     'upload_errors' => $uploadErrors,
 ]);

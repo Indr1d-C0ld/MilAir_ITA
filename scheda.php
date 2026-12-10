@@ -107,7 +107,6 @@ if ($a) {
     // Immagini
     $modello = (string)($a['model_t'] ?? '');
     $immagini = array_filter([
-        t('Foto di questo velivolo') => scheda_immagine('fdbphotos', $a['hex'], ['jpg']),
         t('Foto del modello')        => scheda_immagine('photos', $modello, ['jpg']),
         t('Silhouette')              => scheda_immagine('silhouettes', $modello, ['bmp', 'png', 'svg', 'gif']),
         t('Disegno tecnico')         => scheda_immagine('drawings', $modello, ['jpg']),
@@ -115,7 +114,7 @@ if ($a) {
 
     // La foto reale viene da Planespotters.net o Airport-Data.com (ps_lib.php): l'immagine
     // la carica il browser da loro, con link alla pagina e nome del fotografo
-    $fotoPs = isset($immagini[t('Foto di questo velivolo')]) ? null : ps_foto($hex);
+    $fotoPs = ps_foto($hex);
 
     // Registrazioni: numeri d'insieme, e le piu' recenti
     $colPruaEv = colonna_disponibile($db, 'events', 'track') ? 'track' : 'NULL';
