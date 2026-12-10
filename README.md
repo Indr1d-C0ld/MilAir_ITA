@@ -112,6 +112,8 @@ Tutti e due vengono creati automaticamente (schema `CREATE TABLE IF NOT EXISTS`)
 - il logger scrive solo quando ci sono contatti nuovi, rarità e NOTAM solo ciò che è cambiato;
 - le foto reali che FlightDB non ha si ritentano dopo 30 giorni, non a ogni giro.
 
+La colonna **Foto reale** mostra solo fotografie dell'esemplare: si prende quella che la pagina FlightDB del velivolo collega esplicitamente, e si scarta tutto ciò che non è una fotografia JPEG di dimensioni sensate (bandiere, sagome generiche, segnaposto). Se FlightDB non collega una foto la cella resta vuota: meglio nessuna immagine che una sbagliata. Il giro notturno ricontrolla anche i file già scaricati e toglie da sé quelli che non passano la regola.
+
 ## Struttura del progetto
 
 ```
@@ -125,6 +127,7 @@ Tutti e due vengono creati automaticamente (schema `CREATE TABLE IF NOT EXISTS`)
 ├── download_*.php                                           → script CLI (cron) di arricchimento (foto/silhouette/disegni/loghi operatore)
 ├── fetch_notams.php                                         → NOTAM per la mappa
 ├── geo_lib.php                                              → nazionalità, operatore e pattern matching (definizioni canoniche, usate da tutte le pagine)
+├── fdb_lib.php                                              → la regola unica per la «foto reale» da FlightDB: solo fotografie dell'esemplare, mai bandiere o sagome
 ├── table_lib.php                                            → pipeline condivisa della tabella contatti (filtri, regole, ordinamento): la usano index.php ed export.php
 ├── diary.php, diary_lib.php, diary_build.php, ai_lib.php    → Diario di bordo (digest giornaliero, pubblicazione, sintesi IA locale opzionale)
 ├── satellite_tile.php, weather_tile.php                     → proxy server-side per i layer mappa opzionali (con limite per IP e cache a scadenza)
