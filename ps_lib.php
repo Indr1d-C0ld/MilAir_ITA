@@ -17,6 +17,7 @@ require_once __DIR__ . '/percorsi.php';
 if (is_file(__DIR__ . '/planespotters_secrets.php')) require_once __DIR__ . '/planespotters_secrets.php';
 
 const PS_VERSIONE = '1.1';
+const PS_CACHE = 2;               // cambia quando cambia la forma della risposta in RAM: le vecchie si ignorano
 const PS_DURATA = 86400;          // massimo consentito per le risposte dell'API
 const PS_RITENTA_ERRORE = 900;    // un errore di rete non vale un giorno intero
 const PS_MAX_ORA = 400;           // richieste all'ora verso le due fonti, in tutto: «reasonable limits»
@@ -115,7 +116,7 @@ function ps_foto(string $hex, bool $soloCache = false): ?array {
 
     $file = ps_file_cache($hex);
     $c = json_decode((string)@file_get_contents($file), true);
-    if (is_array($c) && isset($c['quando']) && time() - (int)$c['quando'] < (int)($c['dura'] ?? PS_DURATA)) {
+    if (is_array($c) && ($c['v'] ?? 0) === PS_CACHE && isset($c['quando']) && time() - (int)$c['quando'] < (int)($c['dura'] ?? PS_DURATA)) {
         return $c['foto'] ?? null;
     }
     if ($soloCache || !ps_sotto_il_limite()) return null;
@@ -128,6 +129,6 @@ function ps_foto(string $hex, bool $soloCache = false): ?array {
         $definitiva = false;
     }
     @mkdir(dirname($file), 0775, true);
-    @file_put_contents($file, json_encode(['quando' => time(), 'dura' => $definitiva ? PS_DURATA : PS_RITENTA_ERRORE, 'foto' => $foto]), LOCK_EX);
+    @file_put_contents($file, json_encode(['v' => PS_CACHE, 'quando' => time(), 'dura' => $definitiva ? PS_DURATA : PS_RITENTA_ERRORE, 'foto' => $foto]), LOCK_EX);
     return $foto;
 }
