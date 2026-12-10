@@ -12,6 +12,8 @@ Il progetto è nato come strumento "per aeroappassionati" (spotting/monitoraggio
 | La tabella: filtri, operatore, silhouette, foto | La scheda del contatto: numeri, tracce, nominativi, attività |
 | [![Il diario di una giornata](docs/diario.jpg)](docs/diario.jpg) | [![La heatmap](docs/heatmap.jpg)](docs/heatmap.jpg) |
 | Il diario: la sintesi di una giornata | La heatmap delle posizioni |
+| [![Gli schemi di volo](docs/schemi.jpg)](docs/schemi.jpg) | [![Le statistiche](docs/statistiche.jpg)](docs/statistiche.jpg) |
+| Gli schemi di volo: orbite e circuiti riconosciuti, sulla cartina e in elenco | Le statistiche dell'archivio |
 
 > ⚠️ Questo repository contiene **solo il codice sorgente**. Database, log, sessioni, cache e immagini scaricate automaticamente (foto/silhouette/disegni) **non sono inclusi**: vengono creati e popolati automaticamente al primo avvio e durante l'uso normale (vedi [Installazione](#installazione)).
 >
