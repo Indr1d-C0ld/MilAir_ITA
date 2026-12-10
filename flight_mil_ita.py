@@ -526,6 +526,7 @@ SCHEMA_RAGGIO_MAX = 45.0   # NM: oltre non e' piu' "sullo stesso posto"
 SCHEMA_RAGGIO_ORBITA = 10.0  # NM: entro, orbita; oltre, circuito
 SCHEMA_VELOCITA_MIN = 60   # kt: sotto e' un elicottero in hovering o un rullaggio
 SCHEMA_QUOTA_MIN_MIL = 3000  # ft: i circuiti d'addestramento attorno alle basi non contano
+SCHEMA_SALTO_MAX = 900     # kt tra due posizioni di fila: oltre, la traccia mescola piu' velivoli
 
 
 def percorso_ram() -> Optional[str]:
@@ -575,6 +576,13 @@ class Tracce:
             return None
         if any(p[4] is not None and p[4] < SCHEMA_VELOCITA_MIN for p in finestra):
             return None
+        # Un indirizzo fittizio (000001 e simili) e' trasmesso da piu' velivoli
+        # insieme: le loro posizioni alternate sembrano un circuito, ma tra un
+        # punto e il successivo ci sarebbe un salto che nessun aereo puo' fare.
+        for a, b in zip(finestra, finestra[1:]):
+            dt = b[0] - a[0]
+            if dt >= 10 and distanza_nm(a[1], a[2], b[1], b[2]) / (dt / 3600.0) > SCHEMA_SALTO_MAX:
+                return None
         quote = [p[3] for p in finestra if p[3] is not None]
         quota = int(sum(quote) / len(quote)) if quote else None
         if militare and quota is not None and quota < SCHEMA_QUOTA_MIN_MIL:
@@ -619,6 +627,21 @@ class Tracce:
                 volo = self.vivi[ac.hex] = {"i": int(adesso), "u": int(adesso), "int": ac.interest, "p": []}
             t = int(adesso - (ac.seen_pos or 0))
             punti = volo["p"]
+            if punti:
+                ultimo = punti[-1]
+                dt = t - ultimo[0]
+                if dt >= 10 and distanza_nm(ultimo[1], ultimo[2], ac.lat, ac.lon) / (dt / 3600.0) > SCHEMA_SALTO_MAX:
+                    # Salto impossibile: con lo stesso indirizzo (uno fittizio,
+                    # come 000001) sta trasmettendo un altro velivolo. La traccia
+                    # di prima si chiude qui; la nuova si apre solo sopra l'Italia.
+                    del self.vivi[ac.hex]
+                    if len(punti) >= 2:
+                        self.chiuse.append({"hex": ac.hex, "i": volo["i"], "int": volo.get("int"), "p": punti, "c": int(adesso)})
+                    self.cambiato = True
+                    if ac.hex not in dentro:
+                        continue
+                    volo = self.vivi[ac.hex] = {"i": int(adesso), "u": int(adesso), "int": ac.interest, "p": []}
+                    punti = volo["p"]
             volo["u"] = int(adesso)
             if punti:
                 ultimo = punti[-1]
