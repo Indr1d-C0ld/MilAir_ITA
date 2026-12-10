@@ -228,6 +228,8 @@ try {
         .flag-icon { height: 14px; width: auto; vertical-align: middle; margin-right: 4px; }
         .op-logo { height: 13px; width: auto; vertical-align: middle; margin-right: 3px; }
         .operator-badge { display: inline-flex; align-items: center; }
+        /* operatore non letto dal nominativo ma dedotto (regola o storico) */
+        .op-dedotto { margin-left: 3px; opacity: .65; cursor: help; font-size: .9em; }
         .model-photo { height: 26px; width: auto; vertical-align: middle; border-radius: 2px; display: inline-block; margin-right: 4px; }
         .model-drawing { height: 26px; width: auto; vertical-align: middle; border-radius: 2px; display: inline-block; margin-right: 4px; }
         .fdb-photo { height: 26px; width: auto; vertical-align: middle; border-radius: 2px; display: inline-block; margin-right: 4px; }
@@ -651,6 +653,7 @@ try {
                             <?php endif; ?>
                             <?= htmlspecialchars($row['operator']) ?>
                         </a>
+                        <?php if (!empty($row['operator_src'])): ?><span class="op-dedotto" title="<?= htmlspecialchars(operatorOriginLabel($row['operator_src'])) ?>">≈</span><?php endif; ?>
                         <?php if ($canEdit && !$opLogo): ?>
                             <a href="#" class="copy-btn" title="<?= t('Cerca logo operatore ora') ?>" onclick="fetchAssetNow('operator_logo', null, null, this, '<?= htmlspecialchars($row['operator'], ENT_QUOTES) ?>'); return false;">🔄</a>
                         <?php endif; ?>

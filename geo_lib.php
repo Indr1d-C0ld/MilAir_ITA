@@ -241,6 +241,86 @@ function operatorFromCallsign($callsign) {
     return null;
 }
 
+/**
+ * Operatore dove il nominativo non lo dice (nominativi tattici, voli senza
+ * nominativo). Due fonti in piu', in quest'ordine dopo il nominativo ICAO:
+ *  - le regole dell'analista (tabella operator_rules, gestita in rules.php):
+ *    campo + pattern -> codice, come per nazionalita' e note;
+ *  - lo storico dello stesso velivolo: se quell'hex ha volato con nominativi
+ *    ICAO di UN SOLO operatore, e' quello; con piu' operatori diversi non si
+ *    sceglie, la cella resta vuota.
+ */
+const OPERATOR_RULES_SCHEMA = "CREATE TABLE IF NOT EXISTS operator_rules (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    field TEXT NOT NULL,
+    pattern TEXT NOT NULL,
+    operator TEXT NOT NULL,
+    description TEXT
+)";
+const OPERATOR_FIELDS = ['hex', 'callsign', 'reg', 'model_t'];
+
+/** Codice operatore come lo accetta la tabella: 2-4 lettere o cifre, maiuscolo; '' se non valido. */
+function normalizeOperatorCode($code): string {
+    $c = strtoupper(trim((string)$code));
+    return preg_match('/^[A-Z0-9]{2,4}$/', $c) ? $c : '';
+}
+
+/** Regole operatore, dalla piu' recente (vince la prima che corrisponde). */
+function loadOperatorRules(SQLite3 $db): array {
+    $rules = [];
+    try {
+        $res = @$db->query("SELECT field, pattern, operator FROM operator_rules ORDER BY id DESC");
+        while ($res && ($r = $res->fetchArray(SQLITE3_ASSOC))) $rules[] = $r;
+    } catch (Throwable $e) {
+        // tabella assente (rules.php mai aperta dopo l'aggiornamento): nessuna regola
+    }
+    return $rules;
+}
+
+/** hex (minuscolo) => codice, solo per i velivoli il cui storico indica un unico operatore. */
+function loadOperatorHistory(SQLite3 $db): array {
+    $per = [];
+    try {
+        $res = @$db->query("SELECT hex, callsign FROM aircraft_identity WHERE callsign IS NOT NULL AND callsign != ''");
+        while ($res && ($r = $res->fetchArray(SQLITE3_ASSOC))) {
+            $op = operatorFromCallsign($r['callsign']);
+            if ($op !== null) $per[strtolower((string)$r['hex'])][$op] = true;
+        }
+    } catch (Throwable $e) {
+        return [];
+    }
+    $unico = [];
+    foreach ($per as $hex => $ops) if (count($ops) === 1) $unico[$hex] = array_key_first($ops);
+    return $unico;
+}
+
+/**
+ * L'operatore di una riga: [codice o null, origine]. Origine: '' se viene dal
+ * nominativo, 'regola' o 'storico' se e' dedotto (le pagine lo segnalano).
+ */
+function resolveOperator($hex, $callsign, $reg, $model, array $rules, array $storico): array {
+    $op = operatorFromCallsign($callsign);
+    if ($op !== null) return [$op, ''];
+    $valori = ['hex' => $hex, 'callsign' => $callsign, 'reg' => $reg, 'model_t' => $model];
+    foreach ($rules as $rule) {
+        $v = strtoupper(trim((string)($valori[$rule['field']] ?? '')));
+        if ($v !== '' && patternMatch($v, $rule['pattern'])) {
+            $c = normalizeOperatorCode($rule['operator']);
+            if ($c !== '') return [$c, 'regola'];
+        }
+    }
+    $h = strtolower(trim((string)$hex));
+    if (isset($storico[$h])) return [$storico[$h], 'storico'];
+    return [null, ''];
+}
+
+/** La spiegazione da mostrare accanto a un operatore dedotto ('' se non lo e'). */
+function operatorOriginLabel(string $origine): string {
+    if ($origine === 'regola') return t('Operatore assegnato da una regola');
+    if ($origine === 'storico') return t('Operatore dedotto dallo storico di questo velivolo');
+    return '';
+}
+
 /** Percorso web del logo operatore (opflags/CODICE.*), o null se assente. */
 function getOperatorLogo($code) {
     static $memo = [];

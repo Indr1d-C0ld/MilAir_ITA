@@ -306,6 +306,8 @@ function table_load(SQLite3 $db, array $p): array {
     $customRules  = loadCountryRules($db);
     $rowRules     = table_load_rules($db, "SELECT field, pattern, bg_color, bold FROM row_rules");
     $noteRules    = table_load_rules($db, "SELECT field, pattern, note FROM note_rules");
+    $operatorRules   = loadOperatorRules($db);
+    $operatorHistory = loadOperatorHistory($db);
     $markerRules  = table_load_rules($db, "SELECT field, pattern, emoji FROM marker_rules");
 
     $markersData = [];
@@ -363,7 +365,7 @@ function table_load(SQLite3 $db, array $p): array {
         $row['category'] = mapAdsbCategory($row['transponder_category'] ?? null) ?? getAircraftCategory($row['model_t']);
         $row['last_squawk'] = trim($row['last_squawk'] ?? '');
         $row['squawk_is_emergency'] = isset(EMERGENCY_SQUAWKS[$row['last_squawk']]);
-        $row['operator'] = operatorFromCallsign($row['callsign'] ?? '');
+        [$row['operator'], $row['operator_src']] = resolveOperator($row['hex'], $row['callsign'] ?? '', $row['reg'] ?? '', $row['model_t'] ?? '', $operatorRules, $operatorHistory);
 
         $autoNotes = [];
         foreach ($noteRules as $rule) {

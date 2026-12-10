@@ -85,7 +85,7 @@ if ($a) {
     }
 
     $paese = getCountryCode($a['hex'], $a['reg'], $a['callsign'], loadCountryRules($db));
-    $operatore = operatorFromCallsign($a['callsign'] ?? '');
+    [$operatore, $operatoreOrigine] = resolveOperator($a['hex'], $a['callsign'] ?? '', $a['reg'] ?? '', $a['model_t'] ?? '', loadOperatorRules($db), loadOperatorHistory($db));
     $logoOperatore = $operatore ? getOperatorLogo($operatore) : null;
     $rarita = $a['rarity'] ?: 'Common';
     $squawk = trim((string)($a['squawk'] ?? ''));
@@ -264,7 +264,7 @@ $e = fn($s) => htmlspecialchars((string)$s);
         <?= getFlagHtml($paese) ?>
         <?php if ($operatore): ?>
             <a href="index.php?<?= http_build_query(['operator' => $operatore]) ?>" title="<?= t("Tutti i contatti dell'operatore %s", $e($operatore)) ?>">
-                <?php if ($logoOperatore): ?><img src="<?= $e($logoOperatore) ?>" class="op-logo" alt=""><?php endif; ?> <?= $e($operatore) ?></a>
+                <?php if ($logoOperatore): ?><img src="<?= $e($logoOperatore) ?>" class="op-logo" alt=""><?php endif; ?> <?= $e($operatore) ?></a><?php if ($operatoreOrigine): ?><span title="<?= $e(operatorOriginLabel($operatoreOrigine)) ?>" style="opacity:.65;cursor:help;margin-left:3px">≈</span><?php endif; ?>
         <?php endif; ?>
         <span class="rarity-<?= $e($rarita) ?>"><?= $e($rarita) ?></span>
         <?php if (!empty($a['interest'])): ?><span class="distintivo-interesse" title="<?= t('Volo d\'interesse: non militare per adsb.fi, seguito per scelta') ?>">◆ <?= $e($a['interest']) ?></span><?php endif; ?>

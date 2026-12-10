@@ -116,11 +116,15 @@ try {
     $countryLabels = array_keys($countryCounts);
     $countryValues = array_values($countryCounts);
 
-    // 7b. Classifica Forze Aeree/Compagnie (codice operatore a 3 lettere derivato dal callsign)
+    // 7b. Classifica Forze Aeree/Compagnie (codice operatore: dal callsign, da una regola o dallo storico)
     $operatorCounts = [];
-    $res = $db->query("SELECT callsign FROM aircraft WHERE callsign IS NOT NULL AND callsign != ''");
+    // anche gli operatori dedotti da regole e storico, come in tabella: cosi' il
+    // numero qui e le righe che si aprono con un clic coincidono nel criterio
+    $operatorRules = loadOperatorRules($db);
+    $operatorHistory = loadOperatorHistory($db);
+    $res = $db->query("SELECT hex, callsign, reg, model_t FROM aircraft");
     while ($row = $res->fetchArray(SQLITE3_ASSOC)) {
-        $op = operatorFromCallsign($row['callsign']);
+        [$op] = resolveOperator($row['hex'], $row['callsign'] ?? '', $row['reg'] ?? '', $row['model_t'] ?? '', $operatorRules, $operatorHistory);
         if ($op !== null) {
             $operatorCounts[$op] = ($operatorCounts[$op] ?? 0) + 1;
         }

@@ -44,6 +44,7 @@ $db->exec("CREATE TABLE IF NOT EXISTS alert_rules (
 )");
 
 $db->exec(INTEREST_RULES_SCHEMA); // voli d'interesse (geo_lib.php)
+$db->exec(OPERATOR_RULES_SCHEMA); // operatore dove il nominativo non lo dice (geo_lib.php)
 
 // Migrazione: aggiunge la colonna "description" (annotazione libera sulla regola) se assente
 function ensureColumn(SQLite3 $db, $table, $column, $definition) {
@@ -68,6 +69,7 @@ $allowedFields = [
     'marker_rules'  => ['hex', 'callsign', 'reg', 'model_t', 'squawk'],
     'alert_rules'   => ['hex', 'callsign', 'reg', 'model_t'],
     'interest_rules' => INTEREST_FIELDS,
+    'operator_rules' => OPERATOR_FIELDS,
 ];
 
 // Gestione POST
@@ -170,6 +172,33 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     } elseif (isset($_POST['delete_note'])) {
         $id = (int)($_POST['id'] ?? 0);
         $db->exec("DELETE FROM note_rules WHERE id = " . $id);
+    } elseif (isset($_POST['add_operator']) || isset($_POST['edit_operator'])) {
+        $id = (int)($_POST['id'] ?? 0);
+        $field = $_POST['operator_field'] ?? '';
+        $pattern = normalize_rule_pattern($field, $_POST['operator_pattern'] ?? '') ?? '';
+        $code = normalizeOperatorCode($_POST['operator_code'] ?? '');
+        $description = trim($_POST['operator_description'] ?? '');
+        if (!in_array($field, $allowedFields['operator_rules'], true) || $pattern === '' || $code === '') {
+            header('Location: rules.php?msgtype=error&msg=' . urlencode('Regola operatore non salvata: servono campo, pattern e un codice di 2-4 lettere o cifre.') . '#operatori');
+            exit;
+        }
+        if (isset($_POST['edit_operator']) && $id > 0) {
+            $stmt = $db->prepare("UPDATE operator_rules SET field = ?, pattern = ?, operator = ?, description = ? WHERE id = ?");
+            $stmt->bindValue(5, $id);
+        } else {
+            $stmt = $db->prepare("INSERT INTO operator_rules (field, pattern, operator, description) VALUES (?, ?, ?, ?)");
+        }
+        $stmt->bindValue(1, $field);
+        $stmt->bindValue(2, $pattern);
+        $stmt->bindValue(3, $code);
+        $stmt->bindValue(4, $description !== '' ? $description : null);
+        $stmt->execute();
+        header('Location: rules.php#operatori');
+        exit;
+    } elseif (isset($_POST['delete_operator'])) {
+        $db->exec("DELETE FROM operator_rules WHERE id = " . (int)($_POST['id'] ?? 0));
+        header('Location: rules.php#operatori');
+        exit;
     } elseif (isset($_POST['add_marker'])) {
         $field = $_POST['marker_field'] ?? '';
         $pattern = normalize_rule_pattern($field, $_POST['marker_pattern'] ?? '') ?? '';
@@ -285,6 +314,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                     'marker_rules'  => ['required' => ['field', 'pattern', 'emoji'], 'optional' => ['description']],
                     'alert_rules'   => ['required' => ['field', 'pattern'], 'optional' => ['description']],
                     'interest_rules' => ['required' => ['field', 'pattern', 'label'], 'optional' => ['description', 'enabled', 'notify']],
+                    'operator_rules' => ['required' => ['field', 'pattern', 'operator'], 'optional' => ['description']],
                 ];
                 $imported = 0;
                 $skipped = 0;
@@ -307,6 +337,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                             if ($valid) {
                                 $entry['pattern'] = normalize_rule_pattern($entry['field'], $entry['pattern'] ?? '') ?? '';
                                 if (isset($entry['country_code'])) $entry['country_code'] = strtoupper(trim((string)$entry['country_code']));
+                                if ($table === 'operator_rules') $entry['operator'] = normalizeOperatorCode($entry['operator'] ?? '');
                                 if (array_key_exists('bg_color', $entry)) $entry['bg_color'] = normalize_rule_color($entry['bg_color']);
                                 if (isset($entry['bold'])) $entry['bold'] = $entry['bold'] ? 1 : 0;
                                 foreach (['enabled', 'notify'] as $k) { if (isset($entry[$k])) $entry[$k] = $entry[$k] ? 1 : 0; }
@@ -357,6 +388,7 @@ $countryRules = $db->query("SELECT * FROM country_rules ORDER BY id DESC");
 $rowRules = $db->query("SELECT * FROM row_rules ORDER BY id DESC");
 $noteRules = $db->query("SELECT * FROM note_rules ORDER BY id DESC");
 $markerRules = $db->query("SELECT * FROM marker_rules ORDER BY id DESC");
+$operatorRulesList = $db->query("SELECT * FROM operator_rules ORDER BY id DESC");
 $alertRules = $db->query("SELECT * FROM alert_rules ORDER BY id DESC");
 $interestRules = [];
 $resI = $db->query("SELECT * FROM interest_rules ORDER BY label COLLATE NOCASE, id");
@@ -797,6 +829,84 @@ function getFlagEmoji($code) {
                             </label>
                             <label>Annotazione:
                                 <input type="text" name="note_description" value="<?= htmlspecialchars($rule['description'] ?? '') ?>">
+                            </label>
+                            <button type="submit">💾 Salva</button>
+                            <button type="button" onclick="toggleEditRow('<?= $rowId ?>')">Annulla</button>
+                        </form>
+                    </td>
+                </tr>
+            <?php endwhile; ?>
+            </tbody>
+        </table>
+    </div>
+
+    <h3 id="operatori">Regole per l'Operatore</h3>
+    <p>L'operatore si legge dal nominativo quando ha la forma «tre lettere + cifre» (<code>IAM1495</code> → IAM). Dove non basta
+       (nominativi tattici, voli senza nominativo) valgono queste regole e, in mancanza, lo storico dello stesso velivolo
+       quando indica un solo operatore. In tabella un operatore dedotto ha accanto il segno <code>≈</code>.
+       Il codice è di 2-4 lettere o cifre: è anche il nome del file del logo in <code>opflags/</code>.
+       Vince la regola più recente. Puoi usare <code>*</code> come jolly, oppure un intervallo <code>BASSO - ALTO</code>.</p>
+    <form method="post" class="filter-bar">
+        <?= csrf_field() ?>
+        <input type="hidden" name="add_operator" value="1">
+        <label>Campo:
+            <select name="operator_field">
+                <option value="callsign">Callsign</option>
+                <option value="hex">HEX</option>
+                <option value="reg">Reg</option>
+                <option value="model_t">Modello</option>
+            </select>
+        </label>
+        <label>Prefisso/Pattern/Intervallo: <input type="text" name="operator_pattern" required></label>
+        <label>Codice operatore: <input type="text" name="operator_code" maxlength="4" size="5" required></label>
+        <label>Annotazione (opzionale): <input type="text" name="operator_description"></label>
+        <button type="submit">Aggiungi</button>
+    </form>
+
+    <div class="rules-table-container">
+        <table>
+            <thead><tr><th>ID</th><th>Campo</th><th>Prefisso/Intervallo</th><th>Operatore</th><th>Annotazione</th><th></th></tr></thead>
+            <tbody>
+            <?php while ($rule = $operatorRulesList->fetchArray(SQLITE3_ASSOC)):
+                $rowId = 'operator-' . $rule['id']; ?>
+                <tr id="view-<?= $rowId ?>">
+                    <td><?= $rule['id'] ?></td>
+                    <td><?= htmlspecialchars($rule['field']) ?></td>
+                    <td><?= htmlspecialchars($rule['pattern']) ?></td>
+                    <td><?= htmlspecialchars($rule['operator']) ?></td>
+                    <td><?= htmlspecialchars($rule['description'] ?? '') ?></td>
+                    <td class="actions-cell">
+                        <button type="button" class="btn" onclick="toggleEditRow('<?= $rowId ?>')">✏️</button>
+                        <form method="post" onsubmit="return confirm('Eliminare la regola?');">
+                            <?= csrf_field() ?>
+                            <input type="hidden" name="delete_operator" value="1">
+                            <input type="hidden" name="id" value="<?= $rule['id'] ?>">
+                            <button type="submit" class="btn">✖</button>
+                        </form>
+                    </td>
+                </tr>
+                <tr id="edit-<?= $rowId ?>" class="edit-row">
+                    <td colspan="6">
+                        <form method="post">
+                            <?= csrf_field() ?>
+                            <input type="hidden" name="edit_operator" value="1">
+                            <input type="hidden" name="id" value="<?= $rule['id'] ?>">
+                            <label>Campo:
+                                <select name="operator_field">
+                <option value="callsign" <?= $rule['field'] === 'callsign' ? 'selected' : '' ?>>Callsign</option>
+                <option value="hex" <?= $rule['field'] === 'hex' ? 'selected' : '' ?>>HEX</option>
+                <option value="reg" <?= $rule['field'] === 'reg' ? 'selected' : '' ?>>Reg</option>
+                <option value="model_t" <?= $rule['field'] === 'model_t' ? 'selected' : '' ?>>Modello</option>
+                                </select>
+                            </label>
+                            <label>Prefisso/Pattern/Intervallo:
+                                <input type="text" name="operator_pattern" value="<?= htmlspecialchars($rule['pattern']) ?>" required>
+                            </label>
+                            <label>Codice operatore:
+                                <input type="text" name="operator_code" maxlength="4" size="5" value="<?= htmlspecialchars($rule['operator']) ?>" required>
+                            </label>
+                            <label>Annotazione:
+                                <input type="text" name="operator_description" value="<?= htmlspecialchars($rule['description'] ?? '') ?>">
                             </label>
                             <button type="submit">💾 Salva</button>
                             <button type="button" onclick="toggleEditRow('<?= $rowId ?>')">Annulla</button>

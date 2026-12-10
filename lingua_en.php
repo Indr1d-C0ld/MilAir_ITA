@@ -194,6 +194,8 @@ return [
     'Operatore' => 'Operator',
     'Squawk' => 'Squawk',
     'Foto reale' => 'Actual photo',
+    'Operatore assegnato da una regola' => 'Operator assigned by a rule',
+    'Operatore dedotto dallo storico di questo velivolo' => 'Operator inferred from this aircraft\'s history',
     'Foto reale di %s su %s' => 'Actual photo of %s on %s',
     'Foto modello' => 'Model photo',
     'Disegno tecnico' => 'Technical drawing',

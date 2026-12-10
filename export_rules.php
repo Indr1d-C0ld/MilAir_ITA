@@ -63,6 +63,7 @@ $export = [
     'marker_rules'  => fetchRulesTable($db, 'marker_rules'),
     'alert_rules'   => fetchRulesTable($db, 'alert_rules'),
     'interest_rules' => fetchRulesTable($db, 'interest_rules'),
+    'operator_rules' => fetchRulesTable($db, 'operator_rules'),
 ];
 
 header('Content-Type: application/json; charset=utf-8');
