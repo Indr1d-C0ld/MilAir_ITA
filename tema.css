@@ -262,6 +262,9 @@ tr:hover td, .contacts-table tbody tr:hover td { background-color: rgba(92,200,2
    testo scuro perche' resti leggibile su quei colori */
 tr[style*="background"] td, tr[style*="background"] td a { color: #0b1620 !important; }
 tr[style*="background"]:hover td { background-color: transparent !important; filter: brightness(1.06); }
+/* index.php da' alla riga Mythic un rosa chiaro pensato per il vecchio tema: sotto
+   il velo qui sotto restava visibile e il testo chiaro non si leggeva piu' */
+tr.mythic-row { background-color: transparent !important; }
 tr.mythic-row td { background: rgba(255,77,109,.09) !important; }
 tr.mythic-row td:first-child { box-shadow: inset 3px 0 0 var(--r-mythic); }
 
