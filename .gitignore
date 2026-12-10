@@ -4,6 +4,7 @@ geo_secrets.php
 map_secrets.php
 telegram_secrets.php
 ai_secrets.php
+planespotters_secrets.php
 
 # === Configurazione Apache specifica del deployment ===
 # Il .htaccess reale puo' contenere eccezioni legate all'host (es. l'origine

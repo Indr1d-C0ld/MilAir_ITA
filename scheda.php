@@ -9,6 +9,7 @@
 require_once __DIR__ . '/percorsi.php';
 require_once __DIR__ . '/auth.php';
 require_once __DIR__ . '/geo_lib.php';
+require_once __DIR__ . '/ps_lib.php';
 auth_bootstrap();
 
 const SCHEDA_TZ = 'Europe/Rome';
@@ -111,6 +112,10 @@ if ($a) {
         t('Silhouette')              => scheda_immagine('silhouettes', $modello, ['bmp', 'png', 'svg', 'gif']),
         t('Disegno tecnico')         => scheda_immagine('drawings', $modello, ['jpg']),
     ]);
+
+    // Senza una foto locale si chiede a Planespotters.net (ps_lib.php): l'immagine
+    // la carica il browser da loro, con link alla pagina e nome del fotografo
+    $fotoPs = isset($immagini[t('Foto di questo velivolo')]) ? null : ps_foto($hex);
 
     // Registrazioni: numeri d'insieme, e le piu' recenti
     $colPruaEv = colonna_disponibile($db, 'events', 'track') ? 'track' : 'NULL';
@@ -354,10 +359,13 @@ $e = fn($s) => htmlspecialchars((string)$s);
       </div>
 
       <div>
-        <?php if ($immagini): ?>
+        <?php if ($immagini || $fotoPs): ?>
         <div class="riquadro">
             <h3><?= t('Immagini') ?></h3>
             <div class="immagini">
+                <?php if ($fotoPs): ?>
+                    <figure><a href="<?= $e($fotoPs['link']) ?>" target="_blank" rel="noopener"><img src="<?= $e($fotoPs['thumb_large']) ?>" class="model-photo" alt="<?= $e(t('Foto di questo velivolo')) ?>"></a><figcaption><?= $e(t('Foto di questo velivolo')) ?> · © <?= $e($fotoPs['fotografo'] ?: 'Planespotters.net') ?> · <a href="<?= $e($fotoPs['link']) ?>" target="_blank" rel="noopener">Planespotters.net</a></figcaption></figure>
+                <?php endif; ?>
                 <?php foreach ($immagini as $didascalia => $src): $classe = strpos($src, 'silhouettes/') === 0 ? 'model-silhouette' : (strpos($src, 'drawings/') === 0 ? 'model-drawing' : 'model-photo'); ?>
                     <figure><a href="<?= $e($src) ?>" target="_blank"><img src="<?= $e($src) ?>" class="<?= $classe ?>" alt="<?= $e($didascalia) ?>"></a><figcaption><?= $e($didascalia) ?></figcaption></figure>
                 <?php endforeach; ?>

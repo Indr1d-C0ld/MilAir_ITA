@@ -44,6 +44,8 @@ define('FLAGS_DIR', __DIR__ . '/flags');
 define('PHOTOS_DIR', __DIR__ . '/photos');
 define('DRAWINGS_DIR', __DIR__ . '/drawings');
 define('FDBPHOTOS_DIR', __DIR__ . '/fdbphotos');
+require_once __DIR__ . '/ps_lib.php';   // foto da Planespotters.net dove manca quella locale
+$psAttivo = ps_attivo();
 define('OPFLAGS_DIR', __DIR__ . '/opflags');
 /**
  * Restituisce il percorso web (relativo) della silhouette se esiste in locale.
@@ -230,6 +232,10 @@ try {
         .model-drawing { height: 26px; width: auto; vertical-align: middle; border-radius: 2px; display: inline-block; margin-right: 4px; }
         .fdb-photo { height: 26px; width: auto; vertical-align: middle; border-radius: 2px; display: inline-block; margin-right: 4px; }
         .thumb-col { text-align: center; }
+        /* Foto da Planespotters.net: il nome del fotografo sta sotto la miniatura, come chiedono le sue condizioni */
+        .ps-foto { display: inline-flex; flex-direction: column; align-items: center; line-height: 1; vertical-align: middle; }
+        .ps-foto .fdb-photo { margin-right: 0; }
+        .ps-credito { font-size: 8.5px; max-width: 96px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; opacity: .75; margin-top: 1px; }
         /* Righe a altezza fissa e compatta: solo per la tabella principale dei
            contatti (.contacts-table), non tocca le altre tabelle del portale
            che condividono le regole generiche di style.css. */
@@ -685,7 +691,10 @@ try {
                         <a href="<?= htmlspecialchars($fdbPhotoPath) ?>" target="_blank" title="<?= t('Foto reale di %s', htmlspecialchars($row['hex'])) ?>">
                             <img src="<?= htmlspecialchars($fdbPhotoPath) ?>" class="fdb-photo thumb-zoomable" alt="<?= htmlspecialchars($row['hex']) ?>">
                         </a>
-                    <?php elseif ($canEdit): ?>
+                    <?php else: ?>
+                        <?php if ($psAttivo): ?><span class="ps-attesa" data-hex="<?= htmlspecialchars(strtoupper($row['hex'])) ?>"></span><?php endif; ?>
+                    <?php endif; ?>
+                    <?php if (!$fdbPhotoPath && $canEdit): ?>
                         <a href="#" class="copy-btn" title="<?= t('Cerca foto reale ora') ?>" onclick="fetchAssetNow('fdb_photo', '<?= htmlspecialchars($row['hex'], ENT_QUOTES) ?>', null, this); return false;">🔄</a>
                     <?php endif; ?>
                 </td>
@@ -1068,6 +1077,51 @@ try {
         setAutoRefresh(select.value);
     });
 
+    // Foto reali da Planespotters.net per le righe senza foto locale. Si
+    // chiedono solo per le righe che entrano nello schermo, poche alla volta;
+    // l'immagine la carica il browser dal loro indirizzo, la miniatura porta
+    // alla pagina della foto e sotto c'e' il nome del fotografo (condizioni
+    // d'uso dell'API: vedi ps_lib.php).
+    (function() {
+        var attese = document.querySelectorAll('.ps-attesa');
+        if (!attese.length || !('IntersectionObserver' in window)) return;
+        var TITOLO = <?= json_encode(t('Foto reale di %s su Planespotters.net'), JSON_HEX_TAG | JSON_HEX_AMP) ?>;
+        var coda = [], inCorso = 0;
+        function mostra(el, f) {
+            var box = document.createElement('span'); box.className = 'ps-foto';
+            var a = document.createElement('a'); a.href = f.link; a.target = '_blank'; a.rel = 'noopener';
+            a.title = TITOLO.replace('%s', el.dataset.hex);
+            var img = document.createElement('img'); img.src = f.thumb; img.dataset.zoom = f.thumb_large;
+            img.className = 'fdb-photo thumb-zoomable'; img.alt = el.dataset.hex; img.referrerPolicy = 'strict-origin-when-cross-origin';
+            a.appendChild(img); box.appendChild(a);
+            var c = document.createElement('span'); c.className = 'ps-credito';
+            c.textContent = '© ' + (f.fotografo || 'Planespotters.net'); c.title = c.textContent + ' · Planespotters.net';
+            box.appendChild(c);
+            var cerca = el.parentNode.querySelector('.copy-btn'); if (cerca) cerca.remove();
+            el.replaceWith(box);
+        }
+        function avanti() {
+            while (inCorso < 3 && coda.length) {
+                (function(el) {
+                    inCorso++;
+                    fetch('foto_ps.php?hex=' + encodeURIComponent(el.dataset.hex), {credentials: 'same-origin'})
+                        .then(function(r) { return r.ok ? r.json() : {}; })
+                        .then(function(d) { if (d && d.foto && d.foto.thumb && d.foto.link) mostra(el, d.foto); })
+                        .catch(function() {})
+                        .then(function() { inCorso--; avanti(); });
+                })(coda.shift());
+            }
+        }
+        var oss = new IntersectionObserver(function(voci) {
+            voci.forEach(function(v) {
+                if (!v.isIntersecting) return;
+                oss.unobserve(v.target); coda.push(v.target);
+            });
+            avanti();
+        }, {rootMargin: '200px'});
+        attese.forEach(function(el) { oss.observe(el); });
+    })();
+
     // Anteprima ingrandita delle miniature (.thumb-zoomable) al passaggio del
     // mouse: un unico overlay position:fixed riusato per tutte, spostato con
     // il cursore. Delegato su .table-scroll invece che per singola immagine,
@@ -1080,7 +1134,7 @@ try {
         scrollWrap.addEventListener('mouseover', function(e) {
             var img = e.target.closest('.thumb-zoomable');
             if (!img) return;
-            preview.src = img.src;
+            preview.src = img.dataset.zoom || img.src;
             preview.style.display = 'block';
         });
         scrollWrap.addEventListener('mousemove', function(e) {

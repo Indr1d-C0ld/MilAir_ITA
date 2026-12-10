@@ -114,6 +114,8 @@ Tutti e due vengono creati automaticamente (schema `CREATE TABLE IF NOT EXISTS`)
 
 La colonna **Foto reale** mostra solo fotografie dell'esemplare: si prende quella che la pagina FlightDB del velivolo collega esplicitamente, e si scarta tutto ciò che non è una fotografia JPEG di dimensioni sensate (bandiere, sagome generiche, segnaposto). Se FlightDB non collega una foto la cella resta vuota: meglio nessuna immagine che una sbagliata. Il giro notturno ricontrolla anche i file già scaricati e toglie da sé quelli che non passano la regola.
 
+Dove una foto locale manca, la può fornire **Planespotters.net** (facoltativo: si accende copiando [`planespotters_secrets.php.example`](planespotters_secrets.php.example) in `planespotters_secrets.php` e indicando un contatto). L'integrazione segue le [condizioni d'uso della sua API](https://www.planespotters.net/photo/api): il server chiede solo l'indirizzo della foto, presentandosi con nome e contatto, e lo tiene in RAM al massimo 24 ore; l'immagine non viene mai salvata né ridistribuita, la carica il browser di chi guarda direttamente da Planespotters; ogni miniatura porta alla pagina della foto e ha sotto il nome del fotografo. Le richieste partono solo per le righe che entrano nello schermo, solo per hex presenti nel database, e con un tetto orario complessivo.
+
 ## Struttura del progetto
 
 ```
@@ -128,6 +130,7 @@ La colonna **Foto reale** mostra solo fotografie dell'esemplare: si prende quell
 ├── fetch_notams.php                                         → NOTAM per la mappa
 ├── geo_lib.php                                              → nazionalità, operatore e pattern matching (definizioni canoniche, usate da tutte le pagine)
 ├── fdb_lib.php                                              → la regola unica per la «foto reale» da FlightDB: solo fotografie dell'esemplare, mai bandiere o sagome
+├── ps_lib.php, foto_ps.php                                  → foto reali da Planespotters.net dove manca quella locale: solo il JSON dell'API in RAM per 24 ore, le immagini le carica il browser
 ├── table_lib.php                                            → pipeline condivisa della tabella contatti (filtri, regole, ordinamento): la usano index.php ed export.php
 ├── diary.php, diary_lib.php, diary_build.php, ai_lib.php    → Diario di bordo (digest giornaliero, pubblicazione, sintesi IA locale opzionale)
 ├── satellite_tile.php, weather_tile.php                     → proxy server-side per i layer mappa opzionali (con limite per IP e cache a scadenza)
@@ -249,6 +252,7 @@ Misure di sicurezza implementate:
 - **Confini geografici**: [Natural Earth](https://www.naturalearthdata.com/) (dominio pubblico)
 - **Foto e disegni tecnici velivoli**: [doc8643.com](https://doc8643.com)
 - **Silhouette e foto contatti reali**: [flightdb.net](https://www.flightdb.net)
+- **Foto dei contatti senza foto locale** (facoltativo): [Planespotters.net](https://www.planespotters.net), tramite la sua API pubblica; le foto restano dei rispettivi fotografi, citati accanto a ogni immagine
 - **NOTAM Italia**: [notaminfo.com](https://notaminfo.com)
 - **Bandiere nazionali**: set di icone SVG per codice ISO 3166
 - **Loghi operatore/forza aerea**: [VRS OperatorFlags](https://github.com/rikgale/VRSOperatorFlags) (GPL-3.0)

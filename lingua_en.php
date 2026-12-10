@@ -194,6 +194,7 @@ return [
     'Operatore' => 'Operator',
     'Squawk' => 'Squawk',
     'Foto reale' => 'Actual photo',
+    'Foto reale di %s su Planespotters.net' => 'Actual photo of %s on Planespotters.net',
     'Foto modello' => 'Model photo',
     'Disegno tecnico' => 'Technical drawing',
     'Ultima pos.' => 'Last pos.',

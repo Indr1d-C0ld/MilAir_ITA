@@ -55,7 +55,7 @@
 
 # Nega l'accesso diretto ai file contenenti le API key (mai serviti al browser,
 # usati solo lato server via require_once)
-<FilesMatch "^(map_secrets|ai_secrets|telegram_secrets)\.php$">
+<FilesMatch "^(map_secrets|ai_secrets|telegram_secrets|planespotters_secrets)\.php$">
     Require all denied
 </FilesMatch>
 
@@ -95,7 +95,7 @@ RewriteRule ^cache/ - [F,L]
 # Oggi restituiscono una pagina vuota (non producono output), quindi non c'è una
 # fuga di dati: negarle è difesa in profondità, perché un errore futuro in una di
 # esse potrebbe altrimenti diventare visibile all'esterno.
-<FilesMatch "^(auth|percorsi|geo_lib|diary_lib|ai_lib|table_lib|lingua_lib|lingua_en|fdb_lib)\.php$">
+<FilesMatch "^(auth|percorsi|geo_lib|diary_lib|ai_lib|table_lib|lingua_lib|lingua_en|fdb_lib|ps_lib)\.php$">
     Require all denied
 </FilesMatch>
 <Files "crontab.txt">
