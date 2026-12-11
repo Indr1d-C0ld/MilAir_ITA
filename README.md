@@ -14,6 +14,8 @@ Il progetto è nato come strumento "per aeroappassionati" (spotting/monitoraggio
 | Il diario: la sintesi di una giornata | La heatmap delle posizioni |
 | [![Gli schemi di volo](docs/schemi.jpg)](docs/schemi.jpg) | [![Le statistiche](docs/statistiche.jpg)](docs/statistiche.jpg) |
 | Gli schemi di volo: orbite e circuiti riconosciuti, sulla cartina e in elenco | Le statistiche dell'archivio |
+| [![La watchlist in tabella](docs/watchlist.jpg)](docs/watchlist.jpg) | [![La watchlist sulla mappa](docs/watchlist-mappa.jpg)](docs/watchlist-mappa.jpg) |
+| La watchlist: ogni contatto con la sua natura, voli di Stato o intelligence | Sulla mappa: cerchio tratteggiato per i militari in elenco, rombo per i civili |
 
 > ⚠️ Questo repository contiene **solo il codice sorgente**. Database, log, sessioni, cache e immagini scaricate automaticamente (foto/silhouette/disegni) **non sono inclusi**: vengono creati e popolati automaticamente al primo avvio e durante l'uso normale (vedi [Installazione](#installazione)).
 >
@@ -223,6 +225,7 @@ Il logger registra i contatti e, dopo ogni registrazione, lancia `update_rarity.
 | ogni 3 ore (al minuto 25) | `fetch_notams.php` | aggiorna i NOTAM per l'overlay mappa (scrive solo quelli cambiati) |
 | ogni notte alle 00:15 | `diary_build.php --publish --quiet` | calcola e pubblica la voce di Diario di ieri; pota i dati di servizio di `auth.db` |
 | ogni notte alle 04:30 | `download_silhouettes.php`, `download_photos.php`, `download_drawings.php` | scaricano gli asset visivi mancanti, uno dopo l'altro a priorità minima |
+| a scelta, una volta a settimana | `importa_watchlist.php lista.csv` | riallinea la watchlist dei velivoli non militari a un elenco aggiornato (la prima volta con `--attiva`; `--prova` mostra cosa cambierebbe) |
 | la domenica alle 04:50 | `download_opflags.php` | aggiorna i loghi operatore/forza aerea (VRS OperatorFlags) |
 
 ## Ruoli utente e sicurezza
@@ -255,6 +258,7 @@ Misure di sicurezza implementate:
 - **Confini geografici**: [Natural Earth](https://www.naturalearthdata.com/) (dominio pubblico)
 - **Foto e disegni tecnici velivoli**: [doc8643.com](https://doc8643.com)
 - **Silhouette**: [flightdb.net](https://www.flightdb.net)
+- **Watchlist** (facoltativo): nessun elenco incluso; lo script di importazione legge quelli derivati da [plane-alert-db](https://github.com/sdr-enthusiasts/plane-alert-db) (licenza ODbL, da citare)
 - **Foto reali dei contatti** (facoltativo): [Planespotters.net](https://www.planespotters.net) e [Airport-Data.com](https://airport-data.com), tramite le loro API pubbliche; le foto restano dei rispettivi fotografi, citati sotto ogni immagine
 - **NOTAM Italia**: [notaminfo.com](https://notaminfo.com)
 - **Bandiere nazionali**: set di icone SVG per codice ISO 3166
