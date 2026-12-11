@@ -13,6 +13,7 @@
 // Richiede geo_lib.php (nazionalità, operatore, patternMatch).
 
 require_once __DIR__ . '/geo_lib.php';
+require_once __DIR__ . '/watchlist_lib.php';
 
 const TABLE_TZ = 'Europe/Rome';
 
@@ -97,6 +98,9 @@ function table_params(array $get): array {
         'geofilter'     => $get['geofilter'] ?? '',
         // '' tutti, 'mil' solo militari, 'int' solo voli d'interesse
         'tipo'          => tipo_contatti($get['tipo'] ?? ''),
+        // 'lista:NOME': una sola lista d'interesse (vedi watchlist_lib.php)
+        'in_watchlist'  => ($get['tipo'] ?? '') === 'wl',   // d'interesse, o militari in watchlist
+        'lista'         => str_starts_with((string)($get['tipo'] ?? ''), 'lista:') ? mb_substr(substr($get['tipo'], 6), 0, 40) : '',
     ];
 
     $today = new DateTime('today', new DateTimeZone(TABLE_TZ));
@@ -306,6 +310,7 @@ function table_load(SQLite3 $db, array $p): array {
     $customRules  = loadCountryRules($db);
     $rowRules     = table_load_rules($db, "SELECT field, pattern, bg_color, bold FROM row_rules");
     $noteRules    = table_load_rules($db, "SELECT field, pattern, note FROM note_rules");
+    $watchlist = watchlist_mappa($db);
     $operatorRules   = loadOperatorRules($db);
     $operatorHistory = loadOperatorHistory($db, $operatorRules);
     $markerRules  = table_load_rules($db, "SELECT field, pattern, emoji FROM marker_rules");
@@ -367,6 +372,9 @@ function table_load(SQLite3 $db, array $p): array {
         $row['squawk_is_emergency'] = isset(EMERGENCY_SQUAWKS[$row['last_squawk']]);
         [$row['operator'], $row['operator_src']] = resolveOperator($row['hex'], $row['callsign'] ?? '', $row['reg'] ?? '', $row['model_t'] ?? '', $operatorRules, $operatorHistory);
 
+        // Militare per adsb.fi, ma in watchlist: si dice a quale gruppo appartiene
+        $row['watch'] = $row['interest'] === null ? watchlist_di($watchlist, $row['hex'], $row['reg']) : null;
+
         $autoNotes = [];
         foreach ($noteRules as $rule) {
             $v = table_rule_field_value($rule, $row);
@@ -415,6 +423,8 @@ function table_load(SQLite3 $db, array $p): array {
         if ($p['manual'] !== '' && empty($row['has_override'])) continue;
         if ($p['tipo'] === 'mil' && $row['interest'] !== null) continue;
         if ($p['tipo'] === 'int' && $row['interest'] === null) continue;
+        if ($p['lista'] !== '' && $row['interest'] !== $p['lista'] && ($row['watch']['lista'] ?? null) !== $p['lista']) continue;
+        if ($p['in_watchlist'] && $row['interest'] === null && !$row['watch']) continue;
         if ($p['squawk_filter'] !== '') {
             if ($p['squawk_filter'] === 'emergency' ? empty($row['squawk_is_emergency']) : $row['last_squawk'] !== $p['squawk_filter']) continue;
         }

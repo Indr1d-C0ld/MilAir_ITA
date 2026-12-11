@@ -380,6 +380,9 @@ body.pagina-mappa .hex-filter-banner { top: calc(var(--altezza-testata, 120px) +
     font: 700 9.5px/1.3 var(--mono); letter-spacing: .06em; text-transform: uppercase; white-space: nowrap;
     vertical-align: middle;
 }
+/* Militari che stanno nella watchlist: stesso distintivo, tratteggiato, nel colore del gruppo */
+.distintivo-mil { border-style: dashed; border-color: var(--lista, var(--ciano)); color: var(--lista, var(--ciano)) !important; }
+a.distintivo-interesse { text-decoration: none; }
 .contatto.interesse svg { filter: drop-shadow(0 0 4px rgba(92,200,255,.9)); }
 
 /* Telefono, telefono in orizzontale, riquadri stretti dell'app: alla cartina

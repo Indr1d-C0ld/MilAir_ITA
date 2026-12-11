@@ -1,5 +1,6 @@
 <?php
 require_once __DIR__ . '/geo_lib.php';
+require_once __DIR__ . '/watchlist_lib.php';
 // diary_lib.php - "Diario di bordo": sintesi giornaliera dei contatti.
 //
 // Ogni giorno (fuso Europe/Rome) ha una riga in diary_days (dentro events.db):
@@ -84,6 +85,7 @@ function diary_build_digest(SQLite3 $db, string $day): array {
     // una sezione a parte, calcolata prima di restringere l'ambito.
     $interesse = diary_interesse($db, $a, $b);
     $schemi = diary_schemi($db, $a, $b);
+    $inWatchlist = diary_watchlist($db, $a, $b);
     ambito_contatti($db, 'mil');
 
     // Regole personalizzate di nazionalità (stessa fonte di index.php/stats.php)
@@ -276,7 +278,28 @@ function diary_build_digest(SQLite3 $db, string $day): array {
         // schemi di volo riconosciuti nel giorno: assenti nei digest piu' vecchi.
         'interest'            => $interesse,
         'patterns'            => $schemi,
+        'watchlist'           => $inWatchlist,   // militari del giorno che stanno nella watchlist
     ];
+}
+
+/** I contatti militari del giorno che stanno nella watchlist, uno per riga, con il gruppo. */
+function diary_watchlist(SQLite3 $db, string $a, string $b): array {
+    $mappa = watchlist_mappa($db);
+    if (!$mappa) return [];
+    $colI = interesse_disponibile($db) ? 'interest IS NULL' : '1';
+    $st = $db->prepare("SELECT hex, MAX(callsign) AS callsign, MAX(reg) AS reg, MAX(model_t) AS model_t, COUNT(*) AS n
+                        FROM main.events WHERE first_seen_utc >= ? AND first_seen_utc < ? AND $colI GROUP BY hex ORDER BY n DESC");
+    $st->bindValue(1, $a, SQLITE3_TEXT);
+    $st->bindValue(2, $b, SQLITE3_TEXT);
+    $res = $st->execute();
+    $out = [];
+    while ($r = $res->fetchArray(SQLITE3_ASSOC)) {
+        $w = watchlist_di($mappa, $r['hex'], $r['reg']);
+        if ($w) $out[] = ['hex' => $r['hex'], 'callsign' => (string)$r['callsign'], 'reg' => (string)$r['reg'],
+                          'model_t' => (string)$r['model_t'], 'n' => (int)$r['n'], 'list' => $w['lista'], 'color' => $w['colore']];
+    }
+    usort($out, fn($x, $y) => [$x['list'], $y['n']] <=> [$y['list'], $x['n']]);
+    return array_slice($out, 0, 60);
 }
 
 /**

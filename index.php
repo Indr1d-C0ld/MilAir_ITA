@@ -2,6 +2,7 @@
 require_once __DIR__ . '/percorsi.php';
 require_once __DIR__ . '/auth.php';
 require_once __DIR__ . '/geo_lib.php';
+require_once __DIR__ . '/watchlist_lib.php';
 auth_bootstrap();
 $canEdit = is_logged_in(); // Collaboratore o Admin: mostra le azioni di scrittura
 
@@ -431,6 +432,8 @@ try {
                     <option value=""><?= t('Tutti') ?></option>
                     <option value="mil" <?= $tipo === 'mil' ? 'selected' : '' ?>><?= t('Solo militari') ?></option>
                     <option value="int" <?= $tipo === 'int' ? 'selected' : '' ?>><?= t('◆ Solo d\'interesse') ?></option>
+                    <option value="wl" <?= $params['in_watchlist'] ? 'selected' : '' ?>><?= t('◈ In watchlist, militari compresi') ?></option>
+                    <?= liste_interesse_opzioni($db, $params['lista'], 'lista:') ?>
                 </select>
             </label>
             <label><?= t('Contrassegnati:') ?>
@@ -535,7 +538,7 @@ try {
             </tr>
         </thead>
         <tbody>
-        <?php foreach ($rowsPage as $row): ?>
+        <?php $coloriListe = watchlist_colori($db); foreach ($rowsPage as $row): ?>
             <?php
                 $countryCode = $row['country'];
                 $flagFile = 'flags/' . strtoupper($countryCode) . '.svg';
@@ -579,7 +582,9 @@ try {
                         <span title="<?= t('Nuovo oggi') ?>">💡</span>
                     <?php endif; ?>
                     <?php if (!empty($row['interest'])): ?>
-                        <a href="?<?= http_build_query(['tipo' => 'int']) ?>" class="distintivo-interesse" title="<?= t("Volo d'interesse (non militare per adsb.fi), lista «%s»", htmlspecialchars($row['interest'])) ?>">◆ <?= htmlspecialchars($row['interest']) ?></a>
+                        <a href="?<?= http_build_query(['tipo' => 'lista:' . $row['interest']]) ?>" class="distintivo-interesse"<?= isset($coloriListe[$row['interest']]) ? ' style="border-color:' . $coloriListe[$row['interest']] . ';color:' . $coloriListe[$row['interest']] . '"' : '' ?> title="<?= t("Volo d'interesse (non militare per adsb.fi), lista «%s»", htmlspecialchars(watchlist_etichetta($row['interest']))) ?>">◆ <?= htmlspecialchars(watchlist_etichetta($row['interest'])) ?></a>
+                    <?php elseif ($row['watch']): ?>
+                        <?= watchlist_distintivo($row['watch']) ?>
                     <?php endif; ?>
                     <?php if ($canEdit): ?>
                     <a href="#" onclick="openIdentityEditor(event, this); return false;"

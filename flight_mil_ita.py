@@ -24,6 +24,13 @@ cerchi da 250 NM, il massimo che l'API concede) e si registrano i soli contatti
 che corrispondono a una regola, con il nome della lista nella colonna
 `interest`. Senza regole attive non parte nessuna richiesta in piu'.
 
+WATCHLIST. Oltre alle regole, un elenco di singoli velivoli non militari diviso in
+gruppi (tabelle watchlist e watchlist_gruppi, importate con importa_watchlist.php):
+un gruppo acceso vale come una lista d'interesse. Tre gruppi non hanno elenco: i
+velivoli che adsb.fi segnala come interessanti, quelli statunitensi di operatori
+che hanno chiesto riservatezza (LADD, PIA), e quelli che girano per un'ora a
+quota costante sullo stesso posto (classe Vigilanza).
+
 PRUA E TRACCE FITTE. Di ogni contatto si registra anche la prua (colonna
 `track`). In piu', finche' un contatto resta in vista se ne tiene la posizione a
 ogni giro (una al minuto invece di una ogni mezz'ora), IN MEMORIA: lo stato sta
@@ -373,6 +380,23 @@ SCHEMA = """
     );
     -- Schemi riconosciuti sulle tracce: una riga per schema e per volo.
     -- tipo: 'orbita', 'circuito', 'area' (zona = nome del profilo geografico).
+    -- Watchlist dei velivoli non militari e i suoi gruppi: si riempie con
+    -- importa_watchlist.php (stesso schema in watchlist_lib.php)
+    CREATE TABLE IF NOT EXISTS watchlist (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        hex TEXT, reg TEXT, gruppo TEXT NOT NULL,
+        operatore TEXT, tipo TEXT, tipo_icao TEXT,
+        opaco INTEGER NOT NULL DEFAULT 0,
+        affidabilita TEXT, note TEXT, link TEXT,
+        origine TEXT NOT NULL
+    );
+    CREATE INDEX IF NOT EXISTS idx_watchlist_hex ON watchlist(hex);
+    CREATE INDEX IF NOT EXISTS idx_watchlist_reg ON watchlist(reg);
+    CREATE TABLE IF NOT EXISTS watchlist_gruppi (
+        gruppo TEXT PRIMARY KEY, label TEXT NOT NULL, natura TEXT NOT NULL,
+        colore TEXT NOT NULL, ordine INTEGER NOT NULL DEFAULT 0,
+        enabled INTEGER NOT NULL DEFAULT 0, notify INTEGER NOT NULL DEFAULT 0
+    );
     CREATE TABLE IF NOT EXISTS schemi (
         id INTEGER PRIMARY KEY AUTOINCREMENT,
         rilevato_utc TEXT NOT NULL, hex TEXT NOT NULL, tipo TEXT NOT NULL,
@@ -542,6 +566,178 @@ def distanza_nm(lat1, lon1, lat2, lon2) -> float:
     return 2 * 3440.065 * math.asin(math.sqrt(h))
 
 
+# Voli riservati: marche statunitensi di un operatore che ha chiesto riservatezza
+# (PIA o LADD), su un tipo usato anche per ricognizione e trasporto discreto. Da
+# solo non prova nulla, molti sono normali jet privati: lista a parte, neutra.
+DB_INTERESTING, DB_PIA, DB_LADD = 2, 4, 8
+RISERVATI_TIPI = ("C130", "C30J", "L382", "DH8", "B350", "BE20", "CL60", "GLEX", "GL5T", "C146", "D328")
+
+
+class Watchlist:
+    """I velivoli non militari da seguire, per hex o per marche, e i gruppi attivi.
+    Si rilegge solo quando un'altra connessione ha scritto nel database."""
+
+    def __init__(self) -> None:
+        self.versione: Optional[int] = None
+        self.gruppi: Dict[str, str] = {}                # gruppo attivo -> nome della lista
+        self.per_hex: Dict[str, List[str]] = {}
+        self.per_reg: Dict[str, List[str]] = {}
+        self.senza_hex: set = set()                     # marche di cui non si sa ancora l'hex
+
+    def rileggi(self, conn: sqlite3.Connection) -> None:
+        try:
+            versione = conn.execute("PRAGMA data_version").fetchone()[0]
+            if versione == self.versione:
+                return
+            gruppi = dict(conn.execute("SELECT gruppo, label FROM watchlist_gruppi WHERE enabled = 1"))
+            per_hex: Dict[str, List[str]] = {}
+            per_reg: Dict[str, List[str]] = {}
+            senza_hex = set()
+            # l'elenco curato a mano vale prima di quello esteso
+            for hx, reg, gruppo in (conn.execute("SELECT hex, reg, gruppo FROM watchlist ORDER BY origine = 'curata' DESC, id") if gruppi else ()):
+                if hx:
+                    per_hex.setdefault(hx.lower(), []).append(gruppo)
+                elif reg:
+                    per_reg.setdefault(reg.upper(), []).append(gruppo)
+                    senza_hex.add(reg.upper())
+            self.versione, self.gruppi, self.per_hex, self.per_reg, self.senza_hex = versione, gruppi, per_hex, per_reg, senza_hex
+        except sqlite3.Error as e:
+            print(f"[WARN] watchlist non riletta: {e}", file=sys.stderr, flush=True)
+
+    def lista(self, ac: "Aircraft", flags: int) -> Optional[str]:
+        """La lista d'interesse di questo contatto, o None."""
+        reg = (ac.reg or "").upper()
+        # le voci per sole marche sono dell'elenco curato: valgono prima
+        for gruppo in self.per_reg.get(reg, []) + self.per_hex.get(ac.hex, []):
+            if gruppo in self.gruppi:
+                return self.gruppi[gruppo]
+        if "riservati_usa" in self.gruppi and flags & (DB_PIA | DB_LADD):
+            usa = re.match(r"N\d", reg) if reg else ("a00000" <= ac.hex <= "afffff")
+            if usa and (ac.model_t or "").upper().startswith(RISERVATI_TIPI):
+                return self.gruppi["riservati_usa"]
+        if flags & DB_INTERESTING:
+            return self.gruppi.get("segnalati_adsbfi")
+        return None
+
+    def impara(self, conn: sqlite3.Connection, aerei: Iterable["Aircraft"]) -> None:
+        """Alla prima osservazione di marche senza hex, l'hex si salva."""
+        for ac in aerei:
+            reg = (ac.reg or "").upper()
+            if reg in self.senza_hex:
+                try:
+                    with conn:
+                        conn.execute("UPDATE watchlist SET hex = ? WHERE reg = ? AND hex IS NULL", (ac.hex.upper(), reg))
+                    self.senza_hex.discard(reg)
+                    print(f"Watchlist: {reg} ha hex {ac.hex}", flush=True)
+                except sqlite3.Error as e:
+                    print(f"[WARN] hex di {reg} non salvato: {e}", file=sys.stderr, flush=True)
+
+
+# Voli qualunque che girano a lungo: un'ora a quota costante sullo stesso posto.
+# Soglie piu' severe di quelle dei militari: qui dentro c'e' tutto il traffico civile.
+CERCHIO_DURATA = 3600      # secondi guardati, tutti coperti da posizioni
+CERCHIO_PUNTI_MIN = 40
+CERCHIO_RAGGIO_MAX = 40.0  # NM dal centro
+CERCHIO_STRADA_MIN = 60.0  # NM percorse
+CERCHIO_GIRI = 8.0         # strada >= CERCHIO_GIRI * raggio: piu' di un giro intero
+CERCHIO_QUOTA_MIN = 1500   # ft
+CERCHIO_QUOTA_SCARTO = 400  # ft dalla mediana, per l'85% dei punti: via alianti, circuiti di scuola, lanci
+CERCHIO_OBLIO = 1200       # secondi senza vederlo, e si dimentica
+
+
+class Vigilanza:
+    """Le ultime posizioni del traffico generale, in RAM: riconosce orbite, circuiti
+    e voli «a pettine» (rilievi) di velivoli che non sono in nessuna lista."""
+
+    def __init__(self) -> None:
+        self.punti: Dict[str, List[list]] = {}
+        self.segnalati: Dict[str, dict] = {}            # hex -> schema riconosciuto
+
+    @staticmethod
+    def pettine(punti: List[list]) -> bool:
+        """Almeno quattro tratti dritti, paralleli e alternati, che avanzano di lato."""
+        tratti: List[List[list]] = []
+        for p in punti:
+            if p[5] is None:
+                continue
+            if tratti and abs((p[5] - tratti[-1][0][5] + 180) % 360 - 180) <= 15:
+                tratti[-1].append(p)
+            else:
+                tratti.append([p])
+        tratti = [t for t in tratti if len(t) >= 3]
+        if len(tratti) < 4:
+            return False
+        prua = tratti[0][0][5]
+        a, b = math.sin(math.radians(prua)), math.cos(math.radians(prua))
+        lati = []
+        for t in tratti:
+            d = abs((t[0][5] - prua + 180) % 360 - 180)
+            if 25 < d < 155:
+                return False                            # non parallelo
+            la = sum(p[1] for p in t) / len(t)
+            lo = sum(p[2] for p in t) / len(t)
+            # scostamento perpendicolare alla prua del primo tratto, in NM
+            lati.append((lo * math.cos(math.radians(la)) * b - la * a) * 60.0)
+        versi = [abs((y[0][5] - x[0][5] + 180) % 360 - 180) > 155 for x, y in zip(tratti, tratti[1:])]
+        passi = [y - x for x, y in zip(lati, lati[1:])]
+        avanti = max(sum(1 for d in passi if d > 0.1), sum(1 for d in passi if d < -0.1))
+        return sum(versi) >= 0.75 * len(versi) and avanti >= 0.75 * len(passi)
+
+    @staticmethod
+    def schema(punti: List[list]) -> Optional[dict]:
+        if len(punti) < CERCHIO_PUNTI_MIN or punti[-1][0] - punti[0][0] < CERCHIO_DURATA - 120:
+            return None
+        if any(p[3] is None or (p[4] is not None and p[4] < SCHEMA_VELOCITA_MIN) for p in punti):
+            return None
+        quota = sorted(p[3] for p in punti)[len(punti) // 2]
+        if quota < CERCHIO_QUOTA_MIN or sum(1 for p in punti if abs(p[3] - quota) <= CERCHIO_QUOTA_SCARTO) < 0.85 * len(punti):
+            return None
+        lat = sum(p[1] for p in punti) / len(punti)
+        lon = sum(p[2] for p in punti) / len(punti)
+        raggio = max(distanza_nm(lat, lon, p[1], p[2]) for p in punti)
+        strada = 0.0
+        for a, b in zip(punti, punti[1:]):
+            d, dt = distanza_nm(a[1], a[2], b[1], b[2]), b[0] - a[0]
+            if dt >= 10 and d / (dt / 3600.0) > SCHEMA_SALTO_MAX:
+                return None
+            strada += d
+        if raggio > CERCHIO_RAGGIO_MAX or strada < CERCHIO_STRADA_MIN or strada < CERCHIO_GIRI * raggio:
+            return None
+        tipo = "pettine" if Vigilanza.pettine(punti) else ("orbita" if raggio <= SCHEMA_RAGGIO_ORBITA else "circuito")
+        return {"tipo": tipo, "lat": round(lat, 4), "lon": round(lon, 4), "raggio": round(raggio, 1),
+                "minuti": int((punti[-1][0] - punti[0][0]) / 60), "quota": quota, "zona": None}
+
+    def osserva(self, adesso: float, ac: "Aircraft") -> Optional[dict]:
+        """Una posizione in piu'. Restituisce lo schema appena riconosciuto, una volta per volo."""
+        if (ac.lat is None or ac.lon is None or ac.ground or ac.hex.startswith("~")
+                or (ac.category or "")[:1] in ("B", "C")          # alianti, palloni, droni, veicoli a terra
+                or (ac.seen_pos is not None and ac.seen_pos > TRACCIA_POS_VECCHIA)):
+            return None
+        t = int(adesso - (ac.seen_pos or 0))
+        punti = self.punti.setdefault(ac.hex, [])
+        if punti and t <= punti[-1][0]:
+            return None
+        if punti and t - punti[-1][0] > CERCHIO_OBLIO:
+            punti.clear()
+            self.segnalati.pop(ac.hex, None)
+        punti.append([t, round(ac.lat, 5), round(ac.lon, 5), ac.alt_baro,
+                      None if ac.gs is None else int(round(ac.gs)),
+                      None if ac.track is None else int(round(ac.track)) % 360])
+        while punti and punti[0][0] < t - CERCHIO_DURATA:
+            punti.pop(0)
+        if ac.hex in self.segnalati:
+            return None
+        s = self.schema(punti)
+        if s:
+            self.segnalati[ac.hex] = s
+        return s
+
+    def dimentica(self, adesso: float) -> None:
+        for hx in [h for h, p in self.punti.items() if not p or p[-1][0] < adesso - CERCHIO_OBLIO]:
+            del self.punti[hx]
+            self.segnalati.pop(hx, None)
+
+
 class Tracce:
     """Un punto = [epoch, lat, lon, alt_ft, gs_kt, prua]. Un volo comincia dentro
     il perimetro e si segue finche' resta in vista, anche fuori (dove va, da dove
@@ -612,6 +808,11 @@ class Tracce:
                 fatti.append(chiave)
                 self.rilevati.append({**base, "tipo": "area", "lat": round(ac.lat, 4), "lon": round(ac.lon, 4),
                                       "raggio": None, "minuti": None, "quota": ac.alt_baro, "zona": nome})
+
+    def adotta(self, hx: str, punti: List[list], lista: Optional[str]) -> None:
+        """Comincia un volo da posizioni gia' raccolte; il suo schema e' gia' riconosciuto."""
+        if hx not in self.vivi and punti:
+            self.vivi[hx] = {"i": punti[0][0], "u": punti[-1][0], "int": lista, "p": list(punti), "s": ["giro"]}
 
     def aggiorna(self, adesso: float, aerei: Iterable["Aircraft"], dentro: set, aree: list = ()) -> None:
         self.rilevati = []
@@ -784,6 +985,8 @@ def main():
 
 def ciclo(args, conn, polygons, zone, dopo, last_mil_alert, tracce):
     giro = 0
+    watchlist = Watchlist()
+    vigilanza = Vigilanza()
     while True:
         t0 = time.time()
         merged = fetch_military()
@@ -799,8 +1002,12 @@ def ciclo(args, conn, polygons, zone, dopo, last_mil_alert, tracce):
 
         # Voli d'interesse: solo con regole attive, e mai un contatto che il
         # giro militare ha gia' (o che adsb.fi marca militare: dbFlags bit 0)
-        regole = [] if args.no_interesse or not zone else regole_interesse(conn)
-        if regole and giro % max(1, args.interesse_ogni) == 0:
+        senza_zone = args.no_interesse or not zone
+        regole = [] if senza_zone else regole_interesse(conn)
+        if not senza_zone:
+            watchlist.rileggi(conn)
+        in_cerchio: Dict[str, dict] = {}        # voli riconosciuti in questo giro dalla Vigilanza
+        if (regole or watchlist.gruppi) and not senza_zone and giro % max(1, args.interesse_ogni) == 0:
             for ac in fetch_zone(zone):
                 try:
                     if safe_int(ac.get("dbFlags")) and safe_int(ac.get("dbFlags")) & 1:
@@ -810,16 +1017,32 @@ def ciclo(args, conn, polygons, zone, dopo, last_mil_alert, tracce):
                     continue
                 if not a.hex or a.hex in militari:
                     continue
-                a.interest = lista_interesse(a, regole)
+                # una regola scritta a mano vale prima della watchlist
+                a.interest = lista_interesse(a, regole) or watchlist.lista(a, safe_int(ac.get("dbFlags")) or 0)
+                if not a.interest and "comportamento" in watchlist.gruppi:
+                    s = vigilanza.osserva(t0, a)
+                    if s:
+                        in_cerchio[a.hex] = s
+                    if a.hex in vigilanza.segnalati:
+                        a.interest = watchlist.gruppi["comportamento"]
                 if a.interest:
                     aircraft.append(a)
+            vigilanza.dimentica(t0)
+            if watchlist.senza_hex:
+                watchlist.impara(conn, aircraft)
         giro += 1
 
         dentro = {ac.hex for ac in aircraft
                   if not polygons or (ac.lat and ac.lon and in_any_polygon(ac.lat, ac.lon, polygons))}
         schemi_nuovi = False
         if tracce:
+            # un volo riconosciuto adesso ha gia' un'ora di storia: la traccia parte da li'
+            for hx in in_cerchio:
+                if hx in dentro:
+                    tracce.adotta(hx, vigilanza.punti[hx][:-1], watchlist.gruppi.get("comportamento"))
             tracce.aggiorna(t0, aircraft, dentro, [] if args.no_schemi else aree_sorvegliate(conn))
+            tracce.rilevati += [{"quando": now_utc_str(), "hex": ac.hex, "callsign": ac.flight or None, "interest": ac.interest, **in_cerchio[ac.hex]}
+                                for ac in aircraft if ac.hex in in_cerchio and ac.hex in dentro]
             if tracce.rilevati and not args.no_schemi:
                 try:
                     registra_schemi(conn, tracce.rilevati)

@@ -27,6 +27,7 @@ if ($runLock === false || !flock($runLock, LOCK_EX | LOCK_NB)) {
 }
 
 require_once __DIR__ . '/geo_lib.php';
+require_once __DIR__ . '/watchlist_lib.php';
 require_once __DIR__ . '/auth.php'; // solo per get_auth_db()/create_alert(): NON chiama auth_bootstrap() (nessuna sessione in CLI)
 
 const ALERT_COOLDOWN_MINUTES = 60;
@@ -96,6 +97,10 @@ try {
 } catch (Exception $e) {
     // tabella assente: nessun volo d'interesse configurato
 }
+// ... e i gruppi della watchlist che lo chiedono
+foreach (watchlist_gruppi($eventsDb) as $g) {
+    if ($g['enabled'] && $g['notify']) $listeDaNotificare[$g['label']] = true;
+}
 $colInteresse = interesse_disponibile($eventsDb) ? 'interest' : 'NULL';
 
 $stmt = $eventsDb->prepare("SELECT rowid, hex, first_seen_utc, squawk, callsign, reg, model_t, $colInteresse AS interest FROM events WHERE rowid > ? ORDER BY rowid ASC");
@@ -132,7 +137,8 @@ while ($row = $res->fetchArray(SQLITE3_ASSOC)) {
 
     // --- Volo d'interesse: un avviso per contatto, non piu' di uno all'ora ---
     $lista = (string)($row['interest'] ?? '');
-    if ($lista !== '' && isset($listeDaNotificare[$lista]) && !onCooldown($authDb, $hex, 'interest')) {
+    if ($lista !== '' && isset($listeDaNotificare[$lista]) && !onCooldown($authDb, $hex, 'interest')
+        && !watchlist_da_verificare($eventsDb, $hex, $row['reg'])) {   // attribuzione non verificata: niente avviso
         create_alert('interest', $hex, null,
             "Volo d'interesse (" . $lista . '): ' . hexLabel($eventsDb, $hex),
             'Contatto non militare seguito per scelta — rilevato alle ' . format_date_it($row['first_seen_utc']) . '.');
@@ -206,11 +212,11 @@ try {
             $titolo = 'Ingresso nell\'area «' . $s['zona'] . '»: ' . hexLabel($eventsDb, $hex);
             $dettaglio = 'Entrato alle ' . format_date_it($s['rilevato_utc']) . $quota . '.';
         } else {
-            $conta = !empty($s['interest']) || !empty($s['watch'])
+            $conta = isset($listeDaNotificare[(string)$s['interest']]) || !empty($s['watch'])
                   || in_array($s['rarity'], ['Rare', 'Epic', 'Legendary', 'Mythic'], true);
             if (!$conta) continue;
             $chiave = 'pattern:giro';
-            $nome = $s['tipo'] === 'orbita' ? 'Orbita' : 'Circuito';
+            $nome = ['orbita' => 'Orbita', 'pettine' => 'Rilievo a pettine'][$s['tipo']] ?? 'Circuito';
             $titolo = $nome . ' in corso: ' . hexLabel($eventsDb, $hex);
             $dettaglio = 'Da ' . (int)$s['minuti'] . ' minuti entro ' . round((float)$s['raggio_nm']) . ' NM da '
                        . round((float)$s['lat'], 2) . ', ' . round((float)$s['lon'], 2) . $quota

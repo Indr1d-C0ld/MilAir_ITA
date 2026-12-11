@@ -2,6 +2,7 @@
 require_once __DIR__ . '/percorsi.php';
 require_once __DIR__ . '/auth.php';
 require_once __DIR__ . '/geo_lib.php';
+require_once __DIR__ . '/watchlist_lib.php';
 auth_bootstrap();
 
 $dbPath = EVENTS_DB_PATH;
@@ -40,6 +41,7 @@ $res = $db->query("SELECT a.hex, a.callsign, a.reg, a.model_t, a.lat, a.lon, a.a
                    ORDER BY a.last_seen_utc DESC
                    LIMIT 5000");
 
+$watchlist = watchlist_mappa($db);
 $markers = [];
 while ($row = $res->fetchArray(SQLITE3_ASSOC)) {
     // Nazionalità e bandiera
@@ -59,6 +61,9 @@ while ($row = $res->fetchArray(SQLITE3_ASSOC)) {
         $row['live'] = 1;
     }
 
+    $row['wl'] = empty($row['interest']) ? watchlist_di($watchlist, $row['hex'], $row['reg']) : null;   // militare, ma in watchlist
+    if ($row['wl']) $row['wl'] += ['nome' => watchlist_etichetta($row['wl']['lista']), 'perche' => watchlist_perche($row['wl']['lista'])];
+    $row['lista'] = empty($row['interest']) ? null : watchlist_etichetta($row['interest']);
     // Aggiungi URL per filtri tabella
     $row['hex_url']    = 'index.php?hex=' . urlencode($row['hex']) . '&sort=ident_last_seen&order=desc';
     $row['reg_url']    = !empty($row['reg']) ? 'index.php?reg=' . urlencode($row['reg']) . '&sort=ident_last_seen&order=desc' : '';
@@ -129,6 +134,7 @@ if ($db->querySingle("SELECT name FROM sqlite_master WHERE type='table' AND name
     $rs = $st->execute();
     while ($s = $rs->fetchArray(SQLITE3_ASSOC)) {
         $s['quando'] = formatDateIt($s['rilevato_utc']);
+        $s['lista'] = empty($s['interest']) ? null : watchlist_etichetta($s['interest']);
         $schemi[] = $s;
     }
 }
@@ -394,6 +400,8 @@ if ($db->querySingle("SELECT name FROM sqlite_master WHERE type='table' AND name
                     <option value="" selected><?= t('Tutti') ?></option>
                     <option value="mil"><?= t('Solo militari') ?></option>
                     <option value="int"><?= t('Solo d\'interesse') ?></option>
+                    <option value="wl"><?= t('◈ In watchlist, militari compresi') ?></option>
+                    <?= liste_interesse_opzioni($db, '', 'lista:') ?>
                 </select>
             </label>
             <label>
@@ -413,6 +421,7 @@ if ($db->querySingle("SELECT name FROM sqlite_master WHERE type='table' AND name
         '🌀 Orbita',
         '🌀 Circuito',
         '📍 Ingresso in area',
+        '📐 Rilievo a pettine',
         '%s min entro %s NM',
         'circa %s ft',
         'Notturna (Esri)',
@@ -504,15 +513,20 @@ if ($db->querySingle("SELECT name FROM sqlite_master WHERE type='table' AND name
         // i contatti registrati prima che il logger salvasse la prua puntano a nord.
         // I voli d'interesse (non militari seguiti per scelta) hanno un rombo
         // ciano attorno alla sagoma, per non confonderli con i militari.
-        function iconaContatto(colore, emergenza, interesse, prua) {
-            const lato = emergenza ? 30 : (interesse ? 26 : 22);
-            const rombo = interesse ? '<path d="M12 .9 23.1 12 12 23.1.9 12Z" fill="rgba(92,200,255,.10)" stroke="#5cc8ff" stroke-width="1.1"/>' : '';
+        // Le liste della watchlist hanno ciascuna il suo colore; le altre il ciano.
+        const COLORI_LISTE = <?= json_encode((object)watchlist_colori($db), JSON_HEX_TAG | JSON_UNESCAPED_UNICODE) ?>;
+        function iconaContatto(colore, emergenza, interesse, prua, wl) {
+            const lato = emergenza ? 30 : (interesse || wl ? 26 : 22);
+            const tinta = (interesse && COLORI_LISTE[interesse]) || '#5cc8ff';
+            const rombo = interesse ? '<path d="M12 .9 23.1 12 12 23.1.9 12Z" fill="' + tinta + '" fill-opacity=".12" stroke="' + tinta + '" stroke-width="1.2"/>' : '';
+            // Militare in watchlist: un cerchio tratteggiato nel colore del suo gruppo
+            const cerchio = wl ? `<circle cx="12" cy="12" r="11" fill="none" stroke="${wl.colore}" stroke-width="1.3" stroke-dasharray="3 2"/>` : '';
             const sagoma = 'M12 2.5c.8 0 1.3.9 1.3 2v5.2l7.2 4.3v2l-7.2-2.2v4.6l2.2 1.7v1.6L12 20.8l-3.5.9v-1.6l2.2-1.7v-4.6L3.5 16v-2l7.2-4.3V4.5c0-1.1.5-2 1.3-2z';
             const alone = emergenza ? '<circle cx="12" cy="12" r="11" fill="none" stroke="#ff5b6e" stroke-width="1.2" opacity=".8"/>' : '';
             return L.divIcon({
                 className: 'contatto' + (emergenza ? ' emergenza' : '') + (interesse ? ' interesse' : ''),
                 iconSize: [lato, lato], iconAnchor: [lato / 2, lato / 2], popupAnchor: [0, -lato / 2],
-                html: `<svg viewBox="0 0 24 24" width="${lato}" height="${lato}">${rombo}${alone}<path d="${sagoma}" fill="${colore}" stroke="#0a0f14" stroke-width="1.1"${prua == null ? '' : ` transform="rotate(${Math.round(prua)} 12 12)"`}/></svg>`
+                html: `<svg viewBox="0 0 24 24" width="${lato}" height="${lato}"${interesse ? ` style="filter:drop-shadow(0 0 4px ${tinta})"` : ''}>${rombo}${cerchio}${alone}<path d="${sagoma}" fill="${colore}" stroke="#0a0f14" stroke-width="1.1"${prua == null ? '' : ` transform="rotate(${Math.round(prua)} 12 12)"`}/></svg>`
             });
         }
 
@@ -522,7 +536,7 @@ if ($db->querySingle("SELECT name FROM sqlite_master WHERE type='table' AND name
             return String(s ?? '').replace(/[&<>"']/g, c => ({'&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;'}[c]));
         }
         // Senza contatti d'interesse in archivio il filtro non serve
-        if (!allMarkers.some(m => m.interest)) {
+        if (!allMarkers.some(m => m.interest || m.wl)) {
             document.getElementById('tipoContatti').closest('label').style.display = 'none';
         }
         let layerGroup = L.layerGroup().addTo(map);
@@ -579,10 +593,10 @@ if ($db->querySingle("SELECT name FROM sqlite_master WHERE type='table' AND name
         // ---------------- Schemi di volo (ultimi 14 giorni) ----------------
         const schemi = <?= json_encode($schemi) ?>;
         const schemiLayerGroup = L.layerGroup();
-        const NOMI_SCHEMA = {orbita: tr('🌀 Orbita'), circuito: tr('🌀 Circuito'), area: tr('📍 Ingresso in area')};
+        const NOMI_SCHEMA = {orbita: tr('🌀 Orbita'), circuito: tr('🌀 Circuito'), pettine: tr('📐 Rilievo a pettine'), area: tr('📍 Ingresso in area')};
         schemi.forEach(s => {
             const testo = `<b>${NOMI_SCHEMA[s.tipo] || s.tipo}</b>${s.zona ? ' «' + esc(s.zona) + '»' : ''}<br>
-                ${esc(s.callsign || tr('N/D'))} · <a href="scheda.php?hex=${s.hex}" target="_blank">${s.hex}</a>${s.interest ? ` <span class="distintivo-interesse">◆ ${esc(s.interest)}</span>` : ''}<br>
+                ${esc(s.callsign || tr('N/D'))} · <a href="scheda.php?hex=${s.hex}" target="_blank">${s.hex}</a>${s.interest ? ` <span class="distintivo-interesse">◆ ${esc(s.lista)}</span>` : ''}<br>
                 ${s.tipo === 'area' ? '' : `${tr('%s min entro %s NM', s.minuti, Math.round(s.raggio_nm))}<br>`}
                 ${s.quota_ft == null ? '' : `${tr('circa %s ft', Number(s.quota_ft).toLocaleString(LOCALE))}<br>`}
                 <small>${s.quando}</small>`;
@@ -862,6 +876,8 @@ if ($db->querySingle("SELECT name FROM sqlite_master WHERE type='table' AND name
                 if (emergencyOnly && !isEmergencySquawk(m.squawk)) return false;
                 if (tipo === 'mil' && m.interest) return false;
                 if (tipo === 'int' && !m.interest) return false;
+                if (tipo === 'wl' && !m.interest && !m.wl) return false;
+                if (tipo.startsWith('lista:') && m.interest !== tipo.slice(6) && !(m.wl && m.wl.lista === tipo.slice(6))) return false;
                 return true;
             });
 
@@ -874,7 +890,7 @@ if ($db->querySingle("SELECT name FROM sqlite_master WHERE type='table' AND name
 
             filtered.forEach(m => {
                 const popupContent = `
-                    <b>${m.callsign || tr('N/D')}</b>${m.interest ? ` <span class="distintivo-interesse" title="${esc(tr("Volo d'interesse, non militare per adsb.fi"))}">◆ ${esc(m.interest)}</span>` : ''}<br>
+                    <b>${m.callsign || tr('N/D')}</b>${m.interest ? ` <span class="distintivo-interesse" title="${esc(tr("Volo d'interesse, non militare per adsb.fi"))}">◆ ${esc(m.lista)}</span>` : ''}${m.wl ? ` <span class="distintivo-interesse distintivo-mil" style="--lista:${esc(m.wl.colore)}">◈ ${esc(m.wl.nome)}</span><br><small>${esc(m.wl.perche)}</small>` : ''}<br>
                     ${m.silhouette ? `<img src="${m.silhouette}" style="height:20px;vertical-align:middle;"><br>` : ''}
                     HEX: <a href="${m.hex_url}" target="_blank">${m.hex}</a><br>
                     ${tr('Naz:')} ${m.country_flag || ''} ${m.country || '-'}<br>
@@ -893,7 +909,7 @@ if ($db->querySingle("SELECT name FROM sqlite_master WHERE type='table' AND name
                 let marker;
                 // Uno squawk di emergenza ha sempre priorità visiva, indipendentemente dalla colorazione attiva
                 marker = L.marker([m.lat, m.lon], {
-                    icon: iconaContatto(emergency ? '#ff5b6e' : (color || '#cdd7e0'), emergency, !!m.interest, m.track),
+                    icon: iconaContatto(emergency ? '#ff5b6e' : (color || '#cdd7e0'), emergency, m.interest, m.track, m.wl),
                     zIndexOffset: emergency ? 1000 : 0
                 }).bindPopup(popupContent);
                 layerGroup.addLayer(marker);

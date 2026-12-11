@@ -2,6 +2,7 @@
 require_once __DIR__ . '/percorsi.php';
 require_once __DIR__ . '/auth.php';
 require_once __DIR__ . '/geo_lib.php';
+require_once __DIR__ . '/watchlist_lib.php';
 auth_bootstrap();
 require_role('collaboratore');
 
@@ -44,6 +45,7 @@ $db->exec("CREATE TABLE IF NOT EXISTS alert_rules (
 )");
 
 $db->exec(INTEREST_RULES_SCHEMA); // voli d'interesse (geo_lib.php)
+watchlist_prepara($db); // velivoli non militari da seguire, per gruppi (watchlist_lib.php)
 $db->exec(OPERATOR_RULES_SCHEMA); // operatore dove il nominativo non lo dice (geo_lib.php)
 
 // Migrazione: aggiunge la colonna "description" (annotazione libera sulla regola) se assente
@@ -293,6 +295,13 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     } elseif (isset($_POST['delete_interest'])) {
         $db->exec("DELETE FROM interest_rules WHERE id = " . (int)($_POST['id'] ?? 0));
         header('Location: rules.php#interesse');
+        exit;
+    } elseif (isset($_POST['watchlist_gruppo'])) {
+        $cosa = ($_POST['cosa'] ?? '') === 'notify' ? 'notify' : 'enabled';
+        $st = $db->prepare("UPDATE watchlist_gruppi SET $cosa = 1 - $cosa WHERE gruppo = ?");
+        $st->bindValue(1, (string)$_POST['watchlist_gruppo']);
+        $st->execute();
+        header('Location: rules.php#watchlist');
         exit;
     } elseif (isset($_POST['import_rules'])) {
         $msg = '';
@@ -1177,6 +1186,39 @@ function getFlagEmoji($code) {
             <?php if (!$interestRules): ?>
                 <tr><td colspan="8" class="muted">Nessuna regola: si registrano solo i contatti militari.</td></tr>
             <?php endif; ?>
+            </tbody>
+        </table>
+    </div>
+
+    <h3 id="watchlist">◆ Watchlist: velivoli non militari per gruppo</h3>
+    <p>Un elenco di singoli velivoli, riconosciuti dall'hex o dalle marche, diviso per natura e tipologia. Un gruppo
+       acceso vale come una lista d'interesse: stesso distintivo, stessi filtri, diario, schemi e avvisi. Le regole qui
+       sopra hanno la precedenza. I contatti militari che stanno nell'elenco restano militari, ma portano il
+       distintivo <span class="distintivo-interesse distintivo-mil">◈ gruppo</span>. «Segnalati adsb.fi», «Riservati USA» e «Voli in cerchio» non hanno elenco: li riempie
+       il logger con i velivoli che adsb.fi marca come interessanti, con quelli statunitensi di operatori che chiedono
+       riservatezza (LADD, PIA) e con quelli che girano per un'ora a quota costante sullo stesso posto. Le voci si importano con <code>importa_watchlist.php</code>.</p>
+    <div class="rules-table-container">
+        <table>
+            <thead><tr><th>Natura</th><th>Gruppo</th><th>Velivoli</th><th>Visti</th><th>Avviso</th><th>Stato</th></tr></thead>
+            <tbody>
+            <?php foreach (watchlist_gruppi($db) as $id => $g):
+                $n = (int)$db->querySingle("SELECT COUNT(*) FROM watchlist WHERE gruppo = '" . SQLite3::escapeString($id) . "'");
+                $visti = interesse_disponibile($db) ? (int)$db->querySingle("SELECT COUNT(*) FROM aircraft WHERE interest = '" . SQLite3::escapeString($g['label']) . "'") : 0; ?>
+                <tr>
+                    <td><?= htmlspecialchars($g['natura']) ?></td>
+                    <td><span class="distintivo-interesse" style="border-color:<?= htmlspecialchars($g['colore']) ?>;color:<?= htmlspecialchars($g['colore']) ?>">◆ <?= htmlspecialchars($g['label']) ?></span></td>
+                    <td><?= $n ?: '—' ?></td>
+                    <td><?php if ($visti): ?><a href="index.php?<?= http_build_query(['tipo' => 'lista:' . $g['label']]) ?>"><?= $visti ?></a><?php else: ?>—<?php endif; ?></td>
+                    <?php foreach (['notify' => ['🔔 avvisa', '🔕 no'], 'enabled' => ['⏸ attivo', '▶ spento']] as $cosa => [$si, $no]): ?>
+                    <td><form method="post" style="margin:0">
+                        <?= csrf_field() ?>
+                        <input type="hidden" name="watchlist_gruppo" value="<?= htmlspecialchars($id) ?>">
+                        <input type="hidden" name="cosa" value="<?= $cosa ?>">
+                        <button type="submit" class="btn"><?= $g[$cosa] ? $si : $no ?></button>
+                    </form></td>
+                    <?php endforeach; ?>
+                </tr>
+            <?php endforeach; ?>
             </tbody>
         </table>
     </div>

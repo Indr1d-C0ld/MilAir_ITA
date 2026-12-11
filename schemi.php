@@ -8,12 +8,13 @@
 require_once __DIR__ . '/percorsi.php';
 require_once __DIR__ . '/auth.php';
 require_once __DIR__ . '/geo_lib.php';
+require_once __DIR__ . '/watchlist_lib.php';
 auth_bootstrap();
 
 const SCHEMI_TZ = 'Europe/Rome';
 const SCHEMI_MAX = 400;
 const SCHEMI_PERIODI = [7, 30, 90, 0];   // giorni; 0 = sempre
-const SCHEMI_TIPI = ['orbita', 'circuito', 'area'];
+const SCHEMI_TIPI = ['orbita', 'circuito', 'pettine', 'area'];
 
 $tipo = in_array($_GET['tipo'] ?? '', SCHEMI_TIPI, true) ? $_GET['tipo'] : '';
 $giorni = in_array((int)($_GET['giorni'] ?? 30), SCHEMI_PERIODI, true) ? (int)($_GET['giorni'] ?? 30) : 30;
@@ -45,7 +46,7 @@ if ($db->querySingle("SELECT name FROM sqlite_master WHERE type='table' AND name
 
 $regoleOperatore = loadOperatorRules($db);
 $storicoOperatore = loadOperatorHistory($db, $regoleOperatore);
-$conta = ['orbita' => 0, 'circuito' => 0, 'area' => 0];
+$conta = ['orbita' => 0, 'circuito' => 0, 'pettine' => 0, 'area' => 0];
 $posti = [];
 $velivoli = [];
 foreach ($righe as &$r) {
@@ -64,7 +65,7 @@ uasort($posti, fn($a, $b) => $b['n'] <=> $a['n']);
 $posti = array_slice(array_filter($posti, fn($p) => $p['n'] >= 2), 0, 6, true);
 
 $e = fn($s) => htmlspecialchars((string)$s);
-$nomi = ['orbita' => t('🌀 Orbita'), 'circuito' => t('🌀 Circuito'), 'area' => t('📍 Ingresso in area')];
+$nomi = ['orbita' => t('🌀 Orbita'), 'circuito' => t('🌀 Circuito'), 'pettine' => t('📐 Rilievo a pettine'), 'area' => t('📍 Ingresso in area')];
 $quando = function (?string $utc): string {
     $t = $utc ? (strtotime(str_replace(' UTC', '', $utc) . ' UTC') ?: 0) : 0;
     return $t > 0 ? (new DateTime('@' . $t))->setTimezone(new DateTimeZone(SCHEMI_TZ))->format('d/m/Y H:i') : '—';
@@ -135,6 +136,7 @@ foreach ($righe as $r) {
         <div><b><?= milair_nf(count($righe)) ?><?= $troppi ? '+' : '' ?></b><span><?= t('schemi') ?></span></div>
         <div><b><?= milair_nf($conta['orbita']) ?></b><span><?= t('orbite') ?></span></div>
         <div><b><?= milair_nf($conta['circuito']) ?></b><span><?= t('circuiti') ?></span></div>
+        <div><b><?= milair_nf($conta['pettine']) ?></b><span><?= t('rilievi') ?></span></div>
         <div><b><?= milair_nf($conta['area']) ?></b><span><?= t('ingressi in area') ?></span></div>
         <div><b><?= milair_nf(count($velivoli)) ?></b><span><?= t('velivoli') ?></span></div>
     </div>
@@ -179,7 +181,7 @@ foreach ($righe as $r) {
                     <td><?= $e($quando($r['rilevato_utc'])) ?></td>
                     <td><?= $e($nomi[$r['tipo']] ?? $r['tipo']) ?><?= $r['zona'] ? ' «' . $e($r['zona']) . '»' : '' ?></td>
                     <td><a href="scheda.php?hex=<?= $e($r['hex']) ?>" title="<?= t('Scheda del contatto: storico, tracce, nominativi, note') ?>"><?= $e($r['callsign'] ?: ($r['reg'] ?: strtoupper($r['hex']))) ?></a>
-                        <span class="vuoto-msg"><?= $e(strtoupper($r['hex'])) ?><?= $r['reg'] && $r['callsign'] && $r['reg'] !== $r['callsign'] ? ' · ' . $e($r['reg']) : '' ?><?= $r['interest'] ? ' · ◆ ' . $e($r['interest']) : '' ?></span></td>
+                        <span class="vuoto-msg"><?= $e(strtoupper($r['hex'])) ?><?= $r['reg'] && $r['callsign'] && $r['reg'] !== $r['callsign'] ? ' · ' . $e($r['reg']) : '' ?><?= $r['interest'] ? ' · ◆ ' . $e(watchlist_etichetta($r['interest'])) : '' ?></span></td>
                     <td><?php if ($r['operatore']): ?><a href="index.php?<?= http_build_query(['operator' => $r['operatore']]) ?>"><?= $e($r['operatore']) ?></a><?php else: ?>—<?php endif; ?></td>
                     <td><?= $e($r['model_t'] ?: '—') ?></td>
                     <td><?php if ($r['lat'] === null): ?>—<?php else: ?><a href="#" class="vai" data-lat="<?= round((float)$r['lat'], 3) ?>" data-lon="<?= round((float)$r['lon'], 3) ?>"><?= $r['tipo'] === 'area' ? $e(round((float)$r['lat'], 2) . ', ' . round((float)$r['lon'], 2))
@@ -192,7 +194,7 @@ foreach ($righe as $r) {
         <?php if ($troppi): ?><p class="vuoto-msg" style="margin:10px 0 0"><?= t('Mostrati i %d più recenti: restringere il periodo o il tipo per vedere gli altri.', SCHEMI_MAX) ?></p><?php endif; ?>
     </div>
 
-    <?= lingua_script(['📍 Ingresso in area', '🌀 Circuito', '🌀 Orbita']) ?>
+    <?= lingua_script(['📍 Ingresso in area', '📐 Rilievo a pettine', '🌀 Circuito', '🌀 Orbita']) ?>
     <script>
     (function () {
         const schemi = <?= json_encode($perMappa, JSON_HEX_TAG | JSON_HEX_AMP | JSON_UNESCAPED_UNICODE) ?>;
@@ -206,7 +208,7 @@ foreach ($righe as $r) {
         const testo = s => {
             const d = document.createElement('div');
             const a = document.createElement('a'); a.href = 'scheda.php?hex=' + encodeURIComponent(s.hex); a.textContent = s.nome;
-            d.appendChild(document.createTextNode((s.tipo === 'area' ? tr('📍 Ingresso in area') : s.tipo === 'circuito' ? tr('🌀 Circuito') : tr('🌀 Orbita'))
+            d.appendChild(document.createTextNode((s.tipo === 'area' ? tr('📍 Ingresso in area') : s.tipo === 'pettine' ? tr('📐 Rilievo a pettine') : s.tipo === 'circuito' ? tr('🌀 Circuito') : tr('🌀 Orbita'))
                 + (s.zona ? ' «' + s.zona + '»' : '') + (s.tipo === 'area' ? '' : ', ' + s.minuti + ' min') + ' · '));
             d.appendChild(a); d.appendChild(document.createTextNode(' · ' + s.quando));
             return d;

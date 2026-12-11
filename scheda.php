@@ -9,6 +9,7 @@
 require_once __DIR__ . '/percorsi.php';
 require_once __DIR__ . '/auth.php';
 require_once __DIR__ . '/geo_lib.php';
+require_once __DIR__ . '/watchlist_lib.php';
 require_once __DIR__ . '/ps_lib.php';
 auth_bootstrap();
 
@@ -167,7 +168,7 @@ if ($a) {
     // Schemi di volo riconosciuti dal logger (orbite, circuiti, ingressi nelle aree sorvegliate)
     $schemi = scheda_righe($db, "SELECT tipo, rilevato_utc, lat, lon, raggio_nm, minuti, quota_ft, zona
             FROM schemi WHERE hex = :hex ORDER BY id DESC LIMIT 30", $hex);
-    $nomiSchema = ['orbita' => t('🌀 Orbita'), 'circuito' => t('🌀 Circuito'), 'area' => t('📍 Ingresso in area')];
+    $nomiSchema = ['orbita' => t('🌀 Orbita'), 'circuito' => t('🌀 Circuito'), 'pettine' => t('📐 Rilievo a pettine'), 'area' => t('📍 Ingresso in area')];
 
     // In volo adesso? (posizioni vive in RAM, aggiornate dal logger a ogni giro)
     $inVolo = null;
@@ -266,7 +267,8 @@ $e = fn($s) => htmlspecialchars((string)$s);
                 <?php if ($logoOperatore): ?><img src="<?= $e($logoOperatore) ?>" class="op-logo" alt=""><?php endif; ?> <?= $e($operatore) ?></a><?php if ($operatoreOrigine): ?><span title="<?= $e(operatorOriginLabel($operatoreOrigine)) ?>" style="opacity:.65;cursor:help;margin-left:3px">≈</span><?php endif; ?>
         <?php endif; ?>
         <span class="rarity-<?= $e($rarita) ?>"><?= $e($rarita) ?></span>
-        <?php if (!empty($a['interest'])): ?><span class="distintivo-interesse" title="<?= t('Volo d\'interesse: non militare per adsb.fi, seguito per scelta') ?>">◆ <?= $e($a['interest']) ?></span><?php endif; ?>
+        <?php if (!empty($a['interest'])): ?><span class="distintivo-interesse" title="<?= t('Volo d\'interesse: non militare per adsb.fi, seguito per scelta') ?>">◆ <?= $e(watchlist_etichetta($a['interest'])) ?></span><?php endif; ?>
+        <?php if (empty($a['interest']) && ($w = watchlist_di(watchlist_mappa($db), $hex, $a['reg'] ?? ''))): ?><?= watchlist_distintivo($w) ?><?php endif; ?>
         <?php if ($contrassegno): ?><span title="<?= t('Contrassegno dell\'analista') ?>"><?= $e($contrassegno) ?></span><?php endif; ?>
         <?php if ($preferito): ?><span title="<?= t('Nei preferiti') ?>">⭐</span><?php endif; ?>
         <?php if ($corretto): ?><span title="<?= t('Dati corretti a mano da un collaboratore') ?>">🛠️</span><?php endif; ?>
@@ -417,6 +419,23 @@ $e = fn($s) => htmlspecialchars((string)$s);
             <?php endif; ?>
         </div>
 
+        <?php if ($voci = watchlist_voci($db, $hex, $a['reg'] ?? '')): ?>
+        <div class="riquadro">
+            <h3>◆ <?= t('Watchlist') ?></h3>
+            <?php foreach (is_logged_in() ? $voci : array_slice($voci, 0, 1) as $v): ?>
+                <p style="margin:0 0 8px"><strong><?= $e(watchlist_etichetta($v['label'])) ?></strong> <span class="vuoto-msg">· <?= $e(watchlist_natura((string)$v['natura'])) ?></span>
+                <br><?= $e(watchlist_perche($v['label'])) ?>
+                <?php if (is_logged_in()):   // attribuzioni, spesso presunte, solo per gli analisti ?>
+                    <br><?= $e($v['operatore'] ?: '—') ?><?= $v['tipo'] ? ' · ' . $e($v['tipo']) : '' ?><?= $v['reg'] ? ' · ' . $e($v['reg']) : '' ?>
+                    <br><span class="vuoto-msg">Affidabilità: <?= $e(['verificato' => 'verificata', 'probabile' => 'probabile', 'da_verificare' => 'da verificare (nessun avviso automatico)', 'lista_comunitaria' => 'lista comunitaria, non verificata'][$v['affidabilita']] ?? $v['affidabilita']) ?><?= $v['opaco'] ? ' · operatore opaco occidentale' : '' ?></span>
+                    <?php if ($v['note']): ?><br><?= $e($v['note']) ?><?php endif; ?>
+                    <?php if ($v['link']): ?><br><a href="<?= $e($v['link']) ?>" target="_blank" rel="noopener noreferrer">Fonte</a><?php endif; ?>
+                <?php endif; ?></p>
+            <?php endforeach; ?>
+            <p class="vuoto-msg" style="margin:0"><?= t('Un velivolo tracciato dice dove va l\'aereo, non chi è a bordo.') ?><?php if (in_array('estesa', array_column($voci, 'origine'), true)): ?> <?= t('Elenco:') ?> <a href="https://github.com/sdr-enthusiasts/plane-alert-db" target="_blank" rel="noopener">plane-alert-db</a> (ODbL).<?php endif; ?></p>
+        </div>
+        <?php endif; ?>
+
         <div class="riquadro">
             <h3><?= t('Schemi di volo · orbite, circuiti, aree sorvegliate') ?></h3>
             <?php if (!$schemi): ?>
@@ -462,7 +481,7 @@ $e = fn($s) => htmlspecialchars((string)$s);
       </div>
     </div>
 
-    <?= lingua_script(['📍 Ingresso in area', '🌀 Circuito', '🌀 Orbita', 'carico…', 'nessuna posizione nel periodo', 'Alt:', 'Vel:', 'posizioni', '%s fitte', 'tratto', 'tratti', 'traccia non disponibile']) ?>
+    <?= lingua_script(['📍 Ingresso in area', '📐 Rilievo a pettine', '🌀 Circuito', '🌀 Orbita', 'carico…', 'nessuna posizione nel periodo', 'Alt:', 'Vel:', 'posizioni', '%s fitte', 'tratto', 'tratti', 'traccia non disponibile']) ?>
     <script>
     (function () {
         const dati = <?= json_encode($datiMappa) ?>;
@@ -491,7 +510,7 @@ $e = fn($s) => htmlspecialchars((string)$s);
                 L.circleMarker([s.lat, s.lon], {radius: 5, color: '#5cc8ff', weight: 2, fillOpacity: .3}).bindPopup(tr('📍 Ingresso in area')).addTo(mappa);
             } else {
                 L.circle([s.lat, s.lon], {radius: Math.max(2, s.raggio_nm) * 1852, color: '#f2a33a', weight: 1.5,
-                    dashArray: s.tipo === 'circuito' ? '8, 6' : null, fillOpacity: .06}).bindPopup((s.tipo === 'circuito' ? tr('🌀 Circuito') : tr('🌀 Orbita')) + ', ' + s.minuti + ' min').addTo(mappa);
+                    dashArray: s.tipo === 'circuito' ? '8, 6' : null, fillOpacity: .06}).bindPopup((s.tipo === 'pettine' ? tr('📐 Rilievo a pettine') : s.tipo === 'circuito' ? tr('🌀 Circuito') : tr('🌀 Orbita')) + ', ' + s.minuti + ' min').addTo(mappa);
             }
         });
 
