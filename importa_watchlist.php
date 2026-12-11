@@ -39,6 +39,7 @@ foreach (array_slice($argv, 1) as $a) {
 if (!$file) fermati('uso: php importa_watchlist.php lista.csv [curata.json] [--attiva] [--prova]');
 
 $voci = [];   // origine => righe
+$righeLog = [];   // si stampa dopo il COMMIT: un output troncato (| head) non deve annullare l'importazione
 foreach ($file as $f) {
     $testo = @file_get_contents($f);
     if ($testo === false) fermati("non leggo $f");
@@ -97,11 +98,11 @@ foreach ($voci as $origine => $righe) {
         $st->execute();
         $st->reset();
     }
-    echo date('Y-m-d H:i') . " Watchlist $origine: " . count($righe) . " voci (prima $prima), " . count(array_filter($righe, fn($v) => $v['hex'] === '')) . " da riconoscere dalle marche\n";
+    $righeLog[] = date('Y-m-d H:i') . " Watchlist $origine: " . count($righe) . " voci (prima $prima), " . count(array_filter($righe, fn($v) => $v['hex'] === '')) . " da riconoscere dalle marche\n";
 }
 if ($attiva) $db->exec("UPDATE watchlist_gruppi SET enabled = 1");
 $res = $db->query("SELECT g.label, g.natura, g.enabled, g.notify, (SELECT COUNT(*) FROM watchlist w WHERE w.gruppo = g.gruppo) AS n FROM watchlist_gruppi g ORDER BY g.ordine");
-while ($r = $res->fetchArray(SQLITE3_ASSOC)) printf("  %-22s %-22s %5d  %s%s\n", $r['natura'], $r['label'], $r['n'], $r['enabled'] ? 'attivo' : 'spento', $r['notify'] ? ', avvisa' : '');
+while ($r = $res->fetchArray(SQLITE3_ASSOC)) $righeLog[] = sprintf("  %-22s %-22s %5d  %s%s\n", $r['natura'], $r['label'], $r['n'], $r['enabled'] ? 'attivo' : 'spento', $r['notify'] ? ', avvisa' : '');
 $res->finalize();
 $db->exec($prova ? 'ROLLBACK' : 'COMMIT');
-if ($prova) echo "prova: niente scritto\n";
+echo implode('', $righeLog), $prova ? "prova: niente scritto\n" : '';
