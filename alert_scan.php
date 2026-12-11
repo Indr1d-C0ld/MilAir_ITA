@@ -97,9 +97,14 @@ try {
 } catch (Exception $e) {
     // tabella assente: nessun volo d'interesse configurato
 }
+// I voli in cerchio hanno gia' l'avviso del loro schema (1b): niente doppione
+$listaCerchi = WATCHLIST_GRUPPI['comportamento'][0];
 // ... e i gruppi della watchlist che lo chiedono
 foreach (watchlist_gruppi($eventsDb) as $g) {
-    if ($g['enabled'] && $g['notify']) $listeDaNotificare[$g['label']] = true;
+    if (!$g['enabled']) continue;
+    // l'interruttore del gruppo comanda: silenzia anche le regole scritte a mano con lo stesso nome
+    if ($g['notify']) $listeDaNotificare[$g['label']] = true;
+    else unset($listeDaNotificare[$g['label']]);
 }
 $colInteresse = interesse_disponibile($eventsDb) ? 'interest' : 'NULL';
 
@@ -137,7 +142,7 @@ while ($row = $res->fetchArray(SQLITE3_ASSOC)) {
 
     // --- Volo d'interesse: un avviso per contatto, non piu' di uno all'ora ---
     $lista = (string)($row['interest'] ?? '');
-    if ($lista !== '' && isset($listeDaNotificare[$lista]) && !onCooldown($authDb, $hex, 'interest')
+    if ($lista !== '' && $lista !== $listaCerchi && isset($listeDaNotificare[$lista]) && !onCooldown($authDb, $hex, 'interest')
         && !watchlist_da_verificare($eventsDb, $hex, $row['reg'])) {   // attribuzione non verificata: niente avviso
         create_alert('interest', $hex, null,
             "Volo d'interesse (" . $lista . '): ' . hexLabel($eventsDb, $hex),
