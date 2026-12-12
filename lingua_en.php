@@ -194,6 +194,7 @@ return [
     'Operatore' => 'Operator',
     'Squawk' => 'Squawk',
     'Foto reale' => 'Actual photo',
+    'Foto reale: © %s' => 'Actual photo: © %s',
     '%s: visto in soli %d giorni' => '%s: seen on only %d days',
     'Presenza assidua: visto in %d giorni dal %s' => 'Regular presence: seen on %d days since %s',
     '%s: nell\'archivio compare in soli %d giorni dal %s' => '%s: in the archive it appears on only %d days since %s',

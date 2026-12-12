@@ -257,16 +257,18 @@ function condividi_testo(array $c, int $giorni, int $posizioni, string $link, ?a
     $tag = '#MilAirITA #ADSB #OSINT';
     $aperta = '📡 ' . condividi_apertura($c);
     $motivi = $perche ? t('Perché interessa:') . "\n" . implode("\n", array_map(fn($m) => '• ' . $m, $perche)) : '';
-    if ($breve) {   // per X: apertura senza descrizione, i primi motivi, i tag; il link lo aggiunge X
+    $r6 = $foto ? '📷 ' . t('Foto: © %s, %s', $foto['fotografo'] ?: $foto['fonte'], $foto['fonte']) . ' ' . $foto['link'] : '';
+    if ($breve) {   // per X: apertura senza descrizione, i motivi, la foto reale, i tag; il link della scheda lo aggiunge X, in fondo
         $testo = '📡 ' . t('Nel cielo italiano: %s, registrato da MilAir ITA.', $c['nome'] . ($c['modello'] ? ' (' . $c['modello'] . ')' : ''))
                . ($perche ? "\n" . implode("\n", array_map(fn($m) => '• ' . $m, $perche)) : '');
-        // si tolgono motivi dal fondo finche' non sta nei 280 caratteri, link compreso (23)
+        // X conta ogni link 23 caratteri, e mostra l'anteprima dell'ultimo: quello della scheda.
+        // Si tolgono motivi dal fondo finche' tutto sta nei 280 caratteri.
+        $foto23 = $foto ? mb_strlen($r6) - mb_strlen($foto['link']) + 23 + 1 : 0;
         $righe = explode("\n", $testo);
-        while (count($righe) > 1 && mb_strlen(implode("\n", $righe)) + mb_strlen($tag) + 2 + 24 > 280) array_pop($righe);
-        $testo = implode("\n", $righe);
+        while (count($righe) > 1 && mb_strlen(implode("\n", $righe)) + $foto23 + mb_strlen($tag) + 2 + 24 > 280) array_pop($righe);
+        $testo = implode("\n", $righe) . ($foto && mb_strlen(implode("\n", $righe)) + $foto23 + mb_strlen($tag) + 2 + 24 <= 280 ? "\n" . $r6 : '');
         return $testo . "\n\n" . $tag;
     }
-    $r6 = $foto ? '📷 ' . t('Foto: © %s, %s', $foto['fotografo'] ?: $foto['fonte'], $foto['fonte']) . ' ' . $foto['link'] : '';
     return implode("\n\n", array_filter([$aperta, $motivi])) . "\n\n"
          . implode("\n", array_filter([$r1, $r2, $perche ? '' : $r3, $r4, $r5, $r6]))
          . "\n🔗 " . $link . "\n" . $tag;

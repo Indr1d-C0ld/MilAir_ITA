@@ -325,6 +325,13 @@ if ($imm) {
         imagedestroy($src);
     }
 }
+// La foto reale dell'esemplare: non si copia (condizioni delle fonti), se ne scrive dove trovarla
+$foto = ps_foto($hex);
+if ($foto && preg_match('#^https://(?:www\.)?([^/?]+)(/[^?]*)#', $foto['link'], $u)) {
+    $dove = $u[1] . preg_replace('#^(/photo/\d+).*#', '$1', $u[2]);
+    ci_testo($im, 'sans', 10, $L, CI_A - 54, '#9aa9b7', t('Foto reale: © %s', $foto['fotografo'] ?: $foto['fonte']), $max);
+    ci_testo($im, 'mono', 10, $L, CI_A - 38, '#5cc8ff', $dove, $max);
+}
 // Piede: dove si trova la scheda
 $host = preg_replace('#^https?://#', '', rtrim(condividi_base(), '/'));
 ci_testo($im, 'mono', 10.5, $L, CI_A - 16, '#5b6b7a', $host . ' · ' . t('dati ADS-B pubblici'), $max);

@@ -518,7 +518,7 @@ $e = fn($s) => htmlspecialchars((string)$s);
         'img' => array_combine(CONDIVIDI_PERIODI, array_map(fn($g) => condividi_link_immagine(milair_lingua(), $g, $hex), CONDIVIDI_PERIODI)),
         'periodo' => array_combine(CONDIVIDI_PERIODI, array_map('condividi_periodo', CONDIVIDI_PERIODI)),
         'testo' => array_combine(CONDIVIDI_PERIODI, array_map(fn($g) => condividi_testo($cond, $g, -1, '%LINK%', $fotoPs, false, condividi_perche($db, $cond, $g)), CONDIVIDI_PERIODI)),
-        'breve' => array_combine(CONDIVIDI_PERIODI, array_map(fn($g) => condividi_testo($cond, $g, 0, '', null, true, condividi_perche($db, $cond, $g, true)), CONDIVIDI_PERIODI)),
+        'breve' => array_combine(CONDIVIDI_PERIODI, array_map(fn($g) => condividi_testo($cond, $g, 0, '', $fotoPs, true, condividi_perche($db, $cond, $g, true)), CONDIVIDI_PERIODI)),
         'nome' => $cond['nome'] . '_' . strtoupper($hex),
     ], JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES | JSON_HEX_TAG | JSON_HEX_AMP) ?>;
     </script>
