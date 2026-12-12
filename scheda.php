@@ -647,7 +647,12 @@ $e = fn($s) => htmlspecialchars((string)$s);
         // Sul telefono: il pannello di condivisione del sistema, con l'immagine allegata
         // Sul telefono (e sui computer che lo prevedono): il pannello di condivisione del sistema.
         // Si chiama subito al clic, con l'immagine gia' pronta: dopo un'attesa il browser lo rifiuta.
-        if (navigator.share) {
+        // Su Linux Chrome espone navigator.share, ma il sistema non ha un pannello di
+        // condivisione e la richiesta fallisce: il pulsante si mostra solo dove c'e' davvero.
+        const condivisioneDiSistema = !!navigator.share
+            && (/Android|iPhone|iPad|iPod/.test(navigator.userAgent) || (/Windows|Macintosh|CrOS/.test(navigator.userAgent) && !/Linux x86|X11/.test(navigator.userAgent))
+                || (navigator.maxTouchPoints > 1 && /Macintosh/.test(navigator.userAgent)));
+        if (condivisioneDiSistema) {
             $('condNativo').hidden = false;
             $('condNativo').addEventListener('click', () => {
                 const dati = {title: CONDIVIDI.nome, text: condScritto().replace(CONDIVIDI.link[condGiorni], '').trim(), url: CONDIVIDI.link[condGiorni]};
@@ -655,10 +660,17 @@ $e = fn($s) => htmlspecialchars((string)$s);
                     const file = new File([condBlob], 'MilAir_' + CONDIVIDI.nome + '.png', {type: 'image/png'});
                     if (navigator.canShare && navigator.canShare({files: [file]})) dati.files = [file];
                 }
-                navigator.share(dati).catch(async e => {
-                    if (e.name === 'AbortError') return;
-                    // qui il sistema non condivide: almeno link e testo negli appunti
+                let promessa;
+                try { promessa = navigator.share(dati); } catch (e) { promessa = Promise.reject(e); }
+                promessa.catch(async e => {
+                    if (e.name === 'AbortError') return;                   // chiusa dall'utente
+                    if (dati.files && e.name !== 'NotAllowedError') {     // senza immagine, a volte, si'
+                        delete dati.files;
+                        try { await navigator.share(dati); return; } catch (e2) { if (e2.name === 'AbortError') return; e = e2; }
+                    }
+                    // qui il sistema non condivide: almeno il testo negli appunti, e il motivo
                     await copia(condScritto(), 'Questo browser non apre la condivisione di sistema: testo copiato negli appunti');
+                    $('condEsito').textContent += ' (' + (e.name || 'errore') + ')';
                 });
             });
         }
