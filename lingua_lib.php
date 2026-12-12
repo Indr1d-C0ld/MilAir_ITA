@@ -21,6 +21,8 @@ const MILAIR_COOKIE_LINGUA = 'milair_lang';
 function milair_lingua(): string {
     static $lingua = null;
     if ($lingua !== null) return $lingua;
+    // le pagine di condivisione hanno la lingua nell'indirizzo (condividi_lib.php)
+    if (defined('MILAIR_LINGUA_FORZATA') && in_array(MILAIR_LINGUA_FORZATA, MILAIR_LINGUE, true)) return $lingua = MILAIR_LINGUA_FORZATA;
     if (PHP_SAPI === 'cli') return $lingua = 'it';
     $c = $_COOKIE[MILAIR_COOKIE_LINGUA] ?? '';
     if (is_string($c) && in_array($c, MILAIR_LINGUE, true)) return $lingua = $c;

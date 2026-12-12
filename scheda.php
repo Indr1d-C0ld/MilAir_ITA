@@ -11,6 +11,7 @@ require_once __DIR__ . '/auth.php';
 require_once __DIR__ . '/geo_lib.php';
 require_once __DIR__ . '/watchlist_lib.php';
 require_once __DIR__ . '/ps_lib.php';
+require_once __DIR__ . '/condividi_lib.php';
 auth_bootstrap();
 
 const SCHEDA_TZ = 'Europe/Rome';
@@ -245,6 +246,11 @@ $e = fn($s) => htmlspecialchars((string)$s);
         .riquadro .scorri { overflow-x: auto; }
         .nota { white-space: pre-wrap; font: 13px/1.5 var(--mono); }
         .vuoto-msg { color: var(--tenue); font-size: 13px; }
+        .condividi-griglia { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 16px; align-items: start; }
+        .condividi-griglia img { width: 100%; height: auto; border: 1px solid var(--bordo); border-radius: 4px; background: #0d141b; }
+        .condividi textarea { width: 100%; box-sizing: border-box; font: 12.5px/1.5 var(--mono); resize: vertical; }
+        .condividi-azioni { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 8px; }
+        @media (max-width: 900px) { .condividi-griglia { grid-template-columns: minmax(0, 1fr); } }
         @media (max-width: 900px) { .scheda-griglia { grid-template-columns: minmax(0, 1fr); } #mappaScheda { height: 300px; } }
     </style>
 </head>
@@ -292,6 +298,30 @@ $e = fn($s) => htmlspecialchars((string)$s);
         <a class="btn" href="index.php?<?= http_build_query(['hex' => $hex, 'sort' => 'ident_last_seen', 'order' => 'desc']) ?>"><?= is_logged_in() ? t('In tabella (note, correzioni)') : t('In tabella') ?></a>
         <a class="btn" href="map.php?focus=<?= urlencode($hex) ?>"><?= t('Sulla mappa generale') ?></a>
         <a class="btn" href="heatmap.php?hex=<?= urlencode($hex) ?>">Heatmap</a>
+        <button type="button" class="btn" id="apriCondividi" aria-expanded="false">↗ <?= t('Condividi') ?></button>
+    </div>
+
+    <?php // Condividere la scheda: testo ordinato, link con anteprima, immagine con la cartina del periodo scelto in «Dove ha volato»
+    $cond = condividi_contatto($db, $hex); ?>
+    <div class="riquadro condividi" id="condividi" hidden>
+        <h3><?= t('Condividi la scheda') ?> · <span id="condPeriodo"><?= $e(condividi_periodo(30)) ?></span></h3>
+        <div class="condividi-griglia">
+            <a id="condImgLink" href="#" target="_blank" rel="noopener"><img id="condImg" alt="<?= t('Immagine da condividere') ?>" width="600" height="315"></a>
+            <div>
+                <textarea id="condTesto" rows="12" aria-label="<?= t('Testo da condividere, modificabile') ?>"></textarea>
+                <p class="vuoto-msg" id="condConta"></p>
+                <div class="condividi-azioni">
+                    <a class="btn" id="condX" href="#" target="_blank" rel="noopener">𝕏 <?= t('Pubblica su X') ?></a>
+                    <a class="btn" id="condTg" href="#" target="_blank" rel="noopener">✈ Telegram</a>
+                    <button type="button" class="btn" id="condCopiaLink">🔗 <?= t('Copia link') ?></button>
+                    <button type="button" class="btn" id="condCopiaTesto">📋 <?= t('Copia testo') ?></button>
+                    <a class="btn" id="condScarica" href="#" download>⬇ <?= t('Scarica immagine') ?></a>
+                    <button type="button" class="btn" id="condNativo" hidden>📤 <?= t('Condividi…') ?></button>
+                </div>
+                <p class="vuoto-msg" id="condEsito" aria-live="polite"></p>
+                <p class="vuoto-msg"><?= t('Il link mostra un\'anteprima con l\'immagine su X e Telegram; l\'immagine segue il periodo scelto in «Dove ha volato». La foto reale dell\'esemplare non vi compare: appartiene al fotografo, e nel testo c\'è il link.') ?></p>
+            </div>
+        </div>
     </div>
 
     <div class="scheda-griglia">
@@ -481,7 +511,18 @@ $e = fn($s) => htmlspecialchars((string)$s);
       </div>
     </div>
 
-    <?= lingua_script(['📍 Ingresso in area', '📐 Rilievo a pettine', '🌀 Circuito', '🌀 Orbita', 'carico…', 'nessuna posizione nel periodo', 'Alt:', 'Vel:', 'posizioni', '%s fitte', 'tratto', 'tratti', 'traccia non disponibile']) ?>
+    <script>
+    // Condividere: link, testo e immagine dipendono dal periodo scelto in «Dove ha volato»
+    const CONDIVIDI = <?= json_encode([
+        'link' => array_combine(CONDIVIDI_PERIODI, array_map(fn($g) => condividi_link(milair_lingua(), $g, $hex), CONDIVIDI_PERIODI)),
+        'img' => array_combine(CONDIVIDI_PERIODI, array_map(fn($g) => condividi_link_immagine(milair_lingua(), $g, $hex), CONDIVIDI_PERIODI)),
+        'periodo' => array_combine(CONDIVIDI_PERIODI, array_map('condividi_periodo', CONDIVIDI_PERIODI)),
+        'testo' => array_combine(CONDIVIDI_PERIODI, array_map(fn($g) => condividi_testo($cond, $g, -1, '%LINK%', $fotoPs, false, condividi_perche($db, $cond, $g)), CONDIVIDI_PERIODI)),
+        'breve' => array_combine(CONDIVIDI_PERIODI, array_map(fn($g) => condividi_testo($cond, $g, 0, '', null, true, condividi_perche($db, $cond, $g, true)), CONDIVIDI_PERIODI)),
+        'nome' => $cond['nome'] . '_' . strtoupper($hex),
+    ], JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES | JSON_HEX_TAG | JSON_HEX_AMP) ?>;
+    </script>
+    <?= lingua_script(['📍 Ingresso in area', '📐 Rilievo a pettine', '🌀 Circuito', '🌀 Orbita', 'carico…', 'nessuna posizione nel periodo', 'Link copiato', 'Testo copiato', 'Copia non riuscita: seleziona e copia a mano', 'Condivisione non riuscita', '%s caratteri; su X senza abbonamento si va fino a 280, e senza ritocchi il pulsante usa una versione breve', 'Alt:', 'Vel:', 'posizioni', '%s fitte', 'tratto', 'tratti', 'traccia non disponibile']) ?>
     <script>
     (function () {
         const dati = <?= json_encode($datiMappa) ?>;
@@ -518,7 +559,64 @@ $e = fn($s) => htmlspecialchars((string)$s);
             return new Date(t * 1000).toLocaleString(LOCALE, {timeZone: 'Europe/Rome', day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit'});
         }
         let richiesta = 0;
+        // --- Condividi ---
+        let condGiorni = 30, condPosizioni = 0;
+        const $ = id => document.getElementById(id);
+        function condTesto() {
+            // il numero di posizioni e' quello appena disegnato sulla cartina
+            return CONDIVIDI.testo[condGiorni].replace('%LINK%', CONDIVIDI.link[condGiorni]).replace('%POS%', condPosizioni.toLocaleString(LOCALE));
+        }
+        // Il testo si puo' ritoccare: finche' non lo si tocca segue il periodo, poi resta quello scritto
+        let condToccato = false;
+        function condScritto() { return condToccato ? $('condTesto').value : condTesto(); }
+        function condLinkSocial() {
+            const link = CONDIVIDI.link[condGiorni], testo = condScritto();
+            // X: senza ritocchi la versione breve (280 caratteri), altrimenti quello che si e' scritto
+            $('condX').href = 'https://x.com/intent/post?text=' + encodeURIComponent(condToccato ? testo.replace(link, '').trim() : CONDIVIDI.breve[condGiorni]) + '&url=' + encodeURIComponent(link);
+            $('condTg').href = 'https://t.me/share/url?url=' + encodeURIComponent(link) + '&text=' + encodeURIComponent(testo.replace('🔗 ' + link, '').trim());
+            $('condConta').textContent = tr('%s caratteri; su X senza abbonamento si va fino a 280, e senza ritocchi il pulsante usa una versione breve', testo.length.toLocaleString(LOCALE));
+        }
+        function condAggiorna() {
+            $('condPeriodo').textContent = CONDIVIDI.periodo[condGiorni];
+            if (!condToccato) $('condTesto').value = condTesto();
+            condLinkSocial();
+            $('condScarica').href = CONDIVIDI.img[condGiorni];
+            $('condScarica').download = 'MilAir_' + CONDIVIDI.nome + '_' + condGiorni + 'g.png';
+            $('condImgLink').href = CONDIVIDI.img[condGiorni];
+            if (!$('condividi').hidden) $('condImg').src = CONDIVIDI.img[condGiorni];
+        }
+        async function copia(testo, ok) {
+            try { await navigator.clipboard.writeText(testo); $('condEsito').textContent = tr(ok); }
+            catch (e) {
+                const t = $('condTesto'); t.value = testo; t.select();
+                $('condEsito').textContent = document.execCommand && document.execCommand('copy') ? tr(ok) : tr('Copia non riuscita: seleziona e copia a mano');
+                t.value = condScritto();
+            }
+        }
+        $('apriCondividi').addEventListener('click', () => {
+            const p = $('condividi'); p.hidden = !p.hidden;
+            $('apriCondividi').setAttribute('aria-expanded', String(!p.hidden));
+            if (!p.hidden) { condAggiorna(); p.scrollIntoView({behavior: 'smooth', block: 'nearest'}); }
+        });
+        $('condCopiaLink').addEventListener('click', () => copia(CONDIVIDI.link[condGiorni], 'Link copiato'));
+        $('condTesto').addEventListener('input', () => { condToccato = true; condLinkSocial(); });
+        $('condCopiaTesto').addEventListener('click', () => copia(condScritto(), 'Testo copiato'));
+        // Sul telefono: il pannello di condivisione del sistema, con l'immagine allegata
+        if (navigator.share) {
+            $('condNativo').hidden = false;
+            $('condNativo').addEventListener('click', async () => {
+                const dati = {title: CONDIVIDI.nome, text: condScritto().replace(CONDIVIDI.link[condGiorni], '').trim(), url: CONDIVIDI.link[condGiorni]};
+                try {
+                    const blob = await (await fetch(CONDIVIDI.img[condGiorni])).blob();
+                    const file = new File([blob], 'MilAir_' + CONDIVIDI.nome + '.png', {type: 'image/png'});
+                    if (navigator.canShare && navigator.canShare({files: [file]})) dati.files = [file];
+                } catch (e) { /* senza immagine */ }
+                try { await navigator.share(dati); } catch (e) { if (e.name !== 'AbortError') $('condEsito').textContent = tr('Condivisione non riuscita'); }
+            });
+        }
+
         function carica(giorni) {
+            condGiorni = giorni; condPosizioni = 0; condAggiorna();
             const n = ++richiesta;
             const stato = document.getElementById('statoTraccia');
             stato.textContent = tr('carico…');
@@ -541,6 +639,7 @@ $e = fn($s) => htmlspecialchars((string)$s);
                         .bindPopup(`${quando(p.t)}<br>${tr('Alt:')} ${p.alt_ft ?? '?'} ft, ${tr('Vel:')} ${p.gs_kt == null ? '?' : Math.round(p.gs_kt)} kt`).addTo(strato);
                 });
                 mappa.fitBounds(linea.getBounds(), {padding: [25, 25], maxZoom: 10});
+                condPosizioni = punti.length; condAggiorna();
                 const fitte = punti.filter(p => p.fitta).length;
                 stato.textContent = punti.length.toLocaleString(LOCALE) + ' ' + tr('posizioni') + (fitte ? ' (' + tr('%s fitte', fitte.toLocaleString(LOCALE)) + ')' : '') + ', ' + tratti.length + ' ' + (tratti.length === 1 ? tr('tratto') : tr('tratti'));
             }).catch(() => { if (n === richiesta) stato.textContent = tr('traccia non disponibile'); });
