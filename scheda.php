@@ -307,7 +307,7 @@ $e = fn($s) => htmlspecialchars((string)$s);
     <?php // Condividere la scheda: testo ordinato, link con anteprima, immagine con la cartina del periodo scelto in «Dove ha volato»
     $cond = condividi_contatto($db, $hex); ?>
     <div class="riquadro condividi" id="condividi" hidden>
-        <h3><?= t('Condividi la scheda') ?> · <span id="condPeriodo"><?= $e(condividi_periodo(30)) ?></span></h3>
+        <h3><?= t('Condividi la scheda') ?> · <span id="condPeriodo"><?= $e(condividi_periodo(1)) ?></span></h3>
         <p class="condividi-lingua"><?= t('Lingua del post:') ?>
             <?php foreach (['it' => 'IT', 'en' => 'EN'] as $l => $n): ?><button type="button" class="btn<?= milair_lingua() === $l ? ' attivo' : '' ?>" data-lingua="<?= $l ?>"><?= $n ?></button><?php endforeach; ?></p>
         <div class="condividi-griglia">
@@ -348,9 +348,9 @@ $e = fn($s) => htmlspecialchars((string)$s);
         <div class="riquadro">
             <h3><?= t('Dove ha volato') ?></h3>
             <div class="periodi quick-buttons" id="periodi">
-                <a href="#" data-giorni="1"><?= t('24 ore') ?></a>
+                <a href="#" data-giorni="1" class="attivo"><?= t('24 ore') ?></a>
                 <a href="#" data-giorni="7"><?= t('7 giorni') ?></a>
-                <a href="#" data-giorni="30" class="attivo"><?= t('30 giorni') ?></a>
+                <a href="#" data-giorni="30"><?= t('30 giorni') ?></a>
                 <a href="#" data-giorni="365"><?= t('Anno') ?></a>
                 <a href="#" data-giorni="0"><?= t('Sempre') ?></a>
                 <span id="statoTraccia"></span>
@@ -562,7 +562,7 @@ $e = fn($s) => htmlspecialchars((string)$s);
         }
         let richiesta = 0;
         // --- Condividi ---
-        let condGiorni = 30, condPosizioni = 0;
+        let condGiorni = 1, condPosizioni = 0;
         const $ = id => document.getElementById(id);
         function condTesto() {
             // il numero di posizioni e' quello appena disegnato sulla cartina
@@ -663,7 +663,7 @@ $e = fn($s) => htmlspecialchars((string)$s);
             document.querySelectorAll('#periodi a').forEach(x => x.classList.toggle('attivo', x === a));
             carica(+a.dataset.giorni);
         }));
-        carica(30);
+        carica(1);   // si parte dalle ultime 24 ore: e' anche il periodo dell'immagine da condividere
     })();
     </script>
 <?php endif; ?>

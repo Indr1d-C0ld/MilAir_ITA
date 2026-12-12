@@ -249,7 +249,7 @@ imagealphablending($im, true);
 // Didascalia della cartina e attribuzione delle tile
 imagefilledrectangle($im, 0, CI_A - 52, CI_MAPPA, CI_A, ci_colore($im, '#0a0f14', 30));
 ci_testo($im, 'sansb', 13, 18, CI_A - 27, '#f2a33a', mb_strtoupper(t('Dove ha volato')) . ' · ' . condividi_periodo($giorni), CI_MAPPA - 36);
-ci_testo($im, 'sans', 10.5, 18, CI_A - 10, '#9aa9b7', t('%s posizioni', milair_nf(count($pos))) . ($schemi ? ' · ' . t('%d schemi di volo', count($schemi)) : '') . ' · Tiles © Esri — Esri, HERE, Garmin, OpenStreetMap', CI_MAPPA - 36);
+ci_testo($im, 'sans', 10.5, 18, CI_A - 10, '#9aa9b7', ($pos ? t('%s posizioni', milair_nf(count($pos))) : t('Nessun volo nel periodo: la freccia è l\'ultima posizione nota')) . ($schemi ? ' · ' . t('%d schemi di volo', count($schemi)) : '') . ' · Tiles © Esri — Esri, HERE, Garmin, OpenStreetMap', CI_MAPPA - 36);
 
 // --- Il pannello ------------------------------------------------------------
 $X = CI_MAPPA; $W = CI_L - CI_MAPPA; $L = $X + 30; $max = $W - 60;

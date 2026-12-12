@@ -194,6 +194,7 @@ return [
     'Operatore' => 'Operator',
     'Squawk' => 'Squawk',
     'Foto reale' => 'Actual photo',
+    'Nessun volo nel periodo: la freccia è l\'ultima posizione nota' => 'No flights in the period: the arrow is the last known position',
     'Rarità %s, fascia %s: quanto è raro nell\'archivio di MilAir, dai giorni in cui è stato visto e da quanto sono rari il suo operatore e la sua nazione.' => 'Rarity %s, tier %s: how rare it is in the MilAir archive, from the days it was seen and how rare its operator and country are.',
     'Rarità %s (%s): visto in soli %d giorni' => 'Rarity %s (%s): seen on only %d days',
     'Rarità %s, fascia %s di MilAir: nell\'archivio compare in soli %d giorni dal %s' => 'Rarity %s, MilAir tier %s: in the archive it appears on only %d days since %s',
