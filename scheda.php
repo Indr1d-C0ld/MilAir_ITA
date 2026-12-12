@@ -320,6 +320,7 @@ $e = fn($s) => htmlspecialchars((string)$s);
                     <a class="btn" id="condTg" href="#" target="_blank" rel="noopener">✈ Telegram</a>
                     <button type="button" class="btn" id="condCopiaLink">🔗 <?= t('Copia link') ?></button>
                     <button type="button" class="btn" id="condCopiaTesto">📋 <?= t('Copia testo') ?></button>
+                    <button type="button" class="btn" id="condCopiaImg" hidden>🖼 <?= t('Copia immagine') ?></button>
                     <a class="btn" id="condScarica" href="#" download>⬇ <?= t('Scarica immagine') ?></a>
                     <button type="button" class="btn" id="condNativo" hidden>📤 <?= t('Condividi…') ?></button>
                 </div>
@@ -524,7 +525,7 @@ $e = fn($s) => htmlspecialchars((string)$s);
     // Condividere: link, testo e immagine dipendono dal periodo scelto in «Dove ha volato»
     let CONDIVIDI = <?= json_encode(condividi_dati($db, $hex, $fotoPs), JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES | JSON_HEX_TAG | JSON_HEX_AMP) ?>;
     </script>
-    <?= lingua_script(['📍 Ingresso in area', '📐 Rilievo a pettine', '🌀 Circuito', '🌀 Orbita', 'carico…', 'nessuna posizione nel periodo', 'Link copiato', 'Testo copiato', 'Copia non riuscita: seleziona e copia a mano', 'Condivisione non riuscita', '%s caratteri; su X senza abbonamento si va fino a 280, e senza ritocchi il pulsante usa una versione breve', 'Alt:', 'Vel:', 'posizioni', '%s fitte', 'tratto', 'tratti', 'traccia non disponibile']) ?>
+    <?= lingua_script(['📍 Ingresso in area', '📐 Rilievo a pettine', '🌀 Circuito', '🌀 Orbita', 'carico…', 'nessuna posizione nel periodo', 'Link copiato', 'Testo copiato', 'Immagine copiata: incollala dove vuoi', 'Copia dell\'immagine non riuscita: usa «Scarica immagine»', 'Immagine copiata: nel post incollala con Ctrl+V (o «Incolla» sul telefono)', 'Il browser ha bloccato la nuova finestra: riprova il pulsante', 'Questo browser non apre la condivisione di sistema: testo copiato negli appunti', 'Copia non riuscita: seleziona e copia a mano', 'Condivisione non riuscita', '%s caratteri; su X senza abbonamento si va fino a 280, e senza ritocchi il pulsante usa una versione breve', 'Alt:', 'Vel:', 'posizioni', '%s fitte', 'tratto', 'tratti', 'traccia non disponibile']) ?>
     <script>
     (function () {
         const dati = <?= json_encode($datiMappa) ?>;
@@ -585,8 +586,36 @@ $e = fn($s) => htmlspecialchars((string)$s);
             $('condScarica').href = CONDIVIDI.img[condGiorni];
             $('condScarica').download = 'MilAir_' + CONDIVIDI.nome + '_' + condGiorni + 'g.png';
             $('condImgLink').href = CONDIVIDI.img[condGiorni];
-            if (!$('condividi').hidden) $('condImg').src = CONDIVIDI.img[condGiorni];
+            if (!$('condividi').hidden) { $('condImg').src = CONDIVIDI.img[condGiorni]; condPrepara(); }
         }
+        // L'immagine si scarica appena serve, non al clic: copia e condivisione devono
+        // partire subito, finche' il browser considera valido il gesto dell'utente.
+        let condBlob = null, condBlobUrl = '';
+        function condPrepara() {
+            const url = CONDIVIDI.img[condGiorni];
+            if (condBlobUrl === url) return;
+            condBlobUrl = url; condBlob = null;
+            fetch(url).then(r => r.ok ? r.blob() : null).then(b => { if (condBlobUrl === url && b) condBlob = new Blob([b], {type: 'image/png'}); }).catch(() => {});
+        }
+        const puoCopiareImmagini = !!(navigator.clipboard && navigator.clipboard.write && window.ClipboardItem);
+        $('condCopiaImg').hidden = !puoCopiareImmagini;
+        async function copiaImmagine() {
+            if (!puoCopiareImmagini || !condBlob) return false;
+            try { await navigator.clipboard.write([new ClipboardItem({'image/png': condBlob})]); return true; } catch (e) { return false; }
+        }
+        $('condCopiaImg').addEventListener('click', async () => {
+            $('condEsito').textContent = tr(await copiaImmagine() ? 'Immagine copiata: incollala dove vuoi' : 'Copia dell\'immagine non riuscita: usa «Scarica immagine»');
+        });
+        // X e Telegram: prima l'immagine negli appunti, poi il post; nel post basta incollarla
+        ['condX', 'condTg'].forEach(id => $(id).addEventListener('click', async ev => {
+            if (!puoCopiareImmagini || !condBlob) return;   // si apre il post come sempre
+            ev.preventDefault();
+            const href = $(id).href, copiata = await copiaImmagine();
+            const w = window.open(href, '_blank', 'noopener');
+            $('condEsito').textContent = (copiata ? tr('Immagine copiata: nel post incollala con Ctrl+V (o «Incolla» sul telefono)') : '')
+                + (w === null ? ' ' + tr('Il browser ha bloccato la nuova finestra: riprova il pulsante') : '');
+        }));
+
         async function copia(testo, ok) {
             try { await navigator.clipboard.writeText(testo); $('condEsito').textContent = tr(ok); }
             catch (e) {
@@ -616,16 +645,21 @@ $e = fn($s) => htmlspecialchars((string)$s);
         }));
         $('condCopiaTesto').addEventListener('click', () => copia(condScritto(), 'Testo copiato'));
         // Sul telefono: il pannello di condivisione del sistema, con l'immagine allegata
+        // Sul telefono (e sui computer che lo prevedono): il pannello di condivisione del sistema.
+        // Si chiama subito al clic, con l'immagine gia' pronta: dopo un'attesa il browser lo rifiuta.
         if (navigator.share) {
             $('condNativo').hidden = false;
-            $('condNativo').addEventListener('click', async () => {
+            $('condNativo').addEventListener('click', () => {
                 const dati = {title: CONDIVIDI.nome, text: condScritto().replace(CONDIVIDI.link[condGiorni], '').trim(), url: CONDIVIDI.link[condGiorni]};
-                try {
-                    const blob = await (await fetch(CONDIVIDI.img[condGiorni])).blob();
-                    const file = new File([blob], 'MilAir_' + CONDIVIDI.nome + '.png', {type: 'image/png'});
+                if (condBlob) {
+                    const file = new File([condBlob], 'MilAir_' + CONDIVIDI.nome + '.png', {type: 'image/png'});
                     if (navigator.canShare && navigator.canShare({files: [file]})) dati.files = [file];
-                } catch (e) { /* senza immagine */ }
-                try { await navigator.share(dati); } catch (e) { if (e.name !== 'AbortError') $('condEsito').textContent = tr('Condivisione non riuscita'); }
+                }
+                navigator.share(dati).catch(async e => {
+                    if (e.name === 'AbortError') return;
+                    // qui il sistema non condivide: almeno link e testo negli appunti
+                    await copia(condScritto(), 'Questo browser non apre la condivisione di sistema: testo copiato negli appunti');
+                });
             });
         }
 
