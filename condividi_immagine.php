@@ -320,7 +320,8 @@ foreach ([['photos', ['jpg'], false, t('Foto del modello')], ['silhouettes', ['p
 // riferimento del modello. Sotto, una riga dice che sono del modello, non del mezzo.
 $foto = ps_foto($hex);
 $caselle = [];
-if ($foto) $caselle[] = ['esemplare', $foto];
+// la casella dell'esemplare c'e' sempre: senza foto nelle fonti, lo dice
+if ($foto || ps_attivo()) $caselle[] = ['esemplare', $foto];
 foreach ($imm as $x) $caselle[] = ['modello', $x];
 if ($caselle) {
     // due colonne: caselle tutte uguali e abbastanza larghe da leggersi
@@ -340,10 +341,15 @@ if ($caselle) {
             imagerectangle($im, $cx, $cy + 3, $cx + 18, $cy + 14, ci_colore($im, '#5cc8ff'));
             imagerectangle($im, $cx + 5, $cy, $cx + 11, $cy + 3, ci_colore($im, '#5cc8ff'));
             imageellipse($im, $cx + 9, $cy + 9, 7, 7, ci_colore($im, '#5cc8ff'));
-            $dove = preg_match('#^https://(?:www\.)?([^/?]+)(/[^?]*)#', $dato['link'], $u) ? [$u[1], preg_replace('#^(/photo/\d+).*#', '$1', $u[2])] : [$dato['fonte'], ''];
             ci_testo($im, 'sans', 9.5, $x0 + 40, $y + 24, '#cdd7e0', t('Foto reale'), $cella - 48);
-            ci_testo($im, 'mono', 7.8, $x0 + 10, $y + (int)($box / 2) + 13, '#5cc8ff', $dove[0] . $dove[1], $cella - 16);
-            ci_testo($im, 'sans', 8.5, $x0 + 10, $y + $box - 7, '#9aa9b7', '© ' . ($dato['fotografo'] ?: $dato['fonte']), $cella - 16);
+            if ($dato) {
+                $dove = preg_match('#^https://(?:www\.)?([^/?]+)(/[^?]*)#', $dato['link'], $u) ? [$u[1], preg_replace('#^(/photo/\d+).*#', '$1', $u[2])] : [$dato['fonte'], ''];
+                ci_testo($im, 'mono', 7.8, $x0 + 10, $y + (int)($box / 2) + 13, '#5cc8ff', $dove[0] . $dove[1], $cella - 16);
+                ci_testo($im, 'sans', 8.5, $x0 + 10, $y + $box - 7, '#9aa9b7', '© ' . ($dato['fotografo'] ?: $dato['fonte']), $cella - 16);
+            } else {
+                ci_testo($im, 'sans', 8.5, $x0 + 10, $y + (int)($box / 2) + 13, '#9aa9b7', t('Nessuna foto pubblicata'), $cella - 16);
+                ci_testo($im, 'sans', 8, $x0 + 10, $y + $box - 7, '#5b6b7a', 'Planespotters · Airport-Data', $cella - 16);
+            }
             ci_testo($im, 'sansb', 9, $x0, $y + $box + 15, '#5cc8ff', t('Questo esemplare'), $cella);
         } else {
             [$src, $didascalia] = $dato;

@@ -396,7 +396,7 @@ $e = fn($s) => htmlspecialchars((string)$s);
       </div>
 
       <div>
-        <?php if ($immagini || $fotoPs): ?>
+        <?php if ($immagini || $fotoPs || ps_attivo()): ?>
         <div class="riquadro">
             <h3><?= t('Immagini') ?></h3>
             <div class="immagini">
@@ -407,6 +407,9 @@ $e = fn($s) => htmlspecialchars((string)$s);
                     <figure><a href="<?= $e($src) ?>" target="_blank"><img src="<?= $e($src) ?>" class="<?= $classe ?>" alt="<?= $e($didascalia) ?>"></a><figcaption><?= $e($didascalia) ?></figcaption></figure>
                 <?php endforeach; ?>
             </div>
+            <?php if (!$fotoPs && ps_attivo()): ?>
+                <p class="vuoto-msg" style="margin:8px 0 0"><?= t('Di questo esemplare non c\'è una foto pubblicata su Planespotters.net né su Airport-Data.com.') ?></p>
+            <?php endif; ?>
             <?php if ($immagini && $modello !== ''): ?>
                 <p class="vuoto-msg" style="margin:8px 0 0"><?= $fotoPs ? t('Solo la prima è di questo esemplare: le altre sono di riferimento per il modello %s.', $e($modello))
                                                                        : t('Immagini di riferimento per il modello %s, non di questo esemplare.', $e($modello)) ?></p>

@@ -194,6 +194,8 @@ return [
     'Operatore' => 'Operator',
     'Squawk' => 'Squawk',
     'Foto reale' => 'Actual photo',
+    'Nessuna foto pubblicata' => 'No photo published',
+    'Di questo esemplare non c\'è una foto pubblicata su Planespotters.net né su Airport-Data.com.' => 'There is no photo of this airframe on Planespotters.net or Airport-Data.com.',
     'Copia immagine' => 'Copy image',
     'Immagine copiata: incollala dove vuoi' => 'Image copied: paste it wherever you like',
     'Copia dell\'immagine non riuscita: usa «Scarica immagine»' => 'Could not copy the image: use "Download image"',
