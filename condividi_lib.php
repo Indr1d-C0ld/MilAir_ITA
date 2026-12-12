@@ -164,6 +164,20 @@ function condividi_contatto(SQLite3 $db, string $hex): ?array {
     ];
 }
 
+/** Le sei fasce di rarita' di MilAir, dalla piu' comune (update_rarity.php). */
+const RARITA_FASCE = ['Common', 'Uncommon', 'Rare', 'Epic', 'Legendary', 'Mythic'];
+
+/** «4/6»: la posizione di una fascia di rarita' nella scala. */
+function rarita_grado(string $r): string {
+    $i = array_search($r, RARITA_FASCE, true);
+    return ($i === false ? 1 : $i + 1) . '/' . count(RARITA_FASCE);
+}
+
+/** Cosa vuol dire la rarita', per chi non conosce MilAir. */
+function rarita_spiegazione(string $r): string {
+    return t('Rarità %s, fascia %s: quanto è raro nell\'archivio di MilAir, dai giorni in cui è stato visto e da quanto sono rari il suo operatore e la sua nazione.', $r, rarita_grado($r));
+}
+
 /** In volo adesso? (ultima posizione viva, che il logger tiene in RAM, di meno di 5 minuti) */
 function condividi_in_volo(string $hex): bool {
     $v = is_file(POSIZIONI_VIVE_PATH) ? json_decode((string)@file_get_contents(POSIZIONI_VIVE_PATH), true) : null;
@@ -200,8 +214,8 @@ function condividi_perche(SQLite3 $db, array $c, int $giorni, bool $breve = fals
     // in breve (per X) solo il nome del gruppo, senza la spiegazione
     if ($c['lista']) $out[] = ($c['militare'] ? '◈ ' : '◆ ') . $c['lista_nome'] . ($c['lista_perche'] && !$breve ? ' — ' . lcfirst_u($c['lista_perche']) : '');
     if (in_array($c['rarita'], ['Rare', 'Epic', 'Legendary', 'Mythic'], true)) {
-        $out[] = $breve ? t('%s: visto in soli %d giorni', $c['rarita'], $c['giorni'])
-                        : t('%s: nell\'archivio compare in soli %d giorni dal %s', $c['rarita'], $c['giorni'], condividi_data($c['primo'], 'd/m/Y'));
+        $out[] = $breve ? t('Rarità %s (%s): visto in soli %d giorni', $c['rarita'], rarita_grado($c['rarita']), $c['giorni'])
+                        : t('Rarità %s, fascia %s di MilAir: nell\'archivio compare in soli %d giorni dal %s', $c['rarita'], rarita_grado($c['rarita']), $c['giorni'], condividi_data($c['primo'], 'd/m/Y'));
     } elseif ($c['giorni'] >= 20) {
         $out[] = t('Presenza assidua: visto in %d giorni dal %s', $c['giorni'], condividi_data($c['primo'], 'd/m/Y'));
     }
@@ -247,7 +261,7 @@ function condividi_data(int $t, string $f = 'd/m/Y H:i'): string {
  */
 function condividi_testo(array $c, int $giorni, int $posizioni, string $link, ?array $foto = null, bool $breve = false, array $perche = []): string {
     $r1 = '✈️ ' . $c['nome'] . ($c['reg'] && $c['reg'] !== $c['nome'] ? ' · ' . $c['reg'] : '') . ($c['modello'] ? ' · ' . $c['modello'] : '');
-    $r2 = trim($c['bandiera'] . ' ' . $c['paese_nome'] . ($c['operatore'] ? ' · ' . t('operatore %s', $c['operatore']) : '') . ' · ' . $c['rarita']);
+    $r2 = trim($c['bandiera'] . ' ' . $c['paese_nome'] . ($c['operatore'] ? ' · ' . t('operatore %s', $c['operatore']) : '') . ' · ' . t('rarità %s (%s)', $c['rarita'], rarita_grado($c['rarita'])));
     $r3 = $c['lista'] ? ($c['militare'] ? '◈ ' : '◆ ') . $c['lista_nome'] : '';
     $r4 = t('Visto dal %s, ultima volta il %s', condividi_data($c['primo'], 'd/m/Y'), condividi_data($c['ultimo']))
         . ' · ' . t('%d giorni', $c['giorni'])
@@ -271,6 +285,7 @@ function condividi_testo(array $c, int $giorni, int $posizioni, string $link, ?a
     }
     return implode("\n\n", array_filter([$aperta, $motivi])) . "\n\n"
          . implode("\n", array_filter([$r1, $r2, $perche ? '' : $r3, $r4, $r5, $r6]))
+         . "\nℹ️ " . rarita_spiegazione($c['rarita'])
          . "\n🔗 " . $link . "\n" . $tag;
 }
 

@@ -36,7 +36,7 @@ $e = fn($s) => htmlspecialchars((string)$s, ENT_QUOTES);
 $titolo = $c['nome'] . ' · ' . strtoupper($hex) . ($c['modello'] ? ' · ' . $c['modello'] : '');
 $perche = condividi_perche($db, $c, $giorni);
 $descr = $perche ? implode(' · ', array_slice($perche, 0, 3)) : trim(implode(' · ', array_filter([
-    $c['paese_nome'], $c['operatore'] ? t('operatore %s', $c['operatore']) : '', $c['rarita'],
+    $c['paese_nome'], $c['operatore'] ? t('operatore %s', $c['operatore']) : '', t('rarità %s (%s)', $c['rarita'], rarita_grado($c['rarita'])),
     $c['lista'] ? ($c['militare'] ? '◈ ' : '◆ ') . $c['lista_nome'] : '',
     t('ultima volta il %s', condividi_data($c['ultimo'])),
 ])));

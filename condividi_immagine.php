@@ -266,7 +266,8 @@ ci_testo($im, 'mono', 13, $L, 124, '#cdd7e0', implode(' · ', array_filter([$c['
 $riga = trim($c['paese_nome'] . ($c['operatore'] ? ' · ' . t('operatore %s', $c['operatore']) . ($c['operatore_dedotto'] ? ' ≈' : '') : ''));
 ci_testo($im, 'sans', 13, $L, 151, '#cdd7e0', $riga, $max - 120);
 $colRar = ['Mythic' => '#ff4d6d', 'Legendary' => '#ff9f1c', 'Epic' => '#b48cff', 'Rare' => '#5cc8ff', 'Uncommon' => '#3ddc97', 'Common' => '#9aa9b7'][$c['rarita']] ?? '#9aa9b7';
-ci_testo($im, 'monob', 13, CI_L - 30 - 110, 151, $colRar, mb_strtoupper($c['rarita']));
+ci_testo($im, 'monob', 13, CI_L - 30 - 110, 144, $colRar, mb_strtoupper($c['rarita']));
+ci_testo($im, 'sans', 8, CI_L - 30 - 110, 158, '#7d8c99', t('rarità %s nell\'archivio', rarita_grado($c['rarita'])), 120);
 $y = 178;
 if ($c['lista']) {
     $col = $c['lista_colore'] ?: WATCHLIST_COLORE;
