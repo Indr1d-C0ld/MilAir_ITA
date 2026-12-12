@@ -2,6 +2,8 @@ package it.milairita.app
 
 import android.app.DownloadManager
 import android.content.ActivityNotFoundException
+import android.content.ClipData
+import android.content.ClipboardManager
 import android.content.Intent
 import android.net.Uri
 import android.os.Environment
@@ -17,7 +19,11 @@ import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import androidx.core.content.FileProvider
 import androidx.core.net.toUri
+import android.util.Base64
+import org.json.JSONObject
+import java.io.File
 import androidx.lifecycle.lifecycleScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
@@ -166,6 +172,7 @@ class AppController(val activity: MainActivity) {
 
   /** Decide dove apre un link cliccato in un riquadro. true = gestito qui. */
   fun handleNavigation(from: WebPane, uri: Uri, mainFrame: Boolean): Boolean {
+    if (mainFrame && immagineDaSalvare(uri)) return true
     val scheme = uri.scheme?.lowercase()
     if (scheme != "http" && scheme != "https") {
       if (mainFrame) openSystem(uri)
@@ -180,6 +187,7 @@ class AppController(val activity: MainActivity) {
 
   /** Link aperti con target="_blank" / window.open. */
   fun openFromPopup(from: WebPane, uri: Uri) {
+    if (immagineDaSalvare(uri)) return
     val scheme = uri.scheme?.lowercase()
     when {
       scheme != "http" && scheme != "https" -> openSystem(uri)
@@ -258,6 +266,56 @@ class AppController(val activity: MainActivity) {
       toast(t("Download non riuscito: %s", e.message))
     }
   }
+
+  /**
+   * «Scarica immagine» della scheda (condividi_immagine.php/…/hex.png): nella WebView
+   * il link aprirebbe l'immagine nel riquadro; la si salva invece in Download.
+   */
+  private fun immagineDaSalvare(uri: Uri): Boolean {
+    if (!isInternal(uri) || uri.path?.contains("/condividi_immagine.php/") != true) return false
+    val nome = "MilAir_" + (uri.lastPathSegment ?: "scheda.png").removeSuffix(".png") + ".png"
+    download(uri.toString(), null, "attachment; filename=\"$nome\"", "image/png")
+    return true
+  }
+
+  /** Un messaggio della pagina sul canale WebPane.CANALE: condividere o copiare l'immagine della scheda. */
+  fun dallaPagina(json: String) {
+    val m = try { JSONObject(json) } catch (_: Exception) { return }
+    val png = m.optString("png")
+    val file = if (png.isEmpty()) null else salvaPng(png) ?: return toast(t("Immagine non disponibile"))
+    val uri = file?.let { FileProvider.getUriForFile(activity, activity.packageName + ".file", it) }
+    when (m.optString("azione")) {
+      "condividi" -> {
+        val testo = listOf(m.optString("testo"), m.optString("url")).filter { it.isNotBlank() }.joinToString("\n")
+        val send = Intent(Intent.ACTION_SEND)
+          .setType(if (uri != null) "image/png" else "text/plain")
+          .putExtra(Intent.EXTRA_SUBJECT, m.optString("titolo"))
+          .putExtra(Intent.EXTRA_TEXT, testo)
+        if (uri != null) {
+          send.putExtra(Intent.EXTRA_STREAM, uri).addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+          send.clipData = ClipData.newRawUri("", uri)
+        }
+        activity.startActivity(Intent.createChooser(send, t("Condividi la scheda")))
+      }
+      "copia" -> if (uri != null) {
+        activity.getSystemService(ClipboardManager::class.java)
+          .setPrimaryClip(ClipData.newUri(activity.contentResolver, "MilAir ITA", uri))
+        // Da Android 13 il sistema mostra da se' che qualcosa e' stato copiato
+        if (android.os.Build.VERSION.SDK_INT < 33) toast(t("Immagine copiata"))
+      }
+    }
+  }
+
+  /** L'immagine in base64 dalla pagina, in cache (cartella condivisi/, la sola esposta dal FileProvider). */
+  private fun salvaPng(b64: String): File? = try {
+    val byte = Base64.decode(b64, Base64.DEFAULT)
+    if (byte.size < 8 || byte[1] != 'P'.code.toByte() || byte[2] != 'N'.code.toByte()) null
+    else File(activity.cacheDir, "condivisi").let { dir ->
+      dir.mkdirs()
+      dir.listFiles()?.forEach { it.delete() }       // una sola immagine alla volta
+      File(dir, "MilAir_${System.currentTimeMillis()}.png").also { it.writeBytes(byte) }
+    }
+  } catch (_: Exception) { null }
 
   // ------------------------------------------------------- sessione/alert
 

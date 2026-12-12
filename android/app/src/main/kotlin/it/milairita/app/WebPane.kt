@@ -33,6 +33,11 @@ import org.json.JSONObject
  */
 @SuppressLint("SetJavaScriptEnabled")
 class WebPane(private val c: AppController, val isPrimary: Boolean) {
+  companion object {
+    /** Il nome con cui la pagina vede il canale verso l'app (window.MilAirAndroid). */
+    const val CANALE = "MilAirAndroid"
+  }
+
   var url by mutableStateOf("")
     private set
   var title by mutableStateOf("")
@@ -45,6 +50,7 @@ class WebPane(private val c: AppController, val isPrimary: Boolean) {
     private set
 
   private var scriptHandler: ScriptHandler? = null
+  private var canale: String? = null   // origine per cui e' aperto il canale con la pagina
   private val docStartSupported = WebViewFeature.isFeatureSupported(WebViewFeature.DOCUMENT_START_SCRIPT)
 
   val webView: WebView = WebView(c.activity)
@@ -104,6 +110,18 @@ class WebPane(private val c: AppController, val isPrimary: Boolean) {
     if (docStartSupported && origin != null) {
       scriptHandler = WebViewCompat.addDocumentStartJavaScript(webView, injectedScript(), setOf(origin))
     }
+    // Il canale con la pagina (condividere, copiare un'immagine): solo per l'origine
+    // del sito configurato, non per le pagine esterne aperte nel riquadro.
+    if (WebViewFeature.isFeatureSupported(WebViewFeature.WEB_MESSAGE_LISTENER) && origin != canale) {
+      if (canale != null) WebViewCompat.removeWebMessageListener(webView, CANALE)
+      canale = null
+      if (origin != null) {
+        WebViewCompat.addWebMessageListener(webView, CANALE, setOf(origin)) { _, msg, _, isMainFrame, _ ->
+          if (isMainFrame) msg.data?.let { c.dallaPagina(it) }
+        }
+        canale = origin
+      }
+    }
   }
 
   private fun injectedScript(): String {
@@ -162,6 +180,25 @@ class WebPane(private val c: AppController, val isPrimary: Boolean) {
           fb.insertBefore(b, form);
         }
         if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', filtri); else filtri();
+        // Condividere e copiare immagini: la WebView non ha la condivisione di sistema,
+        // e non sempre copia immagini negli appunti. Le fa l'app, sul canale $CANALE.
+        var app = window.$CANALE;
+        if (app) {
+          function b64(blob){ return new Promise(function(ok){ if (!blob) return ok('');
+            var r = new FileReader(); r.onload = function(){ ok(String(r.result).split(',')[1] || ''); }; r.onerror = function(){ ok(''); }; r.readAsDataURL(blob); }); }
+          navigator.share = function(d){ d = d || {};
+            return b64(d.files && d.files[0]).then(function(img){
+              app.postMessage(JSON.stringify({azione: 'condividi', titolo: d.title || '', testo: d.text || '', url: d.url || '', png: img})); }); };
+          navigator.canShare = function(){ return true; };
+          if (navigator.clipboard && window.ClipboardItem) {
+            var scrivi = navigator.clipboard.write ? navigator.clipboard.write.bind(navigator.clipboard) : null;
+            navigator.clipboard.write = function(voci){
+              var v = voci && voci[0];
+              if (!v || v.types.indexOf('image/png') < 0) return scrivi ? scrivi(voci) : Promise.reject(new Error('clipboard'));
+              return v.getType('image/png').then(b64).then(function(img){ app.postMessage(JSON.stringify({azione: 'copia', png: img})); });
+            };
+          }
+        }
       })();
     """.trimIndent()
   }

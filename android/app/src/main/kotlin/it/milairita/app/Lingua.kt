@@ -51,7 +51,7 @@ object Lingua {
     "Amministrazione" to "Administration",
     // azioni
     "Nessuna app per aprire questo link" to "No app can open this link",
-    "Condividi pagina" to "Share page", "pagina" to "page",
+    "Condividi pagina" to "Share page", "Condividi la scheda" to "Share the page", "Immagine copiata" to "Image copied", "Immagine non disponibile" to "Image not available", "pagina" to "page",
     "Download avviato: %s" to "Download started: %s", "Download non riuscito: %s" to "Download failed: %s",
     "Sessione e cache cancellate" to "Session and cache cleared",
     // pagine web
