@@ -273,3 +273,21 @@ function condividi_testo(array $c, int $giorni, int $posizioni, string $link, ?a
          . implode("\n", array_filter([$r1, $r2, $perche ? '' : $r3, $r4, $r5, $r6]))
          . "\n🔗 " . $link . "\n" . $tag;
 }
+
+/**
+ * Tutto quello che serve ai pulsanti di condivisione, nella lingua della pagina,
+ * per ogni periodo: link, immagine, testo completo (con %LINK% e %POS%) e breve.
+ */
+function condividi_dati(SQLite3 $db, string $hex, ?array $foto): array {
+    $c = condividi_contatto($db, $hex);
+    $lingua = milair_lingua();
+    $out = ['lingua' => $lingua, 'nome' => $c['nome'] . '_' . strtoupper($hex)];
+    foreach (CONDIVIDI_PERIODI as $g) {
+        $out['link'][$g] = condividi_link($lingua, $g, $hex);
+        $out['img'][$g] = condividi_link_immagine($lingua, $g, $hex);
+        $out['periodo'][$g] = condividi_periodo($g);
+        $out['testo'][$g] = condividi_testo($c, $g, -1, '%LINK%', $foto, false, condividi_perche($db, $c, $g));
+        $out['breve'][$g] = condividi_testo($c, $g, 0, '', $foto, true, condividi_perche($db, $c, $g, true));
+    }
+    return $out;
+}

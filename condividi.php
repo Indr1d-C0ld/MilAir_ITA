@@ -22,6 +22,15 @@ if (!$c) {
     exit;
 }
 [$lingua, $giorni, $hex] = $parti;
+// ?dati=1: i testi dei pulsanti di condivisione in questa lingua (li chiede la scheda per il selettore IT/EN)
+if (isset($_GET['dati'])) {
+    require_once __DIR__ . '/ps_lib.php';
+    header('Content-Type: application/json; charset=utf-8');
+    header('Cache-Control: private, max-age=120');
+    header('X-Robots-Tag: noindex');
+    echo json_encode(condividi_dati($db, $hex, ps_foto($hex)), JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES);
+    exit;
+}
 $scheda = condividi_base() . 'scheda.php?hex=' . $hex;
 $e = fn($s) => htmlspecialchars((string)$s, ENT_QUOTES);
 $titolo = $c['nome'] . ' · ' . strtoupper($hex) . ($c['modello'] ? ' · ' . $c['modello'] : '');

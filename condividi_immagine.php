@@ -288,12 +288,12 @@ $numeri = [
 ];
 $riquadro = ci_colore($im, '#1c2733');
 foreach ($numeri as $i => [$et, $val]) {
-    $cx0 = $L + ($i % 2) * (int)($max / 2 + 6); $cy0 = $y + intdiv($i, 2) * 58;
-    imagerectangle($im, $cx0, $cy0, $cx0 + (int)($max / 2) - 6, $cy0 + 50, $riquadro);
-    ci_testo($im, 'monob', 14, $cx0 + 12, $cy0 + 24, '#e8eef3', $val, (int)($max / 2) - 30);
-    ci_testo($im, 'sans', 9, $cx0 + 12, $cy0 + 42, '#7d8c99', mb_strtoupper($et), (int)($max / 2) - 30);
+    $cx0 = $L + ($i % 2) * (int)($max / 2 + 6); $cy0 = $y + intdiv($i, 2) * 52;
+    imagerectangle($im, $cx0, $cy0, $cx0 + (int)($max / 2) - 6, $cy0 + 45, $riquadro);
+    ci_testo($im, 'monob', 14, $cx0 + 12, $cy0 + 22, '#e8eef3', $val, (int)($max / 2) - 30);
+    ci_testo($im, 'sans', 9, $cx0 + 12, $cy0 + 38, '#7d8c99', mb_strtoupper($et), (int)($max / 2) - 30);
 }
-$y += 3 * 58 + 8;
+$y += 3 * 52 + 6;
 
 // Le immagini del modello (quelle che il sito tiene in copia; mai la foto reale)
 $modello = preg_replace('/[^A-Za-z0-9_\-]/', '', strtoupper($c['modello']));
@@ -314,23 +314,46 @@ foreach ([['photos', ['jpg'], false, t('Foto del modello')], ['silhouettes', ['p
         break;
     }
 }
-if ($imm) {
-    $cella = (int)(($max - (count($imm) - 1) * 10) / count($imm)); $alto = CI_A - $y - 66;
-    foreach ($imm as $i => [$src, $didascalia]) {
-        $x0 = $L + $i * ($cella + 10);
-        $k = min($cella / imagesx($src), $alto / imagesy($src));
-        $w2 = (int)(imagesx($src) * $k); $h2 = (int)(imagesy($src) * $k);
-        imagecopyresampled($im, $src, $x0 + intdiv($cella - $w2, 2), $y, 0, 0, $w2, $h2, imagesx($src), imagesy($src));
-        ci_testo($im, 'sans', 9, $x0, $y + $h2 + 16, '#7d8c99', $didascalia, $cella);
-        imagedestroy($src);
-    }
-}
-// La foto reale dell'esemplare: non si copia (condizioni delle fonti), se ne scrive dove trovarla
+// Una fila di caselle uguali: prima «Questo esemplare», con fotografo e indirizzo della
+// foto reale (la foto non si copia: condizioni delle fonti), poi le immagini di
+// riferimento del modello. Sotto, una riga dice che sono del modello, non del mezzo.
 $foto = ps_foto($hex);
-if ($foto && preg_match('#^https://(?:www\.)?([^/?]+)(/[^?]*)#', $foto['link'], $u)) {
-    $dove = $u[1] . preg_replace('#^(/photo/\d+).*#', '$1', $u[2]);
-    ci_testo($im, 'sans', 10, $L, CI_A - 54, '#9aa9b7', t('Foto reale: © %s', $foto['fotografo'] ?: $foto['fonte']), $max);
-    ci_testo($im, 'mono', 10, $L, CI_A - 38, '#5cc8ff', $dove, $max);
+$caselle = [];
+if ($foto) $caselle[] = ['esemplare', $foto];
+foreach ($imm as $x) $caselle[] = ['modello', $x];
+if ($caselle) {
+    // due colonne: caselle tutte uguali e abbastanza larghe da leggersi
+    $n = count($caselle);
+    $col = $n === 1 ? 1 : 2; $file = (int)ceil($n / $col);
+    $cella = (int)(($max - ($col - 1) * 10) / $col);
+    $box = (int)min(round($cella * 0.42), floor((CI_A - $y - 58 - ($imm ? 16 : 0)) / $file) - 20);
+    $y0 = $y;
+    foreach ($caselle as $i => [$tipo, $dato]) {
+        $x0 = $L + ($i % $col) * ($cella + 10);
+        $y = $y0 + intdiv($i, $col) * ($box + 22);
+        if ($tipo === 'esemplare') {
+            imagefilledrectangle($im, $x0, $y, $x0 + $cella, $y + $box, ci_colore($im, '#111c26'));
+            imagerectangle($im, $x0, $y, $x0 + $cella, $y + $box, ci_colore($im, '#5cc8ff'));
+            // una piccola fotocamera disegnata: niente emoji, i caratteri non le hanno
+            $cx = $x0 + 14; $cy = $y + 12;
+            imagerectangle($im, $cx, $cy + 3, $cx + 18, $cy + 14, ci_colore($im, '#5cc8ff'));
+            imagerectangle($im, $cx + 5, $cy, $cx + 11, $cy + 3, ci_colore($im, '#5cc8ff'));
+            imageellipse($im, $cx + 9, $cy + 9, 7, 7, ci_colore($im, '#5cc8ff'));
+            $dove = preg_match('#^https://(?:www\.)?([^/?]+)(/[^?]*)#', $dato['link'], $u) ? [$u[1], preg_replace('#^(/photo/\d+).*#', '$1', $u[2])] : [$dato['fonte'], ''];
+            ci_testo($im, 'sans', 9.5, $x0 + 40, $y + 24, '#cdd7e0', t('Foto reale'), $cella - 48);
+            ci_testo($im, 'mono', 7.8, $x0 + 10, $y + (int)($box / 2) + 13, '#5cc8ff', $dove[0] . $dove[1], $cella - 16);
+            ci_testo($im, 'sans', 8.5, $x0 + 10, $y + $box - 7, '#9aa9b7', '© ' . ($dato['fotografo'] ?: $dato['fonte']), $cella - 16);
+            ci_testo($im, 'sansb', 9, $x0, $y + $box + 15, '#5cc8ff', t('Questo esemplare'), $cella);
+        } else {
+            [$src, $didascalia] = $dato;
+            $k = min($cella / imagesx($src), $box / imagesy($src));
+            $w2 = (int)(imagesx($src) * $k); $h2 = (int)(imagesy($src) * $k);
+            imagecopyresampled($im, $src, $x0 + intdiv($cella - $w2, 2), $y + intdiv($box - $h2, 2), 0, 0, $w2, $h2, imagesx($src), imagesy($src));
+            ci_testo($im, 'sans', 9, $x0, $y + $box + 15, '#7d8c99', $didascalia . ' · ' . t('riferimento'), $cella);
+            imagedestroy($src);
+        }
+    }
+    if ($imm) ci_testo($im, 'sans', 9, $L, $y + $box + 36, '#7d8c99', t('Immagini del modello %s: solo di riferimento', $c['modello']), $max);
 }
 // Piede: dove si trova la scheda
 $host = preg_replace('#^https?://#', '', rtrim(condividi_base(), '/'));

@@ -249,6 +249,9 @@ $e = fn($s) => htmlspecialchars((string)$s);
         .condividi-griglia { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 16px; align-items: start; }
         .condividi-griglia img { width: 100%; height: auto; border: 1px solid var(--bordo); border-radius: 4px; background: #0d141b; }
         .condividi textarea { width: 100%; box-sizing: border-box; font: 12.5px/1.5 var(--mono); resize: vertical; }
+        .condividi-lingua { display: flex; align-items: center; gap: 6px; margin: 0 0 10px; font-size: 13px; color: var(--tenue); }
+        .condividi-lingua .btn { padding: 3px 9px; }
+        .condividi-lingua .btn.attivo { border-color: var(--ambra) !important; color: var(--ambra) !important; }
         .condividi-azioni { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 8px; }
         @media (max-width: 900px) { .condividi-griglia { grid-template-columns: minmax(0, 1fr); } }
         @media (max-width: 900px) { .scheda-griglia { grid-template-columns: minmax(0, 1fr); } #mappaScheda { height: 300px; } }
@@ -305,6 +308,8 @@ $e = fn($s) => htmlspecialchars((string)$s);
     $cond = condividi_contatto($db, $hex); ?>
     <div class="riquadro condividi" id="condividi" hidden>
         <h3><?= t('Condividi la scheda') ?> · <span id="condPeriodo"><?= $e(condividi_periodo(30)) ?></span></h3>
+        <p class="condividi-lingua"><?= t('Lingua del post:') ?>
+            <?php foreach (['it' => 'IT', 'en' => 'EN'] as $l => $n): ?><button type="button" class="btn<?= milair_lingua() === $l ? ' attivo' : '' ?>" data-lingua="<?= $l ?>"><?= $n ?></button><?php endforeach; ?></p>
         <div class="condividi-griglia">
             <a id="condImgLink" href="#" target="_blank" rel="noopener"><img id="condImg" alt="<?= t('Immagine da condividere') ?>" width="600" height="315"></a>
             <div>
@@ -401,6 +406,10 @@ $e = fn($s) => htmlspecialchars((string)$s);
                     <figure><a href="<?= $e($src) ?>" target="_blank"><img src="<?= $e($src) ?>" class="<?= $classe ?>" alt="<?= $e($didascalia) ?>"></a><figcaption><?= $e($didascalia) ?></figcaption></figure>
                 <?php endforeach; ?>
             </div>
+            <?php if ($immagini && $modello !== ''): ?>
+                <p class="vuoto-msg" style="margin:8px 0 0"><?= $fotoPs ? t('Solo la prima è di questo esemplare: le altre sono di riferimento per il modello %s.', $e($modello))
+                                                                       : t('Immagini di riferimento per il modello %s, non di questo esemplare.', $e($modello)) ?></p>
+            <?php endif; ?>
         </div>
         <?php endif; ?>
 
@@ -513,14 +522,7 @@ $e = fn($s) => htmlspecialchars((string)$s);
 
     <script>
     // Condividere: link, testo e immagine dipendono dal periodo scelto in «Dove ha volato»
-    const CONDIVIDI = <?= json_encode([
-        'link' => array_combine(CONDIVIDI_PERIODI, array_map(fn($g) => condividi_link(milair_lingua(), $g, $hex), CONDIVIDI_PERIODI)),
-        'img' => array_combine(CONDIVIDI_PERIODI, array_map(fn($g) => condividi_link_immagine(milair_lingua(), $g, $hex), CONDIVIDI_PERIODI)),
-        'periodo' => array_combine(CONDIVIDI_PERIODI, array_map('condividi_periodo', CONDIVIDI_PERIODI)),
-        'testo' => array_combine(CONDIVIDI_PERIODI, array_map(fn($g) => condividi_testo($cond, $g, -1, '%LINK%', $fotoPs, false, condividi_perche($db, $cond, $g)), CONDIVIDI_PERIODI)),
-        'breve' => array_combine(CONDIVIDI_PERIODI, array_map(fn($g) => condividi_testo($cond, $g, 0, '', $fotoPs, true, condividi_perche($db, $cond, $g, true)), CONDIVIDI_PERIODI)),
-        'nome' => $cond['nome'] . '_' . strtoupper($hex),
-    ], JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES | JSON_HEX_TAG | JSON_HEX_AMP) ?>;
+    let CONDIVIDI = <?= json_encode(condividi_dati($db, $hex, $fotoPs), JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES | JSON_HEX_TAG | JSON_HEX_AMP) ?>;
     </script>
     <?= lingua_script(['📍 Ingresso in area', '📐 Rilievo a pettine', '🌀 Circuito', '🌀 Orbita', 'carico…', 'nessuna posizione nel periodo', 'Link copiato', 'Testo copiato', 'Copia non riuscita: seleziona e copia a mano', 'Condivisione non riuscita', '%s caratteri; su X senza abbonamento si va fino a 280, e senza ritocchi il pulsante usa una versione breve', 'Alt:', 'Vel:', 'posizioni', '%s fitte', 'tratto', 'tratti', 'traccia non disponibile']) ?>
     <script>
@@ -600,6 +602,18 @@ $e = fn($s) => htmlspecialchars((string)$s);
         });
         $('condCopiaLink').addEventListener('click', () => copia(CONDIVIDI.link[condGiorni], 'Link copiato'));
         $('condTesto').addEventListener('input', () => { condToccato = true; condLinkSocial(); });
+        // Lingua del post, indipendente da quella della pagina: i testi dell'altra lingua li da' condividi.php
+        const condCache = {[CONDIVIDI.lingua]: CONDIVIDI};
+        document.querySelectorAll('.condividi-lingua [data-lingua]').forEach(b => b.addEventListener('click', async () => {
+            const l = b.dataset.lingua;
+            try {
+                condCache[l] = condCache[l] || await (await fetch(CONDIVIDI.link[0].replace('/' + CONDIVIDI.lingua + '/0/', '/' + l + '/0/') + '?dati=1')).json();
+                CONDIVIDI = condCache[l];
+                condToccato = false;
+                document.querySelectorAll('.condividi-lingua [data-lingua]').forEach(x => x.classList.toggle('attivo', x === b));
+                condAggiorna();
+            } catch (e) { $('condEsito').textContent = tr('Condivisione non riuscita'); }
+        }));
         $('condCopiaTesto').addEventListener('click', () => copia(condScritto(), 'Testo copiato'));
         // Sul telefono: il pannello di condivisione del sistema, con l'immagine allegata
         if (navigator.share) {
