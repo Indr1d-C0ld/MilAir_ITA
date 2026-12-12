@@ -207,7 +207,7 @@ return [
     'Rarità %s (%s): visto in soli %d giorni' => 'Rarity %s (%s): seen on only %d days',
     'Rarità %s, fascia %s di MilAir: nell\'archivio compare in soli %d giorni dal %s' => 'Rarity %s, MilAir tier %s: in the archive it appears on only %d days since %s',
     'rarità %s (%s)' => 'rarity %s (%s)',
-    'rarità %s nell\'archivio' => 'rarity %s in the archive',
+    'rarità %s nell\'archivio' => 'rarity %s in archive',
     'riferimento' => 'reference',
     'Lingua del post:' => 'Post language:',
     'Questo esemplare' => 'This airframe',
