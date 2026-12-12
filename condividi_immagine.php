@@ -41,8 +41,8 @@ if (!$parti || !function_exists('imagecreatetruecolor') || !function_exists('ima
 
 $cartella = MILAIR_RAM . '/cache/condividi';
 @mkdir($cartella . '/tile', 0775, true);
-$file = "$cartella/$lingua-$giorni-$hex.png";
-if (is_file($file) && time() - filemtime($file) < CI_DURATA) ci_manda($file);
+$fileCache = "$cartella/$lingua-$giorni-$hex.png";
+if (is_file($fileCache) && time() - filemtime($fileCache) < CI_DURATA) ci_manda($fileCache);
 
 /** Un contatore orario in RAM: false se il tetto e' raggiunto. */
 function ci_conta(string $nome, int $max, int $quanti = 1): bool {
@@ -324,9 +324,9 @@ foreach ($imm as $x) $caselle[] = ['modello', $x];
 if ($caselle) {
     // due colonne: caselle tutte uguali e abbastanza larghe da leggersi
     $n = count($caselle);
-    $col = $n === 1 ? 1 : 2; $file = (int)ceil($n / $col);
+    $col = $n === 1 ? 1 : 2; $righeCaselle = (int)ceil($n / $col);
     $cella = (int)(($max - ($col - 1) * 10) / $col);
-    $box = (int)min(round($cella * 0.42), floor((CI_A - $y - 58 - ($imm ? 16 : 0)) / $file) - 20);
+    $box = (int)min(round($cella * 0.42), floor((CI_A - $y - 58 - ($imm ? 16 : 0)) / $righeCaselle) - 20);
     $y0 = $y;
     foreach ($caselle as $i => [$tipo, $dato]) {
         $x0 = $L + ($i % $col) * ($cella + 10);
@@ -359,7 +359,7 @@ if ($caselle) {
 $host = preg_replace('#^https?://#', '', rtrim(condividi_base(), '/'));
 ci_testo($im, 'mono', 10.5, $L, CI_A - 16, '#5b6b7a', $host . ' · ' . t('dati ADS-B pubblici'), $max);
 
-imagepng($im, $file . '.tmp', 6);
+imagepng($im, $fileCache . '.tmp', 6);
 imagedestroy($im);
-rename($file . '.tmp', $file);
-ci_manda($file);
+rename($fileCache . '.tmp', $fileCache);
+ci_manda($fileCache);
