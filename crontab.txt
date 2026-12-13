@@ -24,3 +24,7 @@
 
 # La domenica alle 04:50 aggiorna i loghi compagnia/forza aerea (VRS OperatorFlags):
 50 4 * * 0 nice -n 19 ionice -c3 /usr/bin/php /var/www/html/milair_ita/download_opflags.php >> /var/log/milair/loghi.log 2>&1
+
+# Facoltativo: ogni 5 minuti i post del canale Telegram (canale_telegram.php; serve
+# MILAIR_DATI/canale_telegram.json, vedi il commento in testa allo script):
+#*/5 * * * * /usr/bin/php /var/www/html/milair_ita/canale_telegram.php >> /var/log/milair/canale.log 2>&1
