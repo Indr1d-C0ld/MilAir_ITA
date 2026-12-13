@@ -528,7 +528,7 @@ $e = fn($s) => htmlspecialchars((string)$s);
     // Condividere: link, testo e immagine dipendono dal periodo scelto in «Dove ha volato»
     let CONDIVIDI = <?= json_encode(condividi_dati($db, $hex, $fotoPs), JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES | JSON_HEX_TAG | JSON_HEX_AMP) ?>;
     </script>
-    <?= lingua_script(['📍 Ingresso in area', '📐 Rilievo a pettine', '🌀 Circuito', '🌀 Orbita', 'carico…', 'nessuna posizione nel periodo', 'Link copiato', 'Testo copiato', 'Immagine copiata: incollala dove vuoi', 'Copia dell\'immagine non riuscita: usa «Scarica immagine»', 'Immagine copiata: nel post incollala con Ctrl+V (o «Incolla» sul telefono)', 'Il browser ha bloccato la nuova finestra: riprova il pulsante', 'Questo browser non apre la condivisione di sistema: testo copiato negli appunti', 'Copia non riuscita: seleziona e copia a mano', 'Condivisione non riuscita', '%s caratteri', '%s caratteri: Telegram ne accetta fino a 4.096, accorcia il testo', 'Alt:', 'Vel:', 'posizioni', '%s fitte', 'tratto', 'tratti', 'traccia non disponibile']) ?>
+    <?= lingua_script(['📍 Ingresso in area', '📐 Rilievo a pettine', '🌀 Circuito', '🌀 Orbita', 'carico…', 'nessuna posizione nel periodo', 'Link copiato', 'Testo copiato', 'Immagine copiata: incollala dove vuoi', 'Copia dell\'immagine non riuscita: usa «Scarica immagine»', 'Immagine copiata: nel post incollala con Ctrl+V (o «Incolla» sul telefono)', 'Il browser ha bloccato la nuova finestra: riprova il pulsante', 'Questo browser non apre la condivisione di sistema: testo copiato negli appunti', 'Copia non riuscita: seleziona e copia a mano', 'Condivisione non riuscita', '%s caratteri', '%s caratteri: Telegram ne accetta fino a 4.096, accorcia il testo', 'per X solo la lingua della pagina: nelle due è troppo lungo', 'troppo lungo per aprire X già scritto: il pulsante copia il testo, da incollare nel post', 'Testo copiato: incollalo nel post, poi aggiungi l\'immagine con «Copia immagine»', 'Alt:', 'Vel:', 'posizioni', '%s fitte', 'tratto', 'tratti', 'traccia non disponibile']) ?>
     <script>
     (function () {
         const dati = <?= json_encode($datiMappa) ?>;
@@ -578,11 +578,12 @@ $e = fn($s) => htmlspecialchars((string)$s);
             return fetch(CONDIVIDI.link[0].replace('/' + CONDIVIDI.lingua + '/0/', '/' + l + '/0/') + '?dati=1')
                 .then(r => { if (!r.ok) throw new Error(r.status); return r.json(); }).then(d => condCache[l] = d);
         }
+        // il numero di posizioni e' quello appena disegnato sulla cartina
+        const pos = s => s.replace('%POS%', condPosizioni.toLocaleString(LOCALE));
+        function condUnaLingua() { return pos(CONDIVIDI.testo[condGiorni]).replace('%LINK%', CONDIVIDI.link[condGiorni]); }
         function condTesto() {
-            // il numero di posizioni e' quello appena disegnato sulla cartina
-            const pos = s => s.replace('%POS%', condPosizioni.toLocaleString(LOCALE));
             const altra = condCache[condAltra];
-            if (condModo !== 'bi' || !altra) return pos(CONDIVIDI.testo[condGiorni]).replace('%LINK%', CONDIVIDI.link[condGiorni]);
+            if (condModo !== 'bi' || !altra) return condUnaLingua();
             // Le due lingue, prima quella della pagina; in fondo una volta sola il link
             // (della lingua della pagina, come l'immagine) e gli hashtag di entrambe
             const fine = '\n🔗 %LINK%\n', bandiera = {it: '🇮🇹', en: '🇬🇧'};
@@ -592,15 +593,24 @@ $e = fn($s) => htmlspecialchars((string)$s);
                 + '\n\n━━━━━━━━━\n\n🔗 ' + CONDIVIDI.link[condGiorni] + '\n' + tag;
         }
         // Il testo si puo' ritoccare: finche' non lo si tocca segue il periodo, poi resta quello scritto
-        let condToccato = false;
+        let condToccato = false, condXTesto = '';
+        const X_MAX = 6000;
         function condScritto() { return condToccato ? $('condTesto').value : condTesto(); }
         function condLinkSocial() {
             const link = CONDIVIDI.link[condGiorni], testo = condScritto();
-            // X: il testo completo, link compreso (e' l'ultimo, quindi e' quello dell'anteprima)
-            $('condX').href = 'https://x.com/intent/post?text=' + encodeURIComponent(testo);
+            // X: il testo completo, link compreso (e' l'ultimo, quindi e' quello dell'anteprima).
+            // Il testo viaggia nell'indirizzo, e X rifiuta quelli oltre 7 KB circa: se non ci sta,
+            // il post bilingue scende alla lingua della pagina; un testo ritoccato troppo lungo
+            // va negli appunti al posto dell'immagine (condXTesto).
+            const xUrl = s => 'https://x.com/intent/post?text=' + encodeURIComponent(s);
+            let perX = testo, nota = '';
+            if (xUrl(perX).length > X_MAX && condModo === 'bi' && !condToccato) { perX = condUnaLingua(); nota = tr('per X solo la lingua della pagina: nelle due è troppo lungo'); }
+            condXTesto = xUrl(perX).length > X_MAX ? testo : '';
+            if (condXTesto) nota = tr('troppo lungo per aprire X già scritto: il pulsante copia il testo, da incollare nel post');
+            $('condX').href = condXTesto ? 'https://x.com/intent/post' : xUrl(perX);
             $('condTg').href = 'https://t.me/share/url?url=' + encodeURIComponent(link) + '&text=' + encodeURIComponent(testo.replace('🔗 ' + link, '').trim());
             const n = testo.length.toLocaleString(LOCALE);
-            $('condConta').textContent = testo.length > 4096 ? tr('%s caratteri: Telegram ne accetta fino a 4.096, accorcia il testo', n) : tr('%s caratteri', n);
+            $('condConta').textContent = (testo.length > 4096 ? tr('%s caratteri: Telegram ne accetta fino a 4.096, accorcia il testo', n) : tr('%s caratteri', n)) + (nota ? ' · ' + nota : '');
         }
         function condAggiorna() {
             $('condPeriodo').textContent = CONDIVIDI.periodo[condGiorni];
@@ -631,6 +641,13 @@ $e = fn($s) => htmlspecialchars((string)$s);
         });
         // X e Telegram: prima l'immagine negli appunti, poi il post; nel post basta incollarla
         ['condX', 'condTg'].forEach(id => $(id).addEventListener('click', async ev => {
+            if (id === 'condX' && condXTesto) {   // testo troppo lungo per l'indirizzo: negli appunti lui
+                ev.preventDefault();
+                const w = window.open($(id).href, '_blank', 'noopener');
+                await copia(condXTesto, 'Testo copiato: incollalo nel post, poi aggiungi l\'immagine con «Copia immagine»');
+                if (w === null) $('condEsito').textContent += ' ' + tr('Il browser ha bloccato la nuova finestra: riprova il pulsante');
+                return;
+            }
             if (!puoCopiareImmagini || !condBlob) return;   // si apre il post come sempre
             ev.preventDefault();
             const href = $(id).href, copiata = await copiaImmagine();
