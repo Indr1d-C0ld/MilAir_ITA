@@ -209,13 +209,11 @@ function condividi_descrizione(SQLite3 $db, array $a): string {
  * Perche' il contatto interessa, in righe brevi: gruppo della watchlist, rarita',
  * schemi di volo nel periodo, volo in corso, prima apparizione recente, emergenza.
  */
-function condividi_perche(SQLite3 $db, array $c, int $giorni, bool $breve = false): array {
+function condividi_perche(SQLite3 $db, array $c, int $giorni): array {
     $out = [];
-    // in breve (per X) solo il nome del gruppo, senza la spiegazione
-    if ($c['lista']) $out[] = ($c['militare'] ? '◈ ' : '◆ ') . $c['lista_nome'] . ($c['lista_perche'] && !$breve ? ' — ' . lcfirst_u($c['lista_perche']) : '');
+    if ($c['lista']) $out[] = ($c['militare'] ? '◈ ' : '◆ ') . $c['lista_nome'] . ($c['lista_perche'] ? ' — ' . lcfirst_u($c['lista_perche']) : '');
     if (in_array($c['rarita'], ['Rare', 'Epic', 'Legendary', 'Mythic'], true)) {
-        $out[] = $breve ? t('Rarità %s (%s): visto in soli %d giorni', $c['rarita'], rarita_grado($c['rarita']), $c['giorni'])
-                        : t('Rarità %s, fascia %s di MilAir: nell\'archivio compare in soli %d giorni dal %s', $c['rarita'], rarita_grado($c['rarita']), $c['giorni'], condividi_data($c['primo'], 'd/m/Y'));
+        $out[] = t('Rarità %s, fascia %s di MilAir: nell\'archivio compare in soli %d giorni dal %s', $c['rarita'], rarita_grado($c['rarita']), $c['giorni'], condividi_data($c['primo'], 'd/m/Y'));
     } elseif ($c['giorni'] >= 20) {
         $out[] = t('Presenza assidua: visto in %d giorni dal %s', $c['giorni'], condividi_data($c['primo'], 'd/m/Y'));
     }
@@ -255,11 +253,11 @@ function condividi_data(int $t, string $f = 'd/m/Y H:i'): string {
 }
 
 /**
- * Il testo da condividere. $breve: per X (sta nei 280 caratteri con il link);
- * altrimenti completo, per Telegram e per gli appunti. $foto: la foto reale
- * (ps_foto()), citata con fotografo e link, mai copiata.
+ * Il testo da condividere, completo, per X, Telegram e gli appunti. Finisce con
+ * «🔗 link» e gli hashtag: la scheda li toglie per unire le due lingue in un
+ * post solo. $foto: la foto reale (ps_foto()), citata con fotografo e link, mai copiata.
  */
-function condividi_testo(array $c, int $giorni, int $posizioni, string $link, ?array $foto = null, bool $breve = false, array $perche = []): string {
+function condividi_testo(array $c, int $giorni, int $posizioni, string $link, ?array $foto = null, array $perche = []): string {
     $r1 = '✈️ ' . $c['nome'] . ($c['reg'] && $c['reg'] !== $c['nome'] ? ' · ' . $c['reg'] : '') . ($c['modello'] ? ' · ' . $c['modello'] : '');
     $r2 = trim($c['bandiera'] . ' ' . $c['paese_nome'] . ($c['operatore'] ? ' · ' . t('operatore %s', $c['operatore']) : '') . ' · ' . t('rarità %s (%s)', $c['rarita'], rarita_grado($c['rarita'])));
     $r3 = $c['lista'] ? ($c['militare'] ? '◈ ' : '◆ ') . $c['lista_nome'] : '';
@@ -268,25 +266,10 @@ function condividi_testo(array $c, int $giorni, int $posizioni, string $link, ?a
         . ($c['quota_max'] ? ' · ' . t('max %s ft', milair_nf($c['quota_max'])) : '') . ($c['vel_max'] ? ', ' . $c['vel_max'] . ' kt' : '');
     // $posizioni < 0: il numero lo mette chi usa il testo (la scheda, dopo aver disegnato la traccia)
     $r5 = t('Dove ha volato, %s: %s posizioni', condividi_periodo($giorni), $posizioni < 0 ? '%POS%' : milair_nf($posizioni));
-    $tag = condividi_tag($c, $breve);
+    $tag = condividi_tag($c);
     $aperta = '📡 ' . condividi_apertura($c);
     $motivi = $perche ? t('Perché interessa:') . "\n" . implode("\n", array_map(fn($m) => '• ' . $m, $perche)) : '';
     $r6 = $foto ? '📷 ' . t('Foto: © %s, %s', $foto['fotografo'] ?: $foto['fonte'], $foto['fonte']) . ' ' . $foto['link'] : '';
-    if ($breve) {   // per X: apertura senza descrizione, i motivi, la foto reale, i tag; il link della scheda lo aggiunge X, in fondo
-        $testo = '📡 ' . t('Nel cielo italiano: %s, registrato da MilAir ITA.', $c['nome'] . ($c['modello'] ? ' (' . $c['modello'] . ')' : ''))
-               . ($perche ? "\n" . implode("\n", array_map(fn($m) => '• ' . $m, $perche)) : '');
-        // X conta ogni link 23 caratteri, e mostra l'anteprima dell'ultimo: quello della scheda.
-        // Si tolgono motivi dal fondo finche' tutto sta nei 280 caratteri.
-        $foto23 = $foto ? mb_strlen($r6) - mb_strlen($foto['link']) + 23 + 1 : 0;
-        $righe = explode("\n", $testo);
-        // prima si rinuncia agli hashtag in coda (ne restano almeno sei), poi ai motivi
-        $lungo = function () use (&$righe, &$tag, $foto23) { return mb_strlen(implode("\n", $righe)) + $foto23 + mb_strlen($tag) + 2 + 24; };
-        $tags = explode(' ', $tag);
-        while ($lungo() > 280 && count($tags) > 6) { array_pop($tags); $tag = implode(' ', $tags); }
-        while (count($righe) > 1 && $lungo() > 280) array_pop($righe);
-        $testo = implode("\n", $righe) . ($foto && mb_strlen(implode("\n", $righe)) + $foto23 + mb_strlen($tag) + 2 + 24 <= 280 ? "\n" . $r6 : '');
-        return $testo . "\n\n" . $tag;
-    }
     return implode("\n\n", array_filter([$aperta, $motivi])) . "\n\n"
          . implode("\n", array_filter([$r1, $r2, $perche ? '' : $r3, $r4, $r5, $r6]))
          . "\nℹ️ " . rarita_spiegazione($c['rarita'])
@@ -295,7 +278,7 @@ function condividi_testo(array $c, int $giorni, int $posizioni, string $link, ?a
 
 /**
  * Tutto quello che serve ai pulsanti di condivisione, nella lingua della pagina,
- * per ogni periodo: link, immagine, testo completo (con %LINK% e %POS%) e breve.
+ * per ogni periodo: link, immagine e testo (con %LINK% e %POS%).
  */
 function condividi_dati(SQLite3 $db, string $hex, ?array $foto): array {
     $c = condividi_contatto($db, $hex);
@@ -305,8 +288,7 @@ function condividi_dati(SQLite3 $db, string $hex, ?array $foto): array {
         $out['link'][$g] = condividi_link($lingua, $g, $hex);
         $out['img'][$g] = condividi_link_immagine($lingua, $g, $hex);
         $out['periodo'][$g] = condividi_periodo($g);
-        $out['testo'][$g] = condividi_testo($c, $g, -1, '%LINK%', $foto, false, condividi_perche($db, $c, $g));
-        $out['breve'][$g] = condividi_testo($c, $g, 0, '', $foto, true, condividi_perche($db, $c, $g, true));
+        $out['testo'][$g] = condividi_testo($c, $g, -1, '%LINK%', $foto, condividi_perche($db, $c, $g));
     }
     return $out;
 }
@@ -316,7 +298,7 @@ function condividi_dati(SQLite3 $db, string $hex, ?array $foto): array {
  * del post, piu' quelli del contesto (natura del velivolo, nazione). Per X meno,
  * perche' il post deve stare in 280 caratteri con i motivi e il link alla foto.
  */
-function condividi_tag(array $c, bool $breve = false): string {
+function condividi_tag(array $c): string {
     $en = milair_en();
     $base = ['#MilAir', '#MilAirITA', '#ADSB', '#OSINT', '#AvGeek', $en ? '#MilitaryAviation' : '#AviazioneMilitare'];
     $altri = ['#PlaneSpotting', '#FlightTracking', $en ? '#Italy' : '#Italia', $en ? '#MilitaryAircraft' : '#AereiMilitari'];
@@ -327,6 +309,6 @@ function condividi_tag(array $c, bool $breve = false): string {
         'Jet VIP' => '#BizJet', 'Grandi patrimoni' => '#PrivateJet', 'Voli in cerchio' => '#ISR',
     ][$c['lista'] ?? ''] ?? null;
     $rari = in_array($c['rarita'], ['Epic', 'Legendary', 'Mythic'], true) ? ($en ? '#RareAircraft' : '#AereoRaro') : null;
-    $tag = array_merge($base, array_filter([$natura, $rari]), $breve ? [] : $altri);
+    $tag = array_merge($base, array_filter([$natura, $rari]), $altri);
     return implode(' ', array_unique($tag));
 }

@@ -309,7 +309,7 @@ $e = fn($s) => htmlspecialchars((string)$s);
     <div class="riquadro condividi" id="condividi" hidden>
         <h3><?= t('Condividi la scheda') ?> · <span id="condPeriodo"><?= $e(condividi_periodo(1)) ?></span></h3>
         <p class="condividi-lingua"><?= t('Lingua del post:') ?>
-            <?php foreach (['it' => 'IT', 'en' => 'EN'] as $l => $n): ?><button type="button" class="btn<?= milair_lingua() === $l ? ' attivo' : '' ?>" data-lingua="<?= $l ?>"><?= $n ?></button><?php endforeach; ?></p>
+            <?php foreach (['it' => 'IT', 'en' => 'EN', 'bi' => 'IT + EN'] as $l => $n): ?><button type="button" class="btn<?= $l === 'bi' ? ' attivo' : '' ?>" data-lingua="<?= $l ?>"<?= $l === 'bi' ? ' title="' . t('Le due lingue in un post solo') . '"' : '' ?>><?= $n ?></button><?php endforeach; ?></p>
         <div class="condividi-griglia">
             <a id="condImgLink" href="#" target="_blank" rel="noopener"><img id="condImg" alt="<?= t('Immagine da condividere') ?>" width="600" height="315"></a>
             <div>
@@ -528,7 +528,7 @@ $e = fn($s) => htmlspecialchars((string)$s);
     // Condividere: link, testo e immagine dipendono dal periodo scelto in «Dove ha volato»
     let CONDIVIDI = <?= json_encode(condividi_dati($db, $hex, $fotoPs), JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES | JSON_HEX_TAG | JSON_HEX_AMP) ?>;
     </script>
-    <?= lingua_script(['📍 Ingresso in area', '📐 Rilievo a pettine', '🌀 Circuito', '🌀 Orbita', 'carico…', 'nessuna posizione nel periodo', 'Link copiato', 'Testo copiato', 'Immagine copiata: incollala dove vuoi', 'Copia dell\'immagine non riuscita: usa «Scarica immagine»', 'Immagine copiata: nel post incollala con Ctrl+V (o «Incolla» sul telefono)', 'Il browser ha bloccato la nuova finestra: riprova il pulsante', 'Questo browser non apre la condivisione di sistema: testo copiato negli appunti', 'Copia non riuscita: seleziona e copia a mano', 'Condivisione non riuscita', '%s caratteri; su X senza abbonamento si va fino a 280, e senza ritocchi il pulsante usa una versione breve', 'Alt:', 'Vel:', 'posizioni', '%s fitte', 'tratto', 'tratti', 'traccia non disponibile']) ?>
+    <?= lingua_script(['📍 Ingresso in area', '📐 Rilievo a pettine', '🌀 Circuito', '🌀 Orbita', 'carico…', 'nessuna posizione nel periodo', 'Link copiato', 'Testo copiato', 'Immagine copiata: incollala dove vuoi', 'Copia dell\'immagine non riuscita: usa «Scarica immagine»', 'Immagine copiata: nel post incollala con Ctrl+V (o «Incolla» sul telefono)', 'Il browser ha bloccato la nuova finestra: riprova il pulsante', 'Questo browser non apre la condivisione di sistema: testo copiato negli appunti', 'Copia non riuscita: seleziona e copia a mano', 'Condivisione non riuscita', '%s caratteri', '%s caratteri: Telegram ne accetta fino a 4.096, accorcia il testo', 'Alt:', 'Vel:', 'posizioni', '%s fitte', 'tratto', 'tratti', 'traccia non disponibile']) ?>
     <script>
     (function () {
         const dati = <?= json_encode($datiMappa) ?>;
@@ -568,19 +568,39 @@ $e = fn($s) => htmlspecialchars((string)$s);
         // --- Condividi ---
         let condGiorni = 1, condPosizioni = 0;
         const $ = id => document.getElementById(id);
+        // Lingua del post, indipendente da quella della pagina: 'it', 'en' o 'bi', le due
+        // in un post solo (si parte da questo). I testi dell'altra lingua li da' condividi.php.
+        const condPagina = CONDIVIDI.lingua, condAltra = condPagina === 'it' ? 'en' : 'it';
+        const condCache = {[condPagina]: CONDIVIDI};
+        let condModo = 'bi';
+        function condCarica(l) {
+            if (condCache[l]) return Promise.resolve(condCache[l]);
+            return fetch(CONDIVIDI.link[0].replace('/' + CONDIVIDI.lingua + '/0/', '/' + l + '/0/') + '?dati=1')
+                .then(r => { if (!r.ok) throw new Error(r.status); return r.json(); }).then(d => condCache[l] = d);
+        }
         function condTesto() {
             // il numero di posizioni e' quello appena disegnato sulla cartina
-            return CONDIVIDI.testo[condGiorni].replace('%LINK%', CONDIVIDI.link[condGiorni]).replace('%POS%', condPosizioni.toLocaleString(LOCALE));
+            const pos = s => s.replace('%POS%', condPosizioni.toLocaleString(LOCALE));
+            const altra = condCache[condAltra];
+            if (condModo !== 'bi' || !altra) return pos(CONDIVIDI.testo[condGiorni]).replace('%LINK%', CONDIVIDI.link[condGiorni]);
+            // Le due lingue, prima quella della pagina; in fondo una volta sola il link
+            // (della lingua della pagina, come l'immagine) e gli hashtag di entrambe
+            const fine = '\n🔗 %LINK%\n', bandiera = {it: '🇮🇹', en: '🇬🇧'};
+            const parti = [CONDIVIDI, altra].map(D => D.testo[condGiorni].split(fine));
+            const tag = [...new Set(parti.flatMap(p => (p[1] || '').trim().split(/\s+/)).filter(Boolean))].join(' ');
+            return [CONDIVIDI, altra].map((D, i) => '━━━ ' + bandiera[D.lingua] + ' ━━━\n\n' + pos(parti[i][0].trim())).join('\n\n')
+                + '\n\n━━━━━━━━━\n\n🔗 ' + CONDIVIDI.link[condGiorni] + '\n' + tag;
         }
         // Il testo si puo' ritoccare: finche' non lo si tocca segue il periodo, poi resta quello scritto
         let condToccato = false;
         function condScritto() { return condToccato ? $('condTesto').value : condTesto(); }
         function condLinkSocial() {
             const link = CONDIVIDI.link[condGiorni], testo = condScritto();
-            // X: senza ritocchi la versione breve (280 caratteri), altrimenti quello che si e' scritto
-            $('condX').href = 'https://x.com/intent/post?text=' + encodeURIComponent(condToccato ? testo.replace(link, '').trim() : CONDIVIDI.breve[condGiorni]) + '&url=' + encodeURIComponent(link);
+            // X: il testo completo, link compreso (e' l'ultimo, quindi e' quello dell'anteprima)
+            $('condX').href = 'https://x.com/intent/post?text=' + encodeURIComponent(testo);
             $('condTg').href = 'https://t.me/share/url?url=' + encodeURIComponent(link) + '&text=' + encodeURIComponent(testo.replace('🔗 ' + link, '').trim());
-            $('condConta').textContent = tr('%s caratteri; su X senza abbonamento si va fino a 280, e senza ritocchi il pulsante usa una versione breve', testo.length.toLocaleString(LOCALE));
+            const n = testo.length.toLocaleString(LOCALE);
+            $('condConta').textContent = testo.length > 4096 ? tr('%s caratteri: Telegram ne accetta fino a 4.096, accorcia il testo', n) : tr('%s caratteri', n);
         }
         function condAggiorna() {
             $('condPeriodo').textContent = CONDIVIDI.periodo[condGiorni];
@@ -630,17 +650,21 @@ $e = fn($s) => htmlspecialchars((string)$s);
         $('apriCondividi').addEventListener('click', () => {
             const p = $('condividi'); p.hidden = !p.hidden;
             $('apriCondividi').setAttribute('aria-expanded', String(!p.hidden));
-            if (!p.hidden) { condAggiorna(); p.scrollIntoView({behavior: 'smooth', block: 'nearest'}); }
+            if (!p.hidden) {
+                condAggiorna(); p.scrollIntoView({behavior: 'smooth', block: 'nearest'});
+                // il post nelle due lingue aspetta i testi dell'altra
+                if (condModo === 'bi' && !condCache[condAltra]) condCarica(condAltra).then(() => { if (condModo === 'bi' && !condToccato) condAggiorna(); }).catch(() => {});
+            }
         });
         $('condCopiaLink').addEventListener('click', () => copia(CONDIVIDI.link[condGiorni], 'Link copiato'));
         $('condTesto').addEventListener('input', () => { condToccato = true; condLinkSocial(); });
-        // Lingua del post, indipendente da quella della pagina: i testi dell'altra lingua li da' condividi.php
-        const condCache = {[CONDIVIDI.lingua]: CONDIVIDI};
         document.querySelectorAll('.condividi-lingua [data-lingua]').forEach(b => b.addEventListener('click', async () => {
             const l = b.dataset.lingua;
             try {
-                condCache[l] = condCache[l] || await (await fetch(CONDIVIDI.link[0].replace('/' + CONDIVIDI.lingua + '/0/', '/' + l + '/0/') + '?dati=1')).json();
-                CONDIVIDI = condCache[l];
+                // nel post bilingue link e immagine sono quelli della lingua della pagina
+                await condCarica(l === 'bi' ? condAltra : l);
+                CONDIVIDI = condCache[l === 'bi' ? condPagina : l];
+                condModo = l;
                 condToccato = false;
                 document.querySelectorAll('.condividi-lingua [data-lingua]').forEach(x => x.classList.toggle('attivo', x === b));
                 condAggiorna();
