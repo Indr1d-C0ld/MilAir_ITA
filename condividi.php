@@ -65,7 +65,10 @@ header('Cache-Control: public, max-age=300');
     <meta name="twitter:title" content="<?= $e($titolo) ?>">
     <meta name="twitter:description" content="<?= $e($descr) ?>">
     <meta name="twitter:image" content="<?= $e($img) ?>">
-    <meta http-equiv="refresh" content="0;url=<?= $e($scheda) ?>">
+    <?php /* Niente <meta http-equiv="refresh">: TelegramBot lo segue e prende l'anteprima dalla
+             pagina d'arrivo, la scheda, che per lui (senza il cookie della verifica del browser)
+             risponde 403. Il browser lo manda sulla scheda lo script in fondo; senza JavaScript,
+             il link. */ ?>
     <style>body{background:#0a0f14;color:#cdd7e0;font:15px/1.5 system-ui,sans-serif;padding:24px}a{color:#5cc8ff}img{max-width:100%;height:auto;border:1px solid #1c2733}</style>
 </head>
 <body>
