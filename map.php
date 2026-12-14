@@ -413,6 +413,11 @@ if ($db->querySingle("SELECT name FROM sqlite_master WHERE type='table' AND name
 
     <?= lingua_script([
         'Immagini satellitari:',
+        'massima', 'alta', 'media', 'bassa', 'minima', 'Fascia %s', 'Velivoli sulla cartina',
+        "Rombo: volo d'interesse, non militare, seguito per scelta",
+        'Cerchio tratteggiato: militare che è anche nella watchlist',
+        'Colore: il gruppo. Più pieno e luminoso, più grave (fasce da 5 a 1)',
+        'Anello rosso e sagoma più grande: squawk di emergenza',
         'Meteo:',
         '☁️ Nuvole',
         '🌧️ Precipitazioni',
@@ -666,19 +671,53 @@ if ($db->querySingle("SELECT name FROM sqlite_master WHERE type='table' AND name
             }
         }
 
-        // I gruppi della watchlist presenti sulla cartina, dalla fascia piu' grave
+        // La parte della legenda sulla watchlist: prima come si leggono i simboli (solo quelli
+        // che si vedono sulla cartina), poi i gruppi presenti, divisi per fascia dalla piu'
+        // grave, ognuno col suo simbolo e quanti velivoli ci sono.
+        const NOMI_FASCE = {5: tr('massima'), 4: tr('alta'), 3: tr('media'), 2: tr('bassa'), 1: tr('minima')};
+        function simboloLegenda(colore, tipo, fascia) {
+            const c = esc(colore);
+            const [pieno, alone2] = FASCE[fascia] || FASCE[2];
+            const ombra = alone2 ? ` style="filter:drop-shadow(0 0 ${Math.min(alone2, 3)}px ${c})"` : '';
+            const forma = {
+                rombo: `<path d="M12 .9 23.1 12 12 23.1.9 12Z" fill="${c}" fill-opacity="${pieno}" stroke="${c}" stroke-width="1.6"/>`,
+                cerchio: `<circle cx="12" cy="12" r="10.5" fill="none" stroke="${c}" stroke-width="1.8" stroke-dasharray="3 2"/>`,
+                emergenza: `<circle cx="12" cy="12" r="10.5" fill="none" stroke="#ff5b6e" stroke-width="1.6"/>`
+            }[tipo];
+            const sagoma = tipo === 'emergenza' ? '#ff5b6e' : '#9aa9b7';
+            return `<svg class="simbolo-legenda" viewBox="0 0 24 24" width="18" height="18"${ombra}>${forma}<path d="M12 6c.5 0 .8.6.8 1.3v3.4l4.6 2.7v1.3l-4.6-1.4v2.9l1.4 1.1v1L12 17.8l-2.2.5v-1l1.4-1.1v-2.9l-4.6 1.4v-1.3l4.6-2.7V7.3c0-.7.3-1.3.8-1.3z" fill="${sagoma}"/></svg>`;
+        }
         function legendaListe(visibleMarkers) {
             const viste = {};
+            let emergenze = false;
             visibleMarkers.forEach(m => {
-                if (m.interest) viste[m.interest] = {nome: m.lista, mil: viste[m.interest]?.mil || false, civ: true};
-                else if (m.wl) viste[m.wl.lista] = {nome: m.wl.nome, mil: true, civ: viste[m.wl.lista]?.civ || false};
+                if (isEmergencySquawk(m.squawk)) emergenze = true;
+                const lista = m.interest || m.wl?.lista;
+                if (!lista) return;
+                const v = viste[lista] ||= {nome: m.interest ? m.lista : m.wl.nome, civ: false, mil: false, hex: new Set()};
+                if (m.interest) v.civ = true; else v.mil = true;
+                v.hex.add(m.hex);
             });
-            const liste = Object.keys(viste).sort((a, b) => stileLista(b).fascia - stileLista(a).fascia || a.localeCompare(b));
+            const liste = Object.keys(viste).sort((a, b) => stileLista(b).fascia - stileLista(a).fascia || viste[a].nome.localeCompare(viste[b].nome));
             if (!liste.length) return '';
-            return '<h4>' + tr('Watchlist') + '</h4>' + liste.map(l => {
+            const civ = liste.some(l => viste[l].civ), mil = liste.some(l => viste[l].mil);
+            let html = '<h4>' + tr('Watchlist') + '</h4><div class="legenda-chiave">';
+            if (civ) html += `<div>${simboloLegenda('#cdd7e0', 'rombo', 2)}<span>${tr('Rombo: volo d\'interesse, non militare, seguito per scelta')}</span></div>`;
+            if (mil) html += `<div>${simboloLegenda('#cdd7e0', 'cerchio', 2)}<span>${tr('Cerchio tratteggiato: militare che è anche nella watchlist')}</span></div>`;
+            html += `<div>${simboloLegenda('#ffb35c', 'rombo', 5)}<span>${tr('Colore: il gruppo. Più pieno e luminoso, più grave (fasce da 5 a 1)')}</span></div>`;
+            if (emergenze) html += `<div>${simboloLegenda('#ff5b6e', 'emergenza', 1)}<span>${tr('Anello rosso e sagoma più grande: squawk di emergenza')}</span></div>`;
+            html += '</div>';
+            let fascia = 0;
+            liste.forEach(l => {
                 const st = stileLista(l), v = viste[l];
-                return `<div class="legend-row"><span class="legend-swatch" style="background:${esc(st.colore)};"></span>${esc(v.nome)} <small style="opacity:.6">${v.civ ? '◆' : ''}${v.mil ? '◈' : ''} ${st.fascia}</small></div>`;
-            }).join('');
+                if (st.fascia !== fascia) {
+                    fascia = st.fascia;
+                    html += `<div class="legenda-fascia">${tr('Fascia %s', fascia)} · ${NOMI_FASCE[fascia] || ''}</div>`;
+                }
+                const simboli = (v.civ ? simboloLegenda(st.colore, 'rombo', st.fascia) : '') + (v.mil ? simboloLegenda(st.colore, 'cerchio', st.fascia) : '');
+                html += `<div class="legend-row legenda-gruppo"><span class="legenda-simboli">${simboli}</span><span class="legenda-nome" style="color:${esc(st.colore)}">${esc(v.nome)}</span><small title="${esc(tr('Velivoli sulla cartina'))}">${v.hex.size}</small></div>`;
+            });
+            return html;
         }
 
         function updateLegend(mode, visibleMarkers) {

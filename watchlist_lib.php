@@ -36,41 +36,56 @@ CREATE TABLE IF NOT EXISTS watchlist_gruppi (
  * non hanno voci: li riempie il logger (segnalazioni di adsb.fi, operatori USA che
  * chiedono riservatezza, voli che girano a lungo sullo stesso posto).
  *
- * Il colore dice la gravita', in cinque fasce, e ogni gruppo ha la sua sfumatura:
- *   5 massima  rossi e magenta  intelligence, sorveglianza in azione
- *   4 alta     aranci           supporto militare, voli in cerchio
- *   3 media    gialli           Stato e frontiere
- *   2 bassa    verdi e acqua    missioni civili, segnalazioni generiche
- *   1 minima   freddi spenti    privati e rilievi
+ * Il colore dice la gravita', in cinque fasce che scorrono dai caldi ai freddi:
+ *   5 massima  rosso, magenta, rosa        intelligence, sorveglianza in azione
+ *   4 alta     aranci e pesca              supporto militare, voli in cerchio
+ *   3 media    giallo, lime, senape, crema Stato e frontiere
+ *   2 bassa    verde, petrolio, acqua, ciano  missioni civili, segnalazioni generiche
+ *   1 minima   blu, lavanda, grigio        privati e rilievi
+ * Dentro una fascia i gruppi cambiano anche tinta e chiarezza: due gruppi qualsiasi
+ * distano almeno 0,11 in OKLab (prima 0,05), e si distinguono meglio anche per chi
+ * confonde il rosso e il verde.
  * La cornice dice la natura: intera (◆) per i voli d'interesse, tratteggiata (◈)
  * per i militari che compaiono nella watchlist. Il rosso pieno resta alle emergenze.
  */
 const WATCHLIST_GRUPPI = [
-    'regimi_e_voli_di_stato'        => ['Voli di Stato',          'Istituzionali',       '#ffd43b', 1, 3],
-    'organizzazioni_internazionali' => ['Organizzazioni int.',    'Istituzionali',       '#2fd4b0', 1, 2],
-    'intelligence_isr_coperture'    => ['Intelligence e ISR',     'Sicurezza e difesa',  '#ff3b5c', 1, 5],
-    'opachi_occidentali'            => ['Opachi occidentali',     'Sicurezza e difesa',  '#e05cc0', 1, 5],
-    'contractor_militari'           => ['Contractor militari',    'Sicurezza e difesa',  '#ff6a1a', 1, 4],
-    'sorveglianza_frontiere'        => ['Sorveglianza frontiere', 'Sicurezza e difesa',  '#dfe35a', 1, 3],
-    'frontiere_ed_espulsioni_usa'   => ['Frontiere USA',          'Sicurezza e difesa',  '#c9a227', 1, 3],
-    'cargo_opachi'                  => ['Cargo sorvegliati',      'Cargo',               '#ffc07a', 1, 4],
-    'ong_ricognizione'              => ['ONG ricognizione',       'Civili specializzati', '#4fe08a', 1, 2],
-    'ricerca_scientifica'           => ['Ricerca scientifica',    'Civili specializzati', '#a3e05f', 0, 2],
-    'rilievi_aerofotografia'        => ['Rilievi aerei',          'Civili specializzati', '#8fb3d9', 0, 1],
-    'oligarchi_ed_elite'            => ['Grandi patrimoni',       'Jet privati',         '#c1a7f0', 0, 1],
-    'jet_corporate_vip'             => ['Jet VIP',                'Jet privati',         '#a9b4c2', 0, 1],
-    'segnalati_adsbfi'              => ['Segnalati adsb.fi',      'Rilevati da MilAir',  '#7fd6c9', 0, 2],
-    'riservati_usa'                 => ['Riservati USA',          'Rilevati da MilAir',  '#f2e3a6', 0, 3],
-    'comportamento'                 => ['Voli in cerchio',        'Rilevati da MilAir',  '#ff9a3c', 0, 4],
+    'regimi_e_voli_di_stato'        => ['Voli di Stato',          'Istituzionali',       '#f9e433', 1, 3],
+    'organizzazioni_internazionali' => ['Organizzazioni int.',    'Istituzionali',       '#1ad4f6', 1, 2],
+    'intelligence_isr_coperture'    => ['Intelligence e ISR',     'Sicurezza e difesa',  '#e92148', 1, 5],
+    'opachi_occidentali'            => ['Opachi occidentali',     'Sicurezza e difesa',  '#e955c5', 1, 5],
+    'contractor_militari'           => ['Contractor militari',    'Sicurezza e difesa',  '#e06a2e', 1, 4],
+    'sorveglianza_frontiere'        => ['Sorveglianza frontiere', 'Sicurezza e difesa',  '#8bef33', 1, 3],
+    'frontiere_ed_espulsioni_usa'   => ['Frontiere USA',          'Sicurezza e difesa',  '#b8a533', 1, 3],
+    'cargo_opachi'                  => ['Cargo sorvegliati',      'Cargo',               '#f1cd9c', 1, 4],
+    'ong_ricognizione'              => ['ONG ricognizione',       'Civili specializzati', '#18cf73', 1, 2],
+    'ricerca_scientifica'           => ['Ricerca scientifica',    'Civili specializzati', '#359b86', 0, 2],
+    'rilievi_aerofotografia'        => ['Rilievi aerei',          'Civili specializzati', '#58a0f0', 0, 1],
+    'oligarchi_ed_elite'            => ['Grandi patrimoni',       'Jet privati',         '#b99bfa', 0, 1],
+    'jet_corporate_vip'             => ['Jet VIP',                'Jet privati',         '#b2bed1', 0, 1],
+    'segnalati_adsbfi'              => ['Segnalati adsb.fi',      'Rilevati da MilAir',  '#97ebd6', 0, 2],
+    'riservati_usa'                 => ['Riservati USA',          'Rilevati da MilAir',  '#fbfbdc', 0, 3],
+    'comportamento'                 => ['Voli in cerchio',        'Rilevati da MilAir',  '#ff9a4b', 0, 4],
 ];
-// I colori di prima della scala (dicembre 2026): un gruppo che li ha ancora passa ai
-// nuovi da solo (watchlist_prepara); uno ricolorato a mano resta com'e'.
+// I colori di prima (fino al 14/12/2026 la prima tavolozza, poi la prima scala di gravita'):
+// un gruppo che ne ha ancora uno passa ai nuovi da solo (watchlist_prepara); uno ricolorato a
+// mano resta com'e'.
 const WATCHLIST_COLORI_PRIMA = [
-    'regimi_e_voli_di_stato' => '#f2c14e', 'organizzazioni_internazionali' => '#9ad1ff', 'intelligence_isr_coperture' => '#ff5b6e',
-    'opachi_occidentali' => '#c77dff', 'contractor_militari' => '#ff8c42', 'sorveglianza_frontiere' => '#4cc9f0',
-    'frontiere_ed_espulsioni_usa' => '#6c8ebf', 'cargo_opachi' => '#d9a066', 'ong_ricognizione' => '#3ddc97',
-    'ricerca_scientifica' => '#2ec4b6', 'rilievi_aerofotografia' => '#b8d96e', 'oligarchi_ed_elite' => '#ff9ecb',
-    'jet_corporate_vip' => '#e0b1ff', 'segnalati_adsbfi' => '#cdd7e0', 'riservati_usa' => '#a3b1c2', 'comportamento' => '#ffd166',
+    'regimi_e_voli_di_stato' => ['#f2c14e', '#ffd43b'],
+    'organizzazioni_internazionali' => ['#9ad1ff', '#2fd4b0'],
+    'intelligence_isr_coperture' => ['#ff5b6e', '#ff3b5c'],
+    'opachi_occidentali' => ['#c77dff', '#e05cc0'],
+    'contractor_militari' => ['#ff8c42', '#ff6a1a'],
+    'sorveglianza_frontiere' => ['#4cc9f0', '#dfe35a'],
+    'frontiere_ed_espulsioni_usa' => ['#6c8ebf', '#c9a227'],
+    'cargo_opachi' => ['#d9a066', '#ffc07a'],
+    'ong_ricognizione' => ['#3ddc97', '#4fe08a'],
+    'ricerca_scientifica' => ['#2ec4b6', '#a3e05f'],
+    'rilievi_aerofotografia' => ['#b8d96e', '#8fb3d9'],
+    'oligarchi_ed_elite' => ['#ff9ecb', '#c1a7f0'],
+    'jet_corporate_vip' => ['#e0b1ff', '#a9b4c2'],
+    'segnalati_adsbfi' => ['#cdd7e0', '#7fd6c9'],
+    'riservati_usa' => ['#a3b1c2', '#f2e3a6'],
+    'comportamento' => ['#ffd166', '#ff9a3c'],
 ];
 const WATCHLIST_FASCIA = 2;           // una lista che non e' un gruppo (scritta a mano in rules.php)
 const WATCHLIST_COLORE = '#cdd7e0';   // le liste scritte a mano in rules.php: grigio chiaro, fuori dalla scala
@@ -124,10 +139,11 @@ function watchlist_prepara(SQLite3 $db): void {
         $st->execute();
         $st->reset();
         // i colori di prima della scala passano ai nuovi; un colore scelto a mano resta
-        $up = $db->prepare("UPDATE watchlist_gruppi SET colore = :c WHERE gruppo = :g AND lower(colore) = :prima");
+        $prima = WATCHLIST_COLORI_PRIMA[$id] ?? [];
+        $up = $db->prepare("UPDATE watchlist_gruppi SET colore = :c WHERE gruppo = :g AND lower(colore) IN (:p0, :p1)");
         $up->bindValue(':c', $colore);
         $up->bindValue(':g', $id);
-        $up->bindValue(':prima', strtolower(WATCHLIST_COLORI_PRIMA[$id] ?? ''));
+        foreach ([0, 1] as $k) $up->bindValue(":p$k", strtolower($prima[$k] ?? ''));
         $up->execute();
         if ($nuovaFascia) {
             $f = $db->prepare("UPDATE watchlist_gruppi SET fascia = :f WHERE gruppo = :g");
