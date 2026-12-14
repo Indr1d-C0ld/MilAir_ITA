@@ -142,9 +142,10 @@ function condividi_contatto(SQLite3 $db, string $hex): ?array {
     }
     [$operatore, $origine] = resolveOperator($a['hex'], $a['callsign'] ?? '', $a['reg'] ?? '', $a['model_t'] ?? '', $r = loadOperatorRules($db), loadOperatorHistory($db, $r));
     $lista = $a['interest'] ?: null;
-    $colore = $lista ? (watchlist_colori($db)[$lista] ?? WATCHLIST_COLORE) : null;
+    $stile = $lista ? watchlist_stile(watchlist_stili($db), $lista) : null;
     $militare = !$lista;
-    if (!$lista && ($w = watchlist_di(watchlist_mappa($db), $hex, $a['reg']))) { $lista = $w['lista']; $colore = $w['colore']; }
+    if (!$lista && ($w = watchlist_di(watchlist_mappa($db), $hex, $a['reg']))) { $lista = $w['lista']; $stile = ['colore' => $w['colore'], 'fascia' => $w['fascia']]; }
+    $colore = $stile['colore'] ?? null;
     $st = $db->prepare("SELECT COUNT(*) AS n, MAX(CASE WHEN typeof(alt_ft) IN ('integer','real') THEN alt_ft END) AS alt,
                                MAX(CASE WHEN typeof(gs_kt) IN ('integer','real') THEN gs_kt END) AS gs FROM main.events WHERE hex = :h");
     $st->bindValue(':h', $hex);
@@ -154,7 +155,7 @@ function condividi_contatto(SQLite3 $db, string $hex): ?array {
         'hex' => $hex, 'nome' => $nome, 'callsign' => (string)$a['callsign'], 'reg' => (string)$a['reg'], 'modello' => (string)$a['model_t'],
         'paese' => $paese, 'paese_nome' => $nomePaese, 'bandiera' => countryToEmoji($paese),
         'operatore' => $operatore, 'operatore_dedotto' => (bool)$origine, 'rarita' => $a['rarity'] ?: 'Common',
-        'lista' => $lista, 'lista_nome' => $lista ? watchlist_etichetta($lista) : null, 'lista_colore' => $colore,
+        'lista' => $lista, 'lista_nome' => $lista ? watchlist_etichetta($lista) : null, 'lista_colore' => $colore, 'lista_fascia' => $stile['fascia'] ?? WATCHLIST_FASCIA,
         'lista_perche' => $lista ? watchlist_perche($lista) : '', 'militare' => $militare,
         'primo' => condividi_epoch($a['first_seen_utc']), 'ultimo' => condividi_epoch($a['last_seen_utc']),
         'giorni' => (int)($a['seen_count'] ?? 0), 'registrazioni' => (int)($tot['n'] ?? 0),

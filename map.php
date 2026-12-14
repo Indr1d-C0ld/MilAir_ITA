@@ -511,22 +511,32 @@ if ($db->querySingle("SELECT name FROM sqlite_master WHERE type='table' AND name
         // «Colora per» (neutro se nessuna colorazione), piu' grande e rosso con
         // un alone per gli squawk di emergenza. La sagoma punta dove punta l'aereo;
         // i contatti registrati prima che il logger salvasse la prua puntano a nord.
-        // I voli d'interesse (non militari seguiti per scelta) hanno un rombo
-        // ciano attorno alla sagoma, per non confonderli con i militari.
-        // Le liste della watchlist hanno ciascuna il suo colore; le altre il ciano.
-        const COLORI_LISTE = <?= json_encode((object)watchlist_colori($db), JSON_HEX_TAG | JSON_UNESCAPED_UNICODE) ?>;
+        // I voli d'interesse (non militari seguiti per scelta) hanno un rombo attorno alla
+        // sagoma, i militari in watchlist un cerchio tratteggiato: nel colore del gruppo, che
+        // dice la gravita' (watchlist_lib.php). Rombo piu' pieno e alone salendo di fascia.
+        const STILI_LISTE = <?= json_encode((object)watchlist_stili($db), JSON_HEX_TAG | JSON_UNESCAPED_UNICODE) ?>;
+        const STILE_RISERVA = {colore: <?= json_encode(WATCHLIST_COLORE) ?>, fascia: <?= WATCHLIST_FASCIA ?>};
+        const FASCE = {5: [.30, 5], 4: [.24, 4], 3: [.18, 3], 2: [.12, 0], 1: [.08, 0]};   // riempimento, alone (px)
+        function stileLista(lista) { return STILI_LISTE[lista] || STILE_RISERVA; }
+        // Il distintivo di una lista, come watchlist_badge() in PHP
+        function badgeLista(lista, nome, militare, titolo) {
+            const st = stileLista(lista);
+            return ` <span class="distintivo-interesse${militare ? ' distintivo-mil' : ''} fascia-${st.fascia}" style="--lista:${esc(st.colore)}"${titolo ? ` title="${esc(titolo)}"` : ''}>${militare ? '◈' : '◆'} ${esc(nome)}</span>`;
+        }
         function iconaContatto(colore, emergenza, interesse, prua, wl) {
             const lato = emergenza ? 30 : (interesse || wl ? 26 : 22);
-            const tinta = (interesse && COLORI_LISTE[interesse]) || '#5cc8ff';
-            const rombo = interesse ? '<path d="M12 .9 23.1 12 12 23.1.9 12Z" fill="' + tinta + '" fill-opacity=".12" stroke="' + tinta + '" stroke-width="1.2"/>' : '';
+            const st = interesse ? stileLista(interesse) : (wl ? {colore: wl.colore, fascia: wl.fascia || STILE_RISERVA.fascia} : null);
+            const [pieno, alone2] = st ? (FASCE[st.fascia] || FASCE[2]) : [0, 0];
+            const tinta = st ? st.colore : '';
+            const rombo = interesse ? '<path d="M12 .9 23.1 12 12 23.1.9 12Z" fill="' + tinta + '" fill-opacity="' + pieno + '" stroke="' + tinta + '" stroke-width="1.3"/>' : '';
             // Militare in watchlist: un cerchio tratteggiato nel colore del suo gruppo
-            const cerchio = wl ? `<circle cx="12" cy="12" r="11" fill="none" stroke="${wl.colore}" stroke-width="1.3" stroke-dasharray="3 2"/>` : '';
+            const cerchio = wl ? `<circle cx="12" cy="12" r="11" fill="none" stroke="${tinta}" stroke-width="1.4" stroke-dasharray="3 2"/>` : '';
             const sagoma = 'M12 2.5c.8 0 1.3.9 1.3 2v5.2l7.2 4.3v2l-7.2-2.2v4.6l2.2 1.7v1.6L12 20.8l-3.5.9v-1.6l2.2-1.7v-4.6L3.5 16v-2l7.2-4.3V4.5c0-1.1.5-2 1.3-2z';
             const alone = emergenza ? '<circle cx="12" cy="12" r="11" fill="none" stroke="#ff5b6e" stroke-width="1.2" opacity=".8"/>' : '';
             return L.divIcon({
                 className: 'contatto' + (emergenza ? ' emergenza' : '') + (interesse ? ' interesse' : ''),
                 iconSize: [lato, lato], iconAnchor: [lato / 2, lato / 2], popupAnchor: [0, -lato / 2],
-                html: `<svg viewBox="0 0 24 24" width="${lato}" height="${lato}"${interesse ? ` style="filter:drop-shadow(0 0 4px ${tinta})"` : ''}>${rombo}${cerchio}${alone}<path d="${sagoma}" fill="${colore}" stroke="#0a0f14" stroke-width="1.1"${prua == null ? '' : ` transform="rotate(${Math.round(prua)} 12 12)"`}/></svg>`
+                html: `<svg viewBox="0 0 24 24" width="${lato}" height="${lato}"${alone2 ? ` style="filter:drop-shadow(0 0 ${alone2}px ${tinta})"` : ''}>${rombo}${cerchio}${alone}<path d="${sagoma}" fill="${colore}" stroke="#0a0f14" stroke-width="1.1"${prua == null ? '' : ` transform="rotate(${Math.round(prua)} 12 12)"`}/></svg>`
             });
         }
 
@@ -596,7 +606,7 @@ if ($db->querySingle("SELECT name FROM sqlite_master WHERE type='table' AND name
         const NOMI_SCHEMA = {orbita: tr('🌀 Orbita'), circuito: tr('🌀 Circuito'), pettine: tr('📐 Rilievo a pettine'), area: tr('📍 Ingresso in area')};
         schemi.forEach(s => {
             const testo = `<b>${NOMI_SCHEMA[s.tipo] || s.tipo}</b>${s.zona ? ' «' + esc(s.zona) + '»' : ''}<br>
-                ${esc(s.callsign || tr('N/D'))} · <a href="scheda.php?hex=${s.hex}" target="_blank">${s.hex}</a>${s.interest ? ` <span class="distintivo-interesse">◆ ${esc(s.lista)}</span>` : ''}<br>
+                ${esc(s.callsign || tr('N/D'))} · <a href="scheda.php?hex=${s.hex}" target="_blank">${s.hex}</a>${s.interest ? badgeLista(s.interest, s.lista, false) : ''}<br>
                 ${s.tipo === 'area' ? '' : `${tr('%s min entro %s NM', s.minuti, Math.round(s.raggio_nm))}<br>`}
                 ${s.quota_ft == null ? '' : `${tr('circa %s ft', Number(s.quota_ft).toLocaleString(LOCALE))}<br>`}
                 <small>${s.quando}</small>`;
@@ -656,11 +666,27 @@ if ($db->querySingle("SELECT name FROM sqlite_master WHERE type='table' AND name
             }
         }
 
+        // I gruppi della watchlist presenti sulla cartina, dalla fascia piu' grave
+        function legendaListe(visibleMarkers) {
+            const viste = {};
+            visibleMarkers.forEach(m => {
+                if (m.interest) viste[m.interest] = {nome: m.lista, mil: viste[m.interest]?.mil || false, civ: true};
+                else if (m.wl) viste[m.wl.lista] = {nome: m.wl.nome, mil: true, civ: viste[m.wl.lista]?.civ || false};
+            });
+            const liste = Object.keys(viste).sort((a, b) => stileLista(b).fascia - stileLista(a).fascia || a.localeCompare(b));
+            if (!liste.length) return '';
+            return '<h4>' + tr('Watchlist') + '</h4>' + liste.map(l => {
+                const st = stileLista(l), v = viste[l];
+                return `<div class="legend-row"><span class="legend-swatch" style="background:${esc(st.colore)};"></span>${esc(v.nome)} <small style="opacity:.6">${v.civ ? '◆' : ''}${v.mil ? '◈' : ''} ${st.fascia}</small></div>`;
+            }).join('');
+        }
+
         function updateLegend(mode, visibleMarkers) {
             const legend = document.getElementById('mapLegend');
+            const liste = legendaListe(visibleMarkers);
             if (mode === 'none') {
-                legend.style.display = 'none';
-                legend.innerHTML = '';
+                legend.style.display = liste ? 'block' : 'none';
+                legend.innerHTML = liste;
                 return;
             }
             legend.style.display = 'block';
@@ -690,6 +716,7 @@ if ($db->querySingle("SELECT name FROM sqlite_master WHERE type='table' AND name
                 });
                 legend.innerHTML = html || '<h4>' + tr('Nazionalità') + '</h4><em>' + tr('Nessun contatto') + '</em>';
             }
+            if (liste) legend.insertAdjacentHTML('beforeend', liste);
         }
         // ----------------------------------------------------------------
 
@@ -890,7 +917,7 @@ if ($db->querySingle("SELECT name FROM sqlite_master WHERE type='table' AND name
 
             filtered.forEach(m => {
                 const popupContent = `
-                    <b>${m.callsign || tr('N/D')}</b>${m.interest ? ` <span class="distintivo-interesse" title="${esc(tr("Volo d'interesse, non militare per adsb.fi"))}">◆ ${esc(m.lista)}</span>` : ''}${m.wl ? ` <span class="distintivo-interesse distintivo-mil" style="--lista:${esc(m.wl.colore)}">◈ ${esc(m.wl.nome)}</span><br><small>${esc(m.wl.perche)}</small>` : ''}<br>
+                    <b>${m.callsign || tr('N/D')}</b>${m.interest ? badgeLista(m.interest, m.lista, false, tr("Volo d'interesse, non militare per adsb.fi")) : ''}${m.wl ? badgeLista(m.wl.lista, m.wl.nome, true) + `<br><small>${esc(m.wl.perche)}</small>` : ''}<br>
                     ${m.silhouette ? `<img src="${m.silhouette}" style="height:20px;vertical-align:middle;"><br>` : ''}
                     HEX: <a href="${m.hex_url}" target="_blank">${m.hex}</a><br>
                     ${tr('Naz:')} ${m.country_flag || ''} ${m.country || '-'}<br>

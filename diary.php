@@ -10,6 +10,7 @@ require_once __DIR__ . '/ai_lib.php';
 
 $dbPath = EVENTS_DB_PATH;
 $db = new SQLite3($dbPath);
+$stiliListe = watchlist_stili($db);   // colori e fasce di oggi, anche per i giorni passati
 $db->enableExceptions(true);
 $db->busyTimeout(5000);
 diary_ensure_schema($db);
@@ -376,13 +377,13 @@ $page_title = $detail ? (t('Diario') . ' · ' . d_day_it($day)) : t('Diario di b
         <?php if (!empty($int['contacts'])): ?>
         <div class="stats-card">
             <h2><?= t('◆ Voli d\'interesse') ?></h2>
-            <p class="muted" style="margin-top:0"><?= t('Non militari per adsb.fi, seguiti per scelta: %d velivoli, %d registrazioni', (int) $int['distinct_hex'], (int) $int['events']) ?><?php foreach ($int['by_list'] as $i => $l): ?><?= $i === 0 ? ' — ' : ', ' ?><span class="distintivo-interesse">◆ <?= d_h(watchlist_etichetta($l['list'])) ?></span> <?= (int) $l['hex'] ?><?php endforeach; ?>.
+            <p class="muted" style="margin-top:0"><?= t('Non militari per adsb.fi, seguiti per scelta: %d velivoli, %d registrazioni', (int) $int['distinct_hex'], (int) $int['events']) ?><?php foreach ($int['by_list'] as $i => $l): ?><?= $i === 0 ? ' — ' : ', ' ?><?= watchlist_badge($l['list'], watchlist_stile($stiliListe, $l['list'])) ?> <?= (int) $l['hex'] ?><?php endforeach; ?>.
                <?= t('Non entrano nei conteggi del traffico militare.') ?></p>
             <table>
                 <tr><th><?= t('Lista') ?></th><th>HEX</th><th>Callsign</th><th>Reg</th><th><?= t('Modello') ?></th><th><?= t('Reg.ni') ?></th><th><?= t('Ore') ?></th></tr>
                 <?php foreach ($int['contacts'] as $r): ?>
                 <tr>
-                    <td><span class="distintivo-interesse">◆ <?= d_h(watchlist_etichetta($r['list'])) ?></span></td>
+                    <td><?= watchlist_badge($r['list'], watchlist_stile($stiliListe, $r['list'])) ?></td>
                     <td><a href="scheda.php?hex=<?= urlencode($r['hex']) ?>"><?= d_h($r['hex']) ?></a><?= !empty($r['new']) ? ' <span title="Visto oggi per la prima volta">💡</span>' : '' ?></td>
                     <td><?= d_h($r['callsign']) ?></td>
                     <td><?= d_h($r['reg']) ?></td>
@@ -403,7 +404,7 @@ $page_title = $detail ? (t('Diario') . ' · ' . d_day_it($day)) : t('Diario di b
                 <tr><th><?= t('Lista') ?></th><th>HEX</th><th>Callsign</th><th>Reg</th><th><?= t('Modello') ?></th><th><?= t('Reg.ni') ?></th></tr>
                 <?php foreach ($inWl as $r): ?>
                 <tr>
-                    <td><?= watchlist_distintivo(['lista' => $r['list'], 'colore' => $r['color']]) ?></td>
+                    <td><?= watchlist_distintivo(['lista' => $r['list']] + watchlist_stile($stiliListe, $r['list'])) ?></td>
                     <td><a href="scheda.php?hex=<?= urlencode($r['hex']) ?>"><?= d_h($r['hex']) ?></a></td>
                     <td><?= d_h($r['callsign']) ?></td>
                     <td><?= d_h($r['reg']) ?></td>
@@ -423,7 +424,7 @@ $page_title = $detail ? (t('Diario') . ' · ' . d_day_it($day)) : t('Diario di b
                 <?php foreach ($schemiGiorno as $r): ?>
                 <tr>
                     <td><?= d_h($r['time']) ?></td>
-                    <td><a href="scheda.php?hex=<?= urlencode($r['hex']) ?>"><?= d_h($r['hex']) ?></a><?= !empty($r['list']) ? ' <span class="distintivo-interesse">◆ ' . d_h(watchlist_etichetta($r['list'])) . '</span>' : '' ?></td>
+                    <td><a href="scheda.php?hex=<?= urlencode($r['hex']) ?>"><?= d_h($r['hex']) ?></a><?= !empty($r['list']) ? ' ' . watchlist_badge($r['list'], watchlist_stile($stiliListe, $r['list'])) : '' ?></td>
                     <td><?= d_h($r['callsign']) ?></td>
                     <td><?= d_h($nomiSchema[$r['type']] ?? $r['type']) ?><?= !empty($r['area']) ? ' «' . d_h($r['area']) . '»' : '' ?></td>
                     <td class="muted"><?= $r['type'] === 'area' ? '' : t('%d min entro %d NM', (int) $r['minutes'], (int) $r['radius_nm']) ?><?= $r['alt_ft'] !== null ? ($r['type'] === 'area' ? '' : ', ') . milair_nf((int) $r['alt_ft']) . ' ft' : '' ?></td>

@@ -276,7 +276,7 @@ $e = fn($s) => htmlspecialchars((string)$s);
                 <?php if ($logoOperatore): ?><img src="<?= $e($logoOperatore) ?>" class="op-logo" alt=""><?php endif; ?> <?= $e($operatore) ?></a><?php if ($operatoreOrigine): ?><span title="<?= $e(operatorOriginLabel($operatoreOrigine)) ?>" style="opacity:.65;cursor:help;margin-left:3px">≈</span><?php endif; ?>
         <?php endif; ?>
         <span class="rarity-<?= $e($rarita) ?>" title="<?= $e(rarita_spiegazione($rarita)) ?>" style="cursor:help"><?= $e($rarita) ?> <small style="opacity:.7">(<?= $e(rarita_grado($rarita)) ?>)</small></span>
-        <?php if (!empty($a['interest'])): ?><span class="distintivo-interesse" title="<?= t('Volo d\'interesse: non militare per adsb.fi, seguito per scelta') ?>">◆ <?= $e(watchlist_etichetta($a['interest'])) ?></span><?php endif; ?>
+        <?php if (!empty($a['interest'])): ?><?= watchlist_badge($a['interest'], watchlist_stile(watchlist_stili($db), $a['interest']), false, 'index.php?' . http_build_query(['tipo' => 'lista:' . $a['interest']]), t('Volo d\'interesse: non militare per adsb.fi, seguito per scelta')) ?><?php endif; ?>
         <?php if (empty($a['interest']) && ($w = watchlist_di(watchlist_mappa($db), $hex, $a['reg'] ?? ''))): ?><?= watchlist_distintivo($w) ?><?php endif; ?>
         <?php if ($contrassegno): ?><span title="<?= t('Contrassegno dell\'analista') ?>"><?= $e($contrassegno) ?></span><?php endif; ?>
         <?php if ($preferito): ?><span title="<?= t('Nei preferiti') ?>">⭐</span><?php endif; ?>

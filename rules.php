@@ -1132,7 +1132,7 @@ function getFlagEmoji($code) {
                 $rowId = 'interest-' . $rule['id']; ?>
                 <tr id="view-<?= $rowId ?>">
                     <td><?= $rule['id'] ?></td>
-                    <td><span class="distintivo-interesse">◆ <?= htmlspecialchars($rule['label']) ?></span></td>
+                    <td><?= watchlist_badge($rule['label'], watchlist_stile($stiliListe ??= watchlist_stili($db), $rule['label'])) ?></td>
                     <td><?= htmlspecialchars($rule['field']) ?></td>
                     <td><?= htmlspecialchars($rule['pattern']) ?></td>
                     <td><?= htmlspecialchars($rule['description'] ?? '') ?></td>
@@ -1199,14 +1199,15 @@ function getFlagEmoji($code) {
        riservatezza (LADD, PIA) e con quelli che girano per un'ora a quota costante sullo stesso posto. Le voci si importano con <code>importa_watchlist.php</code>.</p>
     <div class="rules-table-container">
         <table>
-            <thead><tr><th>Natura</th><th>Gruppo</th><th>Velivoli</th><th>Visti</th><th>Avviso</th><th>Stato</th></tr></thead>
+            <thead><tr><th>Natura</th><th title="Gravità da 5 (massima) a 1 (minima): decide il colore">Fascia</th><th>Gruppo</th><th>Velivoli</th><th>Visti</th><th>Avviso</th><th>Stato</th></tr></thead>
             <tbody>
             <?php foreach (watchlist_gruppi($db) as $id => $g):
                 $n = (int)$db->querySingle("SELECT COUNT(*) FROM watchlist WHERE gruppo = '" . SQLite3::escapeString($id) . "'");
                 $visti = interesse_disponibile($db) ? (int)$db->querySingle("SELECT COUNT(*) FROM aircraft WHERE interest = '" . SQLite3::escapeString($g['label']) . "'") : 0; ?>
                 <tr>
                     <td><?= htmlspecialchars($g['natura']) ?></td>
-                    <td><span class="distintivo-interesse" style="border-color:<?= htmlspecialchars($g['colore']) ?>;color:<?= htmlspecialchars($g['colore']) ?>">◆ <?= htmlspecialchars($g['label']) ?></span></td>
+                    <td><?= (int)($g['fascia'] ?? WATCHLIST_FASCIA) ?></td>
+                    <td><?= watchlist_badge($g['label'], ['colore' => $g['colore'], 'fascia' => (int)($g['fascia'] ?? WATCHLIST_FASCIA)]) ?></td>
                     <td><?= $n ?: '—' ?></td>
                     <td><?php if ($visti): ?><a href="index.php?<?= http_build_query(['tipo' => 'lista:' . $g['label']]) ?>"><?= $visti ?></a><?php else: ?>—<?php endif; ?></td>
                     <?php foreach (['notify' => ['🔔 avvisa', '🔕 no'], 'enabled' => ['⏸ attivo', '▶ spento']] as $cosa => [$si, $no]): ?>

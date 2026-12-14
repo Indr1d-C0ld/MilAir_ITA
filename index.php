@@ -538,7 +538,7 @@ try {
             </tr>
         </thead>
         <tbody>
-        <?php $coloriListe = watchlist_colori($db); foreach ($rowsPage as $row): ?>
+        <?php $stiliListe = watchlist_stili($db); foreach ($rowsPage as $row): ?>
             <?php
                 $countryCode = $row['country'];
                 $flagFile = 'flags/' . strtoupper($countryCode) . '.svg';
@@ -582,7 +582,7 @@ try {
                         <span title="<?= t('Nuovo oggi') ?>">💡</span>
                     <?php endif; ?>
                     <?php if (!empty($row['interest'])): ?>
-                        <a href="?<?= http_build_query(['tipo' => 'lista:' . $row['interest']]) ?>" class="distintivo-interesse"<?= isset($coloriListe[$row['interest']]) ? ' style="border-color:' . $coloriListe[$row['interest']] . ';color:' . $coloriListe[$row['interest']] . '"' : '' ?> title="<?= t("Volo d'interesse (non militare per adsb.fi), lista «%s»", htmlspecialchars(watchlist_etichetta($row['interest']))) ?>">◆ <?= htmlspecialchars(watchlist_etichetta($row['interest'])) ?></a>
+                        <?= watchlist_badge($row['interest'], watchlist_stile($stiliListe, $row['interest']), false, '?' . http_build_query(['tipo' => 'lista:' . $row['interest']]), t("Volo d'interesse (non militare per adsb.fi), lista «%s»", watchlist_etichetta($row['interest']))) ?>
                     <?php elseif ($row['watch']): ?>
                         <?= watchlist_distintivo($row['watch']) ?>
                     <?php endif; ?>

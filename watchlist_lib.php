@@ -27,33 +27,53 @@ CREATE INDEX IF NOT EXISTS idx_watchlist_reg ON watchlist(reg);
 CREATE TABLE IF NOT EXISTS watchlist_gruppi (
     gruppo TEXT PRIMARY KEY, label TEXT NOT NULL, natura TEXT NOT NULL,
     colore TEXT NOT NULL, ordine INTEGER NOT NULL DEFAULT 0,
-    enabled INTEGER NOT NULL DEFAULT 0, notify INTEGER NOT NULL DEFAULT 0
+    enabled INTEGER NOT NULL DEFAULT 0, notify INTEGER NOT NULL DEFAULT 0,
+    fascia INTEGER NOT NULL DEFAULT 2
 )";
 
 /**
- * I gruppi: id => [nome della lista, natura, colore, avvisa]. Gli ultimi tre non
- * hanno voci: li riempie il logger (segnalazioni di adsb.fi, operatori USA che
+ * I gruppi: id => [nome della lista, natura, colore, avvisa, fascia]. Gli ultimi tre
+ * non hanno voci: li riempie il logger (segnalazioni di adsb.fi, operatori USA che
  * chiedono riservatezza, voli che girano a lungo sullo stesso posto).
+ *
+ * Il colore dice la gravita', in cinque fasce, e ogni gruppo ha la sua sfumatura:
+ *   5 massima  rossi e magenta  intelligence, sorveglianza in azione
+ *   4 alta     aranci           supporto militare, voli in cerchio
+ *   3 media    gialli           Stato e frontiere
+ *   2 bassa    verdi e acqua    missioni civili, segnalazioni generiche
+ *   1 minima   freddi spenti    privati e rilievi
+ * La cornice dice la natura: intera (◆) per i voli d'interesse, tratteggiata (◈)
+ * per i militari che compaiono nella watchlist. Il rosso pieno resta alle emergenze.
  */
 const WATCHLIST_GRUPPI = [
-    'regimi_e_voli_di_stato'        => ['Voli di Stato',          'Istituzionali',       '#f2c14e', 1],
-    'organizzazioni_internazionali' => ['Organizzazioni int.',    'Istituzionali',       '#9ad1ff', 1],
-    'intelligence_isr_coperture'    => ['Intelligence e ISR',     'Sicurezza e difesa',  '#ff5b6e', 1],
-    'opachi_occidentali'            => ['Opachi occidentali',     'Sicurezza e difesa',  '#c77dff', 1],
-    'contractor_militari'           => ['Contractor militari',    'Sicurezza e difesa',  '#ff8c42', 1],
-    'sorveglianza_frontiere'        => ['Sorveglianza frontiere', 'Sicurezza e difesa',  '#4cc9f0', 1],
-    'frontiere_ed_espulsioni_usa'   => ['Frontiere USA',          'Sicurezza e difesa',  '#6c8ebf', 1],
-    'cargo_opachi'                  => ['Cargo sorvegliati',      'Cargo',               '#d9a066', 1],
-    'ong_ricognizione'              => ['ONG ricognizione',       'Civili specializzati', '#3ddc97', 1],
-    'ricerca_scientifica'           => ['Ricerca scientifica',    'Civili specializzati', '#2ec4b6', 0],
-    'rilievi_aerofotografia'        => ['Rilievi aerei',          'Civili specializzati', '#b8d96e', 0],
-    'oligarchi_ed_elite'            => ['Grandi patrimoni',       'Jet privati',         '#ff9ecb', 0],
-    'jet_corporate_vip'             => ['Jet VIP',                'Jet privati',         '#e0b1ff', 0],
-    'segnalati_adsbfi'              => ['Segnalati adsb.fi',      'Rilevati da MilAir',  '#cdd7e0', 0],
-    'riservati_usa'                 => ['Riservati USA',          'Rilevati da MilAir',  '#a3b1c2', 0],
-    'comportamento'                 => ['Voli in cerchio',        'Rilevati da MilAir',  '#ffd166', 0],
+    'regimi_e_voli_di_stato'        => ['Voli di Stato',          'Istituzionali',       '#ffd43b', 1, 3],
+    'organizzazioni_internazionali' => ['Organizzazioni int.',    'Istituzionali',       '#2fd4b0', 1, 2],
+    'intelligence_isr_coperture'    => ['Intelligence e ISR',     'Sicurezza e difesa',  '#ff3b5c', 1, 5],
+    'opachi_occidentali'            => ['Opachi occidentali',     'Sicurezza e difesa',  '#e05cc0', 1, 5],
+    'contractor_militari'           => ['Contractor militari',    'Sicurezza e difesa',  '#ff6a1a', 1, 4],
+    'sorveglianza_frontiere'        => ['Sorveglianza frontiere', 'Sicurezza e difesa',  '#dfe35a', 1, 3],
+    'frontiere_ed_espulsioni_usa'   => ['Frontiere USA',          'Sicurezza e difesa',  '#c9a227', 1, 3],
+    'cargo_opachi'                  => ['Cargo sorvegliati',      'Cargo',               '#ffc07a', 1, 4],
+    'ong_ricognizione'              => ['ONG ricognizione',       'Civili specializzati', '#4fe08a', 1, 2],
+    'ricerca_scientifica'           => ['Ricerca scientifica',    'Civili specializzati', '#a3e05f', 0, 2],
+    'rilievi_aerofotografia'        => ['Rilievi aerei',          'Civili specializzati', '#8fb3d9', 0, 1],
+    'oligarchi_ed_elite'            => ['Grandi patrimoni',       'Jet privati',         '#c1a7f0', 0, 1],
+    'jet_corporate_vip'             => ['Jet VIP',                'Jet privati',         '#a9b4c2', 0, 1],
+    'segnalati_adsbfi'              => ['Segnalati adsb.fi',      'Rilevati da MilAir',  '#7fd6c9', 0, 2],
+    'riservati_usa'                 => ['Riservati USA',          'Rilevati da MilAir',  '#f2e3a6', 0, 3],
+    'comportamento'                 => ['Voli in cerchio',        'Rilevati da MilAir',  '#ff9a3c', 0, 4],
 ];
-const WATCHLIST_COLORE = '#5cc8ff';   // le liste scritte a mano in rules.php
+// I colori di prima della scala (dicembre 2026): un gruppo che li ha ancora passa ai
+// nuovi da solo (watchlist_prepara); uno ricolorato a mano resta com'e'.
+const WATCHLIST_COLORI_PRIMA = [
+    'regimi_e_voli_di_stato' => '#f2c14e', 'organizzazioni_internazionali' => '#9ad1ff', 'intelligence_isr_coperture' => '#ff5b6e',
+    'opachi_occidentali' => '#c77dff', 'contractor_militari' => '#ff8c42', 'sorveglianza_frontiere' => '#4cc9f0',
+    'frontiere_ed_espulsioni_usa' => '#6c8ebf', 'cargo_opachi' => '#d9a066', 'ong_ricognizione' => '#3ddc97',
+    'ricerca_scientifica' => '#2ec4b6', 'rilievi_aerofotografia' => '#b8d96e', 'oligarchi_ed_elite' => '#ff9ecb',
+    'jet_corporate_vip' => '#e0b1ff', 'segnalati_adsbfi' => '#cdd7e0', 'riservati_usa' => '#a3b1c2', 'comportamento' => '#ffd166',
+];
+const WATCHLIST_FASCIA = 2;           // una lista che non e' un gruppo (scritta a mano in rules.php)
+const WATCHLIST_COLORE = '#cdd7e0';   // le liste scritte a mano in rules.php: grigio chiaro, fuori dalla scala
 
 /** Il nome di una lista nella lingua della pagina (le liste scritte a mano restano come sono). */
 function watchlist_etichetta(?string $lista): string {
@@ -94,12 +114,27 @@ function watchlist_natura(string $n): string {
 /** Crea le tabelle e i gruppi mancanti, spenti: nessuno si accende da solo. */
 function watchlist_prepara(SQLite3 $db): void {
     $db->exec(WATCHLIST_SCHEMA);
-    $st = $db->prepare("INSERT OR IGNORE INTO watchlist_gruppi (gruppo, label, natura, colore, ordine, enabled, notify) VALUES (?, ?, ?, ?, ?, 0, ?)");
+    // la fascia di gravita' (dicembre 2026): alle tabelle di prima si aggiunge, con quella dei gruppi noti
+    $nuovaFascia = !colonna_disponibile($db, 'watchlist_gruppi', 'fascia');
+    if ($nuovaFascia) $db->exec("ALTER TABLE watchlist_gruppi ADD COLUMN fascia INTEGER NOT NULL DEFAULT " . WATCHLIST_FASCIA);
+    $st = $db->prepare("INSERT OR IGNORE INTO watchlist_gruppi (gruppo, label, natura, colore, ordine, enabled, notify, fascia) VALUES (?, ?, ?, ?, ?, 0, ?, ?)");
     $i = 0;
-    foreach (WATCHLIST_GRUPPI as $id => [$label, $natura, $colore, $avvisa]) {
-        foreach ([$id, $label, $natura, $colore, $i++, $avvisa] as $k => $v) $st->bindValue($k + 1, $v);
+    foreach (WATCHLIST_GRUPPI as $id => [$label, $natura, $colore, $avvisa, $fascia]) {
+        foreach ([$id, $label, $natura, $colore, $i++, $avvisa, $fascia] as $k => $v) $st->bindValue($k + 1, $v);
         $st->execute();
         $st->reset();
+        // i colori di prima della scala passano ai nuovi; un colore scelto a mano resta
+        $up = $db->prepare("UPDATE watchlist_gruppi SET colore = :c WHERE gruppo = :g AND lower(colore) = :prima");
+        $up->bindValue(':c', $colore);
+        $up->bindValue(':g', $id);
+        $up->bindValue(':prima', strtolower(WATCHLIST_COLORI_PRIMA[$id] ?? ''));
+        $up->execute();
+        if ($nuovaFascia) {
+            $f = $db->prepare("UPDATE watchlist_gruppi SET fascia = :f WHERE gruppo = :g");
+            $f->bindValue(':f', $fascia, SQLITE3_INTEGER);
+            $f->bindValue(':g', $id);
+            $f->execute();
+        }
     }
 }
 
@@ -114,6 +149,33 @@ function watchlist_gruppi(SQLite3 $db): array {
 /** lista => colore del rombo sulla mappa. */
 function watchlist_colori(SQLite3 $db): array {
     return array_column(watchlist_gruppi($db), 'colore', 'label');
+}
+
+/** lista => ['colore' => ..., 'fascia' => 1..5]: lo stile di ogni gruppo, uguale in tutte le pagine. */
+function watchlist_stili(SQLite3 $db): array {
+    $out = [];
+    foreach (watchlist_gruppi($db) as $g) {
+        $out[$g['label']] = ['colore' => $g['colore'], 'fascia' => max(1, min(5, (int)($g['fascia'] ?? WATCHLIST_FASCIA)))];
+    }
+    return $out;
+}
+
+/** Lo stile di una lista; una lista scritta a mano, che non e' un gruppo, ha quello di riserva. */
+function watchlist_stile(array $stili, ?string $lista): array {
+    return $stili[(string)$lista] ?? ['colore' => WATCHLIST_COLORE, 'fascia' => WATCHLIST_FASCIA];
+}
+
+/**
+ * Il distintivo di una lista, ovunque: ◆ e cornice intera per un volo d'interesse,
+ * ◈ e cornice tratteggiata per un militare che sta nella watchlist; colore del gruppo,
+ * e dalla fascia 4 in su un fondo tinto (fascia-N in tema.css).
+ */
+function watchlist_badge(?string $lista, array $stile, bool $militare = false, ?string $href = null, ?string $titolo = null): string {
+    $colore = preg_match('/^#[0-9a-f]{3,8}$/i', (string)$stile['colore']) ? $stile['colore'] : WATCHLIST_COLORE;
+    $attr = ' class="distintivo-interesse' . ($militare ? ' distintivo-mil' : '') . ' fascia-' . (int)$stile['fascia'] . '"'
+          . ' style="--lista:' . $colore . '"' . ($titolo !== null ? ' title="' . htmlspecialchars($titolo) . '"' : '');
+    $testo = ($militare ? '◈ ' : '◆ ') . htmlspecialchars(watchlist_etichetta($lista));
+    return $href !== null ? '<a href="' . htmlspecialchars($href) . '"' . $attr . '>' . $testo . '</a>' : '<span' . $attr . '>' . $testo . '</span>';
 }
 
 /**
@@ -201,11 +263,12 @@ function watchlist_perche(?string $lista): string {
  */
 function watchlist_mappa(SQLite3 $db): array {
     $out = [];
+    $stili = watchlist_stili($db);
     $res = @$db->query("SELECT w.hex, w.reg, g.label, g.colore FROM watchlist w JOIN watchlist_gruppi g ON g.gruppo = w.gruppo
                         WHERE g.enabled = 1 ORDER BY w.origine = 'curata' DESC, w.id");
     while ($res && ($r = $res->fetchArray(SQLITE3_ASSOC))) {
         $k = $r['hex'] ? strtolower($r['hex']) : 'r:' . strtoupper((string)$r['reg']);
-        $out[$k] ??= ['lista' => $r['label'], 'colore' => $r['colore']];
+        $out[$k] ??= ['lista' => $r['label'], 'colore' => $r['colore'], 'fascia' => watchlist_stile($stili, $r['label'])['fascia']];
     }
     return $out;
 }
@@ -218,9 +281,7 @@ function watchlist_di(array $mappa, ?string $hex, ?string $reg): ?array {
 
 /** Il distintivo di un contatto militare che sta nella watchlist. */
 function watchlist_distintivo(array $w, bool $link = true): string {
-    $testo = '◈ ' . htmlspecialchars(watchlist_etichetta($w['lista']));
-    $attr = ' class="distintivo-interesse distintivo-mil" style="--lista:' . htmlspecialchars($w['colore']) . '" title="'
-          . htmlspecialchars(t('Militare, in watchlist: %s', watchlist_perche($w['lista']))) . '"';
-    return $link ? '<a href="index.php?' . htmlspecialchars(http_build_query(['tipo' => 'lista:' . $w['lista']])) . '"' . $attr . '>' . $testo . '</a>'
-                 : '<span' . $attr . '>' . $testo . '</span>';
+    return watchlist_badge($w['lista'], ['colore' => $w['colore'], 'fascia' => $w['fascia'] ?? WATCHLIST_FASCIA], true,
+        $link ? 'index.php?' . http_build_query(['tipo' => 'lista:' . $w['lista']]) : null,
+        t('Militare, in watchlist: %s', watchlist_perche($w['lista'])));
 }
