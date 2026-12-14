@@ -379,7 +379,10 @@ $e = fn($s) => htmlspecialchars((string)$s);
             <div class="scorri"><table>
                 <thead><tr><th><?= t('Quando') ?></th><th>Callsign</th><th><?= t('Posizione') ?></th><th><?= t('Quota') ?></th><th><?= t('Vel.') ?></th><th><?= t('Prua') ?></th><th>Squawk</th></tr></thead>
                 <tbody>
-                <?php foreach ($ultime as $u): $sq = trim((string)($u['squawk'] ?? '')); ?>
+                <?php foreach ($ultime as $u):
+                    $sq = trim((string)($u['squawk'] ?? ''));
+                    // le registrazioni piu' vecchie hanno a volte un testo vuoto al posto del numero
+                    foreach (['lat', 'lon', 'alt_ft', 'gs_kt', 'track'] as $k) $u[$k] = is_numeric($u[$k] ?? null) ? (float)$u[$k] : null; ?>
                     <tr>
                         <td><?= $e(scheda_data(scheda_epoch($u['first_seen_utc']), 'd/m/Y H:i')) ?></td>
                         <td><?= $e($u['callsign'] ?: '—') ?></td>
