@@ -28,3 +28,8 @@
 # Facoltativo: ogni 5 minuti i post del canale Telegram (canale_telegram.php; serve
 # MILAIR_DATI/canale_telegram.json, vedi il commento in testa allo script):
 #*/5 * * * * /usr/bin/php /var/www/html/milair_ita/canale_telegram.php >> /var/log/milair/canale.log 2>&1
+
+# Facoltativo, con il canale: i riepiloghi, ogni mattina il giorno prima e il lunedi'
+# la settimana prima (canale_riepiloghi.php; il Diario di ieri e' pronto dalle 00:15):
+#0 8 * * * /usr/bin/php /var/www/html/milair_ita/canale_riepiloghi.php giorno >> /var/log/milair/canale.log 2>&1
+#30 8 * * 1 /usr/bin/php /var/www/html/milair_ita/canale_riepiloghi.php settimana >> /var/log/milair/canale.log 2>&1

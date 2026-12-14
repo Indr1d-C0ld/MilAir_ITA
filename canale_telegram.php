@@ -44,13 +44,11 @@ if (($argv[1] ?? '') === '--testo' && in_array($argv[2] ?? '', ['it', 'en'], tru
 }
 require_once __DIR__ . '/percorsi.php';
 require_once __DIR__ . '/lingua_lib.php';
+require_once __DIR__ . '/canale_lib.php';
 
-const CANALE_CONF = MILAIR_DATI . '/canale_telegram.json';
-const CANALE_DB = MILAIR_DATI . '/canale_telegram.db';
 const CANALE_GIORNI = 1;          // «Dove ha volato»: le ultime 24 ore
 const CANALE_MAX_GIRO = 5;        // post al massimo per giro (un arretrato non inonda il canale)
 const CANALE_TENTATIVI = 3;       // poi quel velivolo, quel giorno, si lascia stare
-const CANALE_MAX_CARATTERI = 4000; // Telegram: 4096 per messaggio
 
 date_default_timezone_set('Europe/Rome');
 
@@ -80,47 +78,6 @@ if (defined('MILAIR_LINGUA_FORZATA')) {
 }
 
 // funzioni del giro -----------------------------------------------------------------
-function riga_log(string $s): void {
-    echo '[' . date('Y-m-d H:i') . '] ' . $s . "\n";
-}
-
-function conf(): array {
-    $c = is_file(CANALE_CONF) ? json_decode((string)file_get_contents(CANALE_CONF), true) : null;
-    if (!is_array($c)) throw new RuntimeException('configurazione assente o non valida: ' . CANALE_CONF);
-    $c += ['tipi' => ['interest', 'watchlist', 'pattern', 'rare_contact', 'emergency_squawk'],
-           'attesa_min' => 45, 'lingua_link' => 'it', 'attivo' => true];
-    foreach (['token', 'chat', 'base'] as $k) {
-        if (empty($c[$k]) || !is_string($c[$k])) throw new RuntimeException("manca «$k» in " . CANALE_CONF);
-    }
-    if (!in_array($c['lingua_link'], ['it', 'en'], true)) $c['lingua_link'] = 'it';
-    $c['base'] = rtrim($c['base'], '/') . '/';
-    return $c;
-}
-
-function stato_db(bool $scrivi): SQLite3 {
-    // --prova e --stato: in sola lettura, o in memoria se il file non c'e' ancora
-    if (!$scrivi && is_file(CANALE_DB)) return new SQLite3(CANALE_DB, SQLITE3_OPEN_READONLY);
-    $db = new SQLite3($scrivi ? CANALE_DB : ':memory:');
-    $db->busyTimeout(5000);
-    $db->exec('CREATE TABLE IF NOT EXISTS pubblicati (
-        hex TEXT NOT NULL, giorno TEXT NOT NULL, alert_id INTEGER, tipo TEXT,
-        tentativi INTEGER NOT NULL DEFAULT 0, inviato INTEGER, message_id INTEGER, errore TEXT,
-        PRIMARY KEY (hex, giorno))');
-    $db->exec('CREATE TABLE IF NOT EXISTS meta (k TEXT PRIMARY KEY, v TEXT)');
-    return $db;
-}
-
-function meta(SQLite3 $db, string $k): ?string {
-    if (!@$db->querySingle("SELECT 1 FROM sqlite_master WHERE name = 'meta'")) return null;
-    $st = $db->prepare('SELECT v FROM meta WHERE k = :k');
-    $st->bindValue(':k', $k);
-    $r = $st->execute()->fetchArray(SQLITE3_NUM);
-    return $r ? (string)$r[0] : null;
-}
-
-function utc_epoch(string $s): int {
-    return strtotime($s . ' UTC') ?: 0;
-}
 
 /** Gli alert maturi (piu' vecchi di attesa_min) e non ancora pubblicati, il primo di ogni velivolo al giorno. */
 function candidati(array $conf, SQLite3 $stato, int $dal): array {
@@ -155,71 +112,14 @@ function candidati(array $conf, SQLite3 $stato, int $dal): array {
     return $c;
 }
 
-/** Il testo di una lingua, da un processo a parte (la lingua di MilAir e' una per processo). */
-function testo_lingua(string $lingua, string $hex, string $base): ?array {
-    $cmd = [PHP_BINARY, __FILE__, '--testo', $lingua, $hex, $base];
-    $p = proc_open($cmd, [1 => ['pipe', 'w'], 2 => ['pipe', 'w']], $tubi);
-    if (!is_resource($p)) return null;
-    $out = stream_get_contents($tubi[1]);
-    $err = stream_get_contents($tubi[2]);
-    fclose($tubi[1]);
-    fclose($tubi[2]);
-    if (proc_close($p) !== 0) {
-        if (trim($err) !== '') riga_log("testo $lingua di $hex: " . trim(substr($err, 0, 300)));
-        return null;
-    }
-    $d = json_decode($out, true);
-    return is_array($d) && isset($d['testo'], $d['link']) ? $d : null;
-}
-
-/**
- * Il post: le due lingue, prima quella del link; in fondo una volta sola il link e gli
- * hashtag di entrambe. Come il pulsante «IT + EN» della scheda (condTesto() in scheda.php).
- * Se non sta in un messaggio, la lingua del link da sola.
- */
+/** Il post di un velivolo, nelle due lingue (canale_bilingue() in canale_lib.php). */
 function post(array $conf, string $hex): ?array {
     $prima = $conf['lingua_link'];
     $seconda = $prima === 'it' ? 'en' : 'it';
-    $d = [$prima => testo_lingua($prima, $hex, $conf['base']), $seconda => testo_lingua($seconda, $hex, $conf['base'])];
-    if (!$d[$prima]) return null;
-    $link = $d[$prima]['link'];
-    $fine = "\n🔗 %LINK%\n";
-    $bandiera = ['it' => '🇮🇹', 'en' => '🇬🇧'];
-    $parti = [];
-    $tag = [];
-    foreach ($d as $l => $x) {
-        if (!$x) continue;
-        [$corpo, $t] = array_pad(explode($fine, $x['testo'], 2), 2, '');
-        $parti[$l] = trim($corpo);
-        foreach (preg_split('/\s+/', trim($t)) ?: [] as $h) if ($h !== '') $tag[$h] = true;
-    }
-    $testo = implode("\n\n", array_map(fn($l) => '━━━ ' . $bandiera[$l] . " ━━━\n\n" . $parti[$l], array_keys($parti)))
-           . "\n\n━━━━━━━━━\n\n🔗 " . $link . "\n" . implode(' ', array_keys($tag));
-    if (count($parti) < 2 || mb_strlen($testo) > CANALE_MAX_CARATTERI) {
-        $testo = str_replace('%LINK%', $link, $d[$prima]['testo']);
-    }
-    return ['testo' => mb_substr($testo, 0, CANALE_MAX_CARATTERI), 'link' => $link, 'nome' => $d[$prima]['nome'],
-            'posizioni' => $d[$prima]['posizioni']];
-}
-
-/** sendMessage con l'anteprima grande del link sopra il testo. [message_id, errore, attesa in s se 429]. */
-function invia(array $conf, array $post): array {
-    $corpo = json_encode([
-        'chat_id' => $conf['chat'],
-        'text' => $post['testo'],
-        'link_preview_options' => ['url' => $post['link'], 'prefer_large_media' => true, 'show_above_text' => true],
-    ], JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES);
-    $ch = curl_init('https://api.telegram.org/bot' . $conf['token'] . '/sendMessage');
-    curl_setopt_array($ch, [CURLOPT_POST => true, CURLOPT_POSTFIELDS => $corpo, CURLOPT_RETURNTRANSFER => true,
-        CURLOPT_HTTPHEADER => ['Content-Type: application/json'], CURLOPT_TIMEOUT => 30]);
-    $r = curl_exec($ch);
-    $errCurl = curl_error($ch);
-    curl_close($ch);
-    if ($r === false) return [null, 'rete: ' . $errCurl, 0];          // mai l'URL: contiene il token
-    $j = json_decode((string)$r, true);
-    if (!empty($j['ok'])) return [(int)$j['result']['message_id'], null, 0];
-    return [null, 'Telegram: ' . substr((string)($j['description'] ?? 'risposta non valida'), 0, 200),
-            (int)($j['parameters']['retry_after'] ?? 0)];
+    $d = [];
+    foreach ([$prima, $seconda] as $l) $d[$l] = canale_processo([__FILE__, '--testo', $l, $hex, $conf['base']], "testo $l di $hex");
+    $p = canale_bilingue($d, $prima);
+    return $p ? $p + ['nome' => $d[$prima]['nome'], 'posizioni' => $d[$prima]['posizioni']] : null;
 }
 
 function registra(SQLite3 $db, array $a, ?int $mid, ?string $errore): void {

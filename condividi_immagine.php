@@ -17,23 +17,9 @@ if (preg_match('#^/(it|en)/#', (string)($_SERVER['PATH_INFO'] ?? ''), $m)) defin
 require_once __DIR__ . '/lingua_lib.php';
 require_once __DIR__ . '/condividi_lib.php';
 require_once __DIR__ . '/ps_lib.php';
+require_once __DIR__ . '/immagine_lib.php';
 
-const CI_L = 1200, CI_A = 630, CI_MAPPA = 700;       // larghezza della cartina
 const CI_DURATA = 600;                                // l'immagine finita vale 10 minuti
-const CI_MAX_NUOVE_ORA = 150;                         // immagini nuove all'ora, in tutto
-const CI_MAX_TILE_ORA = 3000;                         // tile scaricate all'ora, in tutto
-const CI_TILE = [
-    'base' => 'https://server.arcgisonline.com/ArcGIS/rest/services/Canvas/World_Dark_Gray_Base/MapServer/tile/%d/%d/%d',
-    'nomi' => 'https://server.arcgisonline.com/ArcGIS/rest/services/Canvas/World_Dark_Gray_Reference/MapServer/tile/%d/%d/%d',
-];
-const CI_CARATTERI = [
-    'sans' => ['/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf'],
-    'sansb' => ['/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf'],
-    'mono' => ['/usr/share/fonts/truetype/dejavu/DejaVuSansMono.ttf'],
-    'monob' => ['/usr/share/fonts/truetype/dejavu/DejaVuSansMono-Bold.ttf'],
-];
-
-function ci_esci(int $codice): never { http_response_code($codice); header('Cache-Control: no-store'); exit; }
 
 $parti = condividi_percorso();
 if (!$parti || !function_exists('imagecreatetruecolor') || !function_exists('imagettftext')) ci_esci($parti ? 501 : 404);
@@ -42,25 +28,7 @@ if (!$parti || !function_exists('imagecreatetruecolor') || !function_exists('ima
 $cartella = MILAIR_RAM . '/cache/condividi';
 @mkdir($cartella . '/tile', 0775, true);
 $fileCache = "$cartella/$lingua-$giorni-$hex.png";
-if (is_file($fileCache) && time() - filemtime($fileCache) < CI_DURATA) ci_manda($fileCache);
-
-/** Un contatore orario in RAM: false se il tetto e' raggiunto. */
-function ci_conta(string $nome, int $max, int $quanti = 1): bool {
-    $f = MILAIR_RAM . "/cache/condividi/.$nome-" . gmdate('YmdH');
-    $n = (int)@file_get_contents($f);
-    if ($n + $quanti > $max) return false;
-    if ($n === 0) foreach (glob(MILAIR_RAM . "/cache/condividi/.$nome-*") ?: [] as $v) if ($v !== $f) @unlink($v);
-    @file_put_contents($f, (string)($n + $quanti), LOCK_EX);
-    return true;
-}
-function ci_manda(string $f): never {
-    header('Content-Type: image/png');
-    header('Cache-Control: public, max-age=' . CI_DURATA);
-    header('X-Robots-Tag: noindex');
-    header('Content-Length: ' . filesize($f));
-    readfile($f);
-    exit;
-}
+if (is_file($fileCache) && time() - filemtime($fileCache) < CI_DURATA) ci_manda($fileCache, CI_DURATA);
 
 $db = new SQLite3(EVENTS_DB_PATH, SQLITE3_OPEN_READONLY);
 $db->busyTimeout(5000);
@@ -77,60 +45,7 @@ if ($db->querySingle("SELECT 1 FROM main.sqlite_master WHERE type='table' AND na
     while ($s = $r->fetchArray(SQLITE3_ASSOC)) $schemi[] = $s;
 }
 
-function ci_font(string $k): ?string {
-    foreach (CI_CARATTERI[$k] as $f) if (is_file($f)) return $f;
-    return null;
-}
-function ci_colore($im, string $hex, int $alfa = 0): int {
-    $h = ltrim($hex, '#');
-    return imagecolorallocatealpha($im, hexdec(substr($h, 0, 2)), hexdec(substr($h, 2, 2)), hexdec(substr($h, 4, 2)), $alfa);
-}
-/** Testo; se non sta in $max pixel, si accorcia con «…». Restituisce la larghezza. */
-function ci_testo($im, string $font, float $corpo, int $x, int $y, string $colore, string $s, int $max = 0): int {
-    $f = ci_font($font);
-    if (!$f) { imagestring($im, 3, $x, $y - 12, $s, ci_colore($im, $colore)); return strlen($s) * 7; }
-    $largo = fn($t) => (int)(imagettfbbox($corpo, 0, $f, $t)[2] ?? 0);
-    if ($max > 0 && $largo($s) > $max) {
-        while (mb_strlen($s) > 1 && $largo($s . '…') > $max) $s = mb_substr($s, 0, -1);
-        $s = rtrim($s) . '…';
-    }
-    imagettftext($im, $corpo, 0, $x, $y, ci_colore($im, $colore), $f, $s);
-    return $largo($s);
-}
-
-/**
- * Le sagome sono BMP a 32 bit (intestazione V5), che GD non legge: si leggono a mano.
- * Pixel BGRA, righe dal basso salvo altezza negativa.
- */
-function ci_bmp(string $f) {
-    $d = (string)@file_get_contents($f);
-    if (strlen($d) < 54 || substr($d, 0, 2) !== 'BM') return false;
-    $h = unpack('Voff', substr($d, 10, 4)) + unpack('Vw/lh/vpiani/vbpp', substr($d, 18, 12));
-    if (!in_array($h['bpp'], [24, 32], true) || $h['w'] < 1 || $h['w'] > 4000 || abs($h['h']) > 4000) return @imagecreatefrombmp($f);
-    $w = $h['w']; $alto = abs($h['h']); $b = $h['bpp'] / 8; $riga = (int)(ceil($w * $b / 4) * 4);
-    if (strlen($d) < $h['off'] + $riga * $alto) return false;
-    $im = imagecreatetruecolor($w, $alto);
-    imagefill($im, 0, 0, imagecolorallocate($im, 255, 255, 255));
-    for ($y = 0; $y < $alto; $y++) {
-        $o = $h['off'] + ($h['h'] > 0 ? $alto - 1 - $y : $y) * $riga;
-        for ($x = 0; $x < $w; $x++) {
-            $p = $o + $x * $b;
-            $a = $b === 4 ? ord($d[$p + 3]) : 255;
-            if ($a === 0) continue;                                     // trasparente: resta il bianco
-            $k = $a / 255;                                              // sul bianco
-            imagesetpixel($im, $x, $y, imagecolorallocate($im, (int)(255 - (255 - ord($d[$p + 2])) * $k), (int)(255 - (255 - ord($d[$p + 1])) * $k), (int)(255 - (255 - ord($d[$p])) * $k)));
-        }
-    }
-    return $im;
-}
-
 // --- La cartina -------------------------------------------------------------
-function ci_px(float $lat, float $lon, int $z): array {
-    $n = 256 * (2 ** $z);
-    $lat = max(-85.0, min(85.0, $lat));
-    $s = sin(deg2rad($lat));
-    return [($lon + 180) / 360 * $n, (0.5 - log((1 + $s) / (1 - $s)) / (4 * M_PI)) * $n];
-}
 
 $pos = array_values(array_filter($punti, fn($p) => is_numeric($p['lat']) && is_numeric($p['lon'])));
 $lats = array_map(fn($p) => (float)$p['lat'], $pos);
@@ -153,53 +68,7 @@ if ($lats) {
     [$cx, $cy] = ci_px(is_numeric($c['lat']) ? (float)$c['lat'] : 42.5, is_numeric($c['lon']) ? (float)$c['lon'] : 12.5, $z);
 }
 $sx = $cx - CI_MAPPA / 2; $sy = $cy - CI_A / 2;
-
-/** Le tile che servono, scaricate insieme (curl_multi) se non sono gia' in RAM. */
-function ci_tile(array $chiavi): array {
-    $out = []; $mancano = [];
-    foreach ($chiavi as $k) {
-        [$strato, $z, $x, $y] = $k;
-        $f = MILAIR_RAM . "/cache/condividi/tile/$strato-$z-$x-$y";
-        if (is_file($f) && time() - filemtime($f) < 7 * 86400) $out[implode('/', $k)] = $f;
-        else $mancano[implode('/', $k)] = [$f, sprintf(CI_TILE[$strato], $z, $y, $x)];
-    }
-    if ($mancano && ci_conta('tile', CI_MAX_TILE_ORA, count($mancano))) {
-        $mh = curl_multi_init(); $ch = [];
-        foreach ($mancano as $k => [$f, $u]) {
-            $h = curl_init($u);
-            curl_setopt_array($h, [CURLOPT_RETURNTRANSFER => true, CURLOPT_TIMEOUT => 12, CURLOPT_CONNECTTIMEOUT => 5, CURLOPT_USERAGENT => 'MilAirITA/1.4']);
-            curl_multi_add_handle($mh, $h); $ch[$k] = $h;
-        }
-        do { $st = curl_multi_exec($mh, $attive); if ($attive) curl_multi_select($mh, 1.0); } while ($attive && $st === CURLM_OK);
-        foreach ($ch as $k => $h) {
-            $dati = curl_multi_getcontent($h);
-            if (curl_getinfo($h, CURLINFO_HTTP_CODE) === 200 && $dati && @imagecreatefromstring($dati)) {
-                @file_put_contents($mancano[$k][0], $dati);
-                $out[$k] = $mancano[$k][0];
-            }
-            curl_multi_remove_handle($mh, $h); curl_close($h);
-        }
-        curl_multi_close($mh);
-    }
-    return $out;
-}
-
-$mappa = imagecreatetruecolor(CI_MAPPA, CI_A);
-imagefill($mappa, 0, 0, ci_colore($mappa, '#262626'));
-$n = 2 ** $z;
-$tx0 = (int)floor($sx / 256); $tx1 = (int)floor(($sx + CI_MAPPA - 1) / 256);
-$ty0 = max(0, (int)floor($sy / 256)); $ty1 = min($n - 1, (int)floor(($sy + CI_A - 1) / 256));
-$chiavi = [];
-foreach (['base', 'nomi'] as $strato) for ($tx = $tx0; $tx <= $tx1; $tx++) for ($ty = $ty0; $ty <= $ty1; $ty++) $chiavi[] = [$strato, $z, (($tx % $n) + $n) % $n, $ty];
-$tile = ci_tile($chiavi);
-foreach (['base', 'nomi'] as $strato) {
-    for ($tx = $tx0; $tx <= $tx1; $tx++) for ($ty = $ty0; $ty <= $ty1; $ty++) {
-        $k = "$strato/$z/" . ((($tx % $n) + $n) % $n) . "/$ty";
-        if (!isset($tile[$k]) || !($t = @imagecreatefromstring((string)file_get_contents($tile[$k])))) continue;
-        imagecopy($mappa, $t, (int)round($tx * 256 - $sx), (int)round($ty * 256 - $sy), 0, 0, 256, 256);
-        imagedestroy($t);
-    }
-}
+$mappa = ci_cartina($z, $sx, $sy, CI_MAPPA, CI_A);
 
 // Traccia, schemi e ultima posizione si disegnano al doppio e si riducono: linee morbide
 $S = 2;
@@ -369,4 +238,4 @@ ci_testo($im, 'mono', 10.5, $L, CI_A - 16, '#5b6b7a', $host . ' · ' . t('dati A
 imagepng($im, $fileCache . '.tmp', 6);
 imagedestroy($im);
 rename($fileCache . '.tmp', $fileCache);
-ci_manda($fileCache);
+ci_manda($fileCache, CI_DURATA);

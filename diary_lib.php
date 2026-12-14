@@ -77,8 +77,15 @@ function diary_get(SQLite3 $db, string $day): ?array {
  * IA) possono linkare a index.php?hex=... (non esiste un permalink per
  * singolo avvistamento in questo progetto).
  */
-function diary_build_digest(SQLite3 $db, string $day): array {
-    [$a, $b] = diary_day_bounds_utc($day);
+/**
+ * Il riassunto di un giorno, o di $giorni giorni a partire da $day (il riepilogo
+ * settimanale del canale Telegram): stessi conteggi, una finestra piu' lunga.
+ * Attenzione: lascia la connessione ristretta ai militari (ambito_contatti), quindi
+ * per un secondo riassunto serve una connessione nuova.
+ */
+function diary_build_digest(SQLite3 $db, string $day, int $giorni = 1): array {
+    [$a] = diary_day_bounds_utc($day);
+    [, $b] = diary_day_bounds_utc((new DateTime($day, new DateTimeZone('Europe/Rome')))->modify('+' . (max(1, $giorni) - 1) . ' days')->format('Y-m-d'));
 
     // Il diario racconta il traffico militare: gli aggregati qui sotto contano
     // solo quello. I voli d'interesse (non militari seguiti per scelta) hanno
@@ -253,6 +260,7 @@ function diary_build_digest(SQLite3 $db, string $day): array {
 
     return [
         'day'          => $day,
+        'days'         => max(1, $giorni),
         'window_utc'   => [$a, $b],
         'generated_at' => gmdate('c'),
         'totals'       => [

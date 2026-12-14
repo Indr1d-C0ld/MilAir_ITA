@@ -267,6 +267,12 @@ tr[style*="background"]:hover td { background-color: transparent !important; fil
 tr.mythic-row { background-color: transparent !important; }
 tr.mythic-row td { background: rgba(255,77,109,.09) !important; }
 tr.mythic-row td:first-child { box-shadow: inset 3px 0 0 var(--r-mythic); }
+/* Le altre due rarita' piu' alte, allo stesso modo e un po' piu' piano: un velo nel colore
+   della rarita' (come nella legenda) e la riga a sinistra */
+tr.legendary-row td { background: rgba(255,159,28,.07) !important; }
+tr.legendary-row td:first-child { box-shadow: inset 3px 0 0 var(--r-legendary); }
+tr.epic-row td { background: rgba(180,140,255,.06) !important; }
+tr.epic-row td:first-child { box-shadow: inset 3px 0 0 var(--r-epic); }
 
 .squawk-emergency { color: #fff !important; background: var(--rosso) !important; border-radius: 3px; padding: 1px 5px; font-weight: 700; }
 

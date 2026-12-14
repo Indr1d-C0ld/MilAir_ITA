@@ -570,7 +570,8 @@ try {
                     }
                 }
                 $trStyle = $bgColor ? ' style="background-color:' . htmlspecialchars($bgColor) . ';"' : '';
-                $trClass = ($row['rarity'] == 'Mythic' && !$bgColor) ? 'mythic-row' : '';
+                // le tre rarita' piu' alte tingono la riga, senza coprire il colore di una regola
+                $trClass = $bgColor ? '' : (['Mythic' => 'mythic-row', 'Legendary' => 'legendary-row', 'Epic' => 'epic-row'][$row['rarity']] ?? '');
                 if ($bold) $trClass .= ' bold-row';
             ?>
             <tr class="<?= $trClass ?>"<?= $trStyle ?>>
