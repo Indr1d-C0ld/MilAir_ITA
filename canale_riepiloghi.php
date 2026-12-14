@@ -150,10 +150,14 @@ try {
     if (!$periodo) throw new RuntimeException("$tipo $dal: periodo non valido o non ancora finito");
     $dal = $periodo[0];
     $stato = stato_db(!$prova);
-    $st = $stato->prepare('SELECT inviato, tentativi FROM riepiloghi WHERE tipo = :t AND dal = :d');
-    $st->bindValue(':t', $tipo);
-    $st->bindValue(':d', $dal);
-    $fatto = $st->execute()->fetchArray(SQLITE3_ASSOC);
+    $fatto = null;
+    // in prova lo stato si apre in sola lettura: prima del primo riepilogo la tabella non c'e'
+    if (@$stato->querySingle("SELECT 1 FROM sqlite_master WHERE name = 'riepiloghi'")) {
+        $st = $stato->prepare('SELECT inviato, tentativi FROM riepiloghi WHERE tipo = :t AND dal = :d');
+        $st->bindValue(':t', $tipo);
+        $st->bindValue(':d', $dal);
+        $fatto = $st->execute()->fetchArray(SQLITE3_ASSOC);
+    }
     if (!$prova && !in_array('--di-nuovo', $opz, true) && $fatto && ($fatto['inviato'] || $fatto['tentativi'] >= RIEPILOGO_TENTATIVI)) exit;
 
     $prima = $conf['lingua_link'];
