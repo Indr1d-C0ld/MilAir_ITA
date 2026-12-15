@@ -207,7 +207,6 @@ return [
     'Rarità %s, fascia %s di MilAir: nell\'archivio compare in soli %d giorni dal %s' => 'Rarity %s, MilAir tier %s: in the archive it appears on only %d days since %s',
     'rarità %s (%s)' => 'rarity %s (%s)',
     'rarità %s nell\'archivio' => 'rarity %s in archive',
-    'riferimento' => 'reference',
     'Lingua del post:' => 'Post language:',
     'Questo esemplare' => 'This airframe',
     'Immagini del modello %s: solo di riferimento' => '%s model images: for reference only',
@@ -653,4 +652,7 @@ return [
     'probabile attesa: aereo di linea o cargo' => 'probably a holding: airliner or cargo aircraft',
     'probabile circuito di traffico o volo scuola: sotto 2.000 ft' => 'probably a traffic circuit or a training flight: below 2,000 ft',
     'Riconosciuto e registrato come gli altri; il suo avviso non va nel canale pubblico' => 'Recognised and recorded like the others; its alert does not go to the public channel',
+    'Metodo' => 'Method',
+    'Rimozione o rettifica di un dato' => 'Removal or correction of data',
+    'Salta al contenuto' => 'Skip to content',
 ];

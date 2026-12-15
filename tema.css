@@ -161,7 +161,7 @@ hr { border-color: var(--bordo); }
     padding: 5px 9px; cursor: pointer; font: inherit;
 }
 .alert-bell:hover { color: var(--titolo); border-color: var(--ambra); background: transparent; }
-.alert-badge { background: var(--rosso); color: #fff; border: 0; font-family: var(--mono); }
+.alert-badge { background: var(--rosso); color: #1a0006; border: 0; font-family: var(--mono); font-weight: 700; }
 
 /* Italiano o inglese: due sigle accanto ad «accedi» */
 .lingue { display: inline-flex; align-items: center; gap: 2px; margin: 0 6px; }
@@ -199,13 +199,13 @@ input[type="text"], input[type="search"], input[type="number"], input[type="pass
 input[type="date"], input[type="datetime-local"], input[type="time"], input:not([type]), select, textarea {
     background: var(--incavo) !important;
     color: var(--titolo) !important;
-    border: 1px solid var(--bordo-forte) !important;
+    border: 1px solid #4d6578 !important;    /* il bordo del campo si vede: almeno 3:1 sul fondo */
     border-radius: 4px;
     font-family: var(--mono);
     font-size: 12.5px;
     padding: 6px 8px;
 }
-input::placeholder, textarea::placeholder { color: #4f6577 !important; }
+input::placeholder, textarea::placeholder { color: #6d8296 !important; }   /* prima #4f6577: 3,1:1 sul campo */
 input:focus, select:focus, textarea:focus { outline: none; border-color: var(--ambra) !important; box-shadow: 0 0 0 3px var(--ambra-velo); }
 input[type="checkbox"], input[type="radio"], input[type="range"] { accent-color: var(--ambra); }
 
@@ -274,7 +274,7 @@ tr.legendary-row td:first-child { box-shadow: inset 3px 0 0 var(--r-legendary); 
 tr.epic-row td { background: rgba(180,140,255,.06) !important; }
 tr.epic-row td:first-child { box-shadow: inset 3px 0 0 var(--r-epic); }
 
-.squawk-emergency { color: #fff !important; background: var(--rosso) !important; border-radius: 3px; padding: 1px 5px; font-weight: 700; }
+.squawk-emergency { color: #1a0006 !important; background: var(--rosso) !important; border-radius: 3px; padding: 1px 5px; font-weight: 700; }
 
 /* rarita' */
 .rarity-Mythic    { color: var(--r-mythic) !important; }
@@ -396,6 +396,9 @@ body.pagina-mappa .hex-filter-banner { top: calc(var(--altezza-testata, 120px) +
 .distintivo-interesse {
     display: inline-block; padding: 1px 5px; margin-left: 4px; border-radius: 3px;
     border: 1px solid var(--lista, var(--ciano)); color: var(--lista, var(--ciano)) !important;
+    /* il testo un po' piu' chiaro del colore del gruppo: i rossi e gli aranci scuri su fondo
+       scuro stavano sotto 4,5:1 (Intelligence e ISR 3,2:1); la cornice resta del colore pieno */
+    color: color-mix(in srgb, var(--lista, var(--ciano)) 72%, #fff) !important;
     font: 700 9.5px/1.3 var(--mono); letter-spacing: .06em; text-transform: uppercase; white-space: nowrap;
     vertical-align: middle;
 }
@@ -507,3 +510,37 @@ tr.unread-row td { background: var(--ambra-velo) !important; color: var(--titolo
     .nav-links a { padding-left: 9px; padding-right: 9px; letter-spacing: .05em; }
 }
 @media (max-width: 760px) { .classifica { letter-spacing: .1em; font-size: 9.5px; } }
+
+
+/* ----------------------------------------------- contrasti (audit 16/12/2026) ---- */
+/* testi scritti nelle pagine con i colori del vecchio tema chiaro */
+.squawk-alert-banner.has-emergency, .squawk-alert-banner.no-emergency { color: var(--testo) !important; }
+.map-legend .gradient-labels { color: var(--tenue) !important; }
+[style*="#6c757d"], [style*="#495057"] { color: var(--tenue) !important; }
+
+/* Fuoco da tastiera visibile su link, pulsanti e controlli */
+a:focus-visible, button:focus-visible, summary:focus-visible, [tabindex]:focus-visible,
+input[type="checkbox"]:focus-visible, input[type="radio"]:focus-visible, input[type="range"]:focus-visible {
+    outline: 2px solid var(--ambra) !important; outline-offset: 2px;
+}
+
+/* Salta al contenuto: invisibile finche' non riceve il fuoco */
+.salta-contenuto { position: absolute; left: -9999px; top: 0; z-index: 3000; background: var(--ambra); color: #0a0f14 !important; padding: 8px 12px; font-weight: 700; }
+.salta-contenuto:focus { left: 8px; top: 8px; }
+
+/* ------------------------------------------------------------- stampa ---- */
+/* Prima la stampa usciva con il testo chiaro del tema scuro su carta bianca
+   (1,5:1) e con menu e campanella: ora nero su bianco, senza testata ne' comandi. */
+@media print {
+    @page { margin: 1.4cm; }
+    html, body { background: #fff !important; }
+    body, body * { color: #000 !important; background: transparent !important; box-shadow: none !important; text-shadow: none !important; }
+    .classifica, .milair-testata, .nav-links, .alert-bell-wrap, .filter-bar, .scheda-azioni, .condividi, .dock, .dock-corpo,
+    .time-controls, .notam-controls, .leaflet-control-container, .copy-btn, .pagination, .salta-contenuto, button, form { display: none !important; }
+    a { text-decoration: underline; }
+    table { border-collapse: collapse !important; }
+    th, td { border: 1px solid #888 !important; }
+    .distintivo-interesse, .squawk-emergency { border: 1px solid #000 !important; }
+    img { max-width: 100% !important; }
+    .riquadro, .stats-card, .record-card { border: 1px solid #bbb !important; break-inside: avoid; }
+}

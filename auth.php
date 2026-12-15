@@ -34,6 +34,7 @@ const PASSWORD_MIN_LENGTH = 9;
 // mesi e mezzo, il 99% anonime). Le visite si leggono dai log di Apache.
 const LOGIN_ATTEMPTS_RETENTION_DAYS  = 90;
 const ALERTS_RETENTION_DAYS          = 365;
+const REQUESTS_RETENTION_DAYS        = 365;
 
 // ---------------------------------------------------------------------------
 // Connessione DB (auth.db, separato da events.db per non contendere le
@@ -553,6 +554,8 @@ function prune_old_logs(): void {
     $db = get_auth_db();
     $db->exec("DELETE FROM login_attempts WHERE created_at < datetime('now', '-" . LOGIN_ATTEMPTS_RETENTION_DAYS . " days')");
     $db->exec("DELETE FROM alerts         WHERE is_read = 1 AND created_at < datetime('now', '-" . ALERTS_RETENTION_DAYS . " days')");
+    // richieste di contatto e di accesso: nome, email, IP, al massimo un anno (metodo.php, privacy)
+    $db->exec("DELETE FROM requests       WHERE created_at < datetime('now', '-" . REQUESTS_RETENTION_DAYS . " days')");
 }
 
 /** Le icone del menu: tratto lineare, stesse proporzioni, colore del testo. */
@@ -572,6 +575,7 @@ const ICONE_MENU = [
     'accedi'     => '<path d="M10 17l5-5-5-5M15 12H3M14 3h5a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2h-5"/>',
     'esci'       => '<path d="M14 17l5-5-5-5M19 12H8M10 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h5"/>',
     'campanella' => '<path d="M6 16v-5a6 6 0 0 1 12 0v5l2 2H4z"/><path d="M10 20.5a2 2 0 0 0 4 0"/>',
+    'metodo'     => '<circle cx="12" cy="12" r="9"/><path d="M12 11v6M12 7.5v.5"/>',
 ];
 
 function icona(string $nome): string {
@@ -623,6 +627,7 @@ function render_nav(string $current = ''): void {
         'diary.php'     => ['diario', t('Diario')],
         'schemi.php'    => ['schemi', t('Schemi')],
         'favorites.php' => ['favoriti', t('Favoriti')],
+        'metodo.php'    => ['metodo', t('Metodo')],
     ];
     if ($user) {
         $links['rules.php']     = ['regole', t('Regole')];
@@ -652,6 +657,7 @@ function render_nav(string $current = ''): void {
         $fa = $min < 60 ? t('%d min fa', $min) : ($min < 2880 ? t('%d h fa', floor($min / 60)) : t('%d g fa', floor($min / 1440)));
     }
 
+    echo '<a class="salta-contenuto" href="#contenuto">' . t('Salta al contenuto') . '</a>';
     echo '<div class="classifica">' . t('Non classificato // Fonti aperte · dati ADS-B pubblici') . '</div>';
     echo '<header class="milair-testata">';
     echo '<a class="marchio" href="index.php" title="' . t('MilAir ITA — tabella dei contatti') . '">'
@@ -672,14 +678,14 @@ function render_nav(string $current = ''): void {
         echo '<span title="' . t('Velivoli distinti visti oggi (giorno italiano)') . '">' . t('OGGI <b>%d</b> velivoli', (int)$stato['oggi']) . '</span>';
     }
     echo '<span class="orologio-zulu" title="' . t('Ora Zulu (UTC)') . '"><b data-orologio="Z">' . gmdate('H:i:s') . '</b>Z</span>';
-    echo '<span class="orologio-locale" title="' . t('Ora italiana') . '"><b data-orologio="L">' . date('H:i') . '</b>LT</span>';
+    echo '<span class="orologio-locale" title="' . t('Ora italiana') . '"><b data-orologio="L">' . (new DateTime('now', new DateTimeZone('Europe/Rome')))->format('H:i') . '</b>LT</span>';
     echo '</div></header>';
 
     echo '<nav class="nav-links" aria-label="' . t('Sezioni') . '">';
     echo '<div class="nav-links-primary">';
     foreach ($links as $href => [$icona, $etichetta]) {
         $attivo = ($href === $current) ? ' class="attivo" aria-current="page"' : '';
-        echo '<a href="' . htmlspecialchars($href) . '"' . $attivo . '>' . icona($icona) . '<span class="etichetta">' . $etichetta . '</span></a>';
+        echo '<a href="' . htmlspecialchars($href) . '"' . $attivo . ' aria-label="' . htmlspecialchars(strip_tags($etichetta)) . '">' . icona($icona) . '<span class="etichetta">' . $etichetta . '</span></a>';
     }
     echo '</div>';
     echo '<div class="nav-links-secondary">';
@@ -704,6 +710,7 @@ function render_nav(string $current = ''): void {
     }
     echo '</div>'; // .nav-links-secondary
     echo '</nav>'; // .nav-links
+    echo '<span id="contenuto" tabindex="-1"></span>';   // dove porta «Salta al contenuto»
 
     // Orologi della testata; sulla mappa, l'altezza della testata per dare alla
     // cartina tutto il resto dello schermo.
@@ -711,7 +718,7 @@ function render_nav(string $current = ''): void {
         . 'var z=document.querySelector("[data-orologio=Z]"),l=document.querySelector("[data-orologio=L]");'
         . 'function p(n){return(n<10?"0":"")+n}'
         . 'function t(){var d=new Date();if(z)z.textContent=p(d.getUTCHours())+":"+p(d.getUTCMinutes())+":"+p(d.getUTCSeconds());'
-        . 'if(l)l.textContent=p(d.getHours())+":"+p(d.getMinutes())}setInterval(t,1000);'
+        . 'if(l)l.textContent=d.toLocaleTimeString("it-IT",{timeZone:"Europe/Rome",hour:"2-digit",minute:"2-digit",hour12:false})}setInterval(t,1000);'
         . (in_array($current, ['map.php', 'heatmap.php'], true)
             ? 'document.body.classList.add("pagina-mappa");function h(){var n=document.querySelector(".nav-links"),c=document.querySelector(".classifica");'
               . 'document.body.style.setProperty("--altezza-testata",(n.getBoundingClientRect().bottom)+"px");if(window.map&&map.invalidateSize)map.invalidateSize()}'

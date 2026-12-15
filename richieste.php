@@ -16,10 +16,13 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     // al bot che è stato individuato.
     $honeypot = trim($_POST['website'] ?? '');
 
-    $name = trim($_POST['name'] ?? '');
-    $email = trim($_POST['email'] ?? '');
-    $requestType = $_POST['request_type'] ?? 'contact';
-    $message = trim($_POST['message'] ?? '');
+    $name = trim(is_string($_POST['name'] ?? null) ? $_POST['name'] : '');
+    $email = trim(is_string($_POST['email'] ?? null) ? $_POST['email'] : '');
+    $requestType = is_string($_POST['request_type'] ?? null) ? $_POST['request_type'] : 'contact';
+    // «Rimozione o rettifica» (metodo.php): nel database e' un contatto, con il motivo in testa
+    $rimozione = $requestType === 'removal';
+    if ($rimozione) $requestType = 'contact';
+    $message = trim(is_string($_POST['message'] ?? null) ? $_POST['message'] : '');
     $ip = $_SERVER['REMOTE_ADDR'] ?? '';
 
     if ($honeypot !== '') {
@@ -49,11 +52,11 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             $stmt->bindValue(1, $name);
             $stmt->bindValue(2, $email);
             $stmt->bindValue(3, $requestType);
-            $stmt->bindValue(4, $message);
+            $stmt->bindValue(4, ($rimozione ? '[Rimozione o rettifica] ' : '') . $message);
             $stmt->bindValue(5, $ip);
             $stmt->execute();
             $requestId = $db->lastInsertRowID();
-            $typeLabel = $requestType === 'collab_access' ? 'richiesta accesso collaboratore' : 'contatto';
+            $typeLabel = $requestType === 'collab_access' ? 'richiesta accesso collaboratore' : ($rimozione ? 'rimozione o rettifica' : 'contatto');
             create_alert('new_request', null, $requestId,
                 "Nuova richiesta ({$typeLabel}) da " . $name,
                 mb_substr($message, 0, 200));
@@ -115,6 +118,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                 <select name="request_type">
                     <option value="contact" <?= ($_POST['request_type'] ?? '') === 'contact' ? 'selected' : '' ?>><?= t('Contatto generico') ?></option>
                     <option value="collab_access" <?= ($_POST['request_type'] ?? '') === 'collab_access' ? 'selected' : '' ?>><?= t('Richiesta accesso collaboratore') ?></option>
+                    <option value="removal" <?= ($_POST['request_type'] ?? ($_GET['tipo'] ?? '')) === 'removal' ? 'selected' : '' ?>><?= t('Rimozione o rettifica di un dato') ?></option>
                 </select>
             </label>
             <label><?= t('Messaggio') ?>

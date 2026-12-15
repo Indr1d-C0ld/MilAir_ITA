@@ -661,7 +661,7 @@ if ($db->querySingle("SELECT name FROM sqlite_master WHERE type='table' AND name
         function gradientColor(value, max) {
             const ratio = Math.max(0, Math.min(1, (value || 0) / max));
             const hue = 240 - ratio * 240; // blu (basso) -> rosso (alto)
-            return `hsl(${hue}, 85%, 48%)`;
+            return `hsl(${hue}, 85%, 62%)`;   // 62%: le quote basse (blu) a 48% erano 2:1 sul fondo scuro
         }
         function countryColor(code) {
             const c = code || 'ZZ';
@@ -746,7 +746,7 @@ if ($db->querySingle("SELECT name FROM sqlite_master WHERE type='table' AND name
                 const max = mode === 'alt' ? ALT_MAX : SPEED_MAX;
                 const unit = mode === 'alt' ? 'ft' : 'kt';
                 const title = mode === 'alt' ? tr('Altitudine') : tr('Velocità');
-                const stops = [0, 0.25, 0.5, 0.75, 1].map(r => `hsl(${240 - r * 240}, 85%, 48%)`).join(', ');
+                const stops = [0, 0.25, 0.5, 0.75, 1].map(r => `hsl(${240 - r * 240}, 85%, 62%)`).join(', ');
                 legend.innerHTML = `
                     <h4>${title}</h4>
                     <div class="gradient-bar" style="background: linear-gradient(to right, ${stops});"></div>

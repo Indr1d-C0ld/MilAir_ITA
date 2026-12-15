@@ -80,6 +80,8 @@ Fino all'ottobre 2026 i contatti passavano da un CSV (`mil.csv`) che `csv_to_db.
 - **Statistiche e heatmap** ([`stats.php`](stats.php), [`heatmap.php`](heatmap.php)) su nazionalità (con bandierine), modelli, frequenza dei contatti, e classifiche (forze aeree/compagnie con logo, callsign, registrazioni). Giorni e ore sono sempre quelli del calendario italiano (Europe/Rome), anche se il database memorizza gli istanti in UTC: il pulsante "Oggi" di tabella, mappa e heatmap copre il giorno di calendario, non le ultime 24 ore.
 - **Diario di bordo** ([`diary.php`](diary.php)): una sintesi giornaliera deterministica dei contatti (per ora, per operatore/nazionalità/modello, mezzi ricorrenti, contatti rari, squawk di emergenza, novità rispetto ai 14 giorni precedenti, più una sezione a parte per i voli d'interesse del giorno, lista per lista, e una per gli schemi di volo riconosciuti; i numeri d'insieme restano quelli del traffico militare). Con [`diary_build.php`](diary_build.php) (cron notturno) la voce di ieri viene calcolata e **pubblicata automaticamente**; senza cron resta calcolabile e pubblicabile a mano dall'admin. Pubblica in lettura solo per i giorni effettivamente pubblicati. Supporta opzionalmente una sintesi narrativa generata da un assistente IA in esecuzione su un server [Ollama](https://ollama.com) nella propria rete locale ([`ai_lib.php`](ai_lib.php), mai un servizio cloud, sempre un passo manuale): la bozza generata va sempre rivista da un operatore.
 - **Due lingue**: le pagine pubbliche (tabella, mappa, heatmap, statistiche, diario, preferiti, scheda del contatto, richieste, accesso) si leggono in italiano o in inglese. Si sceglie con il pulsante **IT / EN** in testata, che ricorda la scelta in un cookie di sola preferenza; senza scelta decide la lingua del browser. La lingua non viaggia negli indirizzi, quindi i collegamenti restano gli stessi. Restano in italiano le pagine riservate, gli alert e ciò che scrivono gli analisti (note, regole, sintesi del diario). Vedi [Tradurre](#tradurre).
+- **Metodo e fonti** ([`metodo.php`](metodo.php)): da dove vengono i dati, che cosa coprono e che cosa no, glossario, crediti e licenze, avvertenze, privacy e cookie, e come chiedere una rimozione o una rettifica (con il modulo delle richieste). È nel menu di ogni pagina.
+- **Indirizzi condivisi e nominativi insoliti**: i transponder lasciati sull'indirizzo predefinito (`000001` e simili) li usano velivoli diversi, spesso militari in esercitazione; si registrano come gli altri, ma il velivolo è il nominativo (silenzio, tracce, post e link per nominativo). I nominativi tattici o «paravento» non si ripuliscono: si registrano come arrivano.
 - **Gestione utenti multi-ruolo** ([`admin_users.php`](admin_users.php)) e un modulo di richiesta accesso pubblico con approvazione manuale da parte di un admin ([`richieste.php`](richieste.php) → [`admin_richieste.php`](admin_richieste.php)). Nessun registro di ogni richiesta nel database: le visite si leggono dai log del server web.
 - **Export dati** (dopo il login): [`export.php`](export.php) esporta in CSV (o in versione stampabile/PDF dal browser) esattamente le righe che la tabella mostra con gli stessi parametri — filtri, pulsanti rapidi, correzioni manuali, note automatiche e ordinamento, senza paginazione — perché tabella ed export condividono la stessa pipeline ([`table_lib.php`](table_lib.php)); [`export_rules.php`](export_rules.php) esporta le regole in JSON (reimportabili da `rules.php`).
 
@@ -106,15 +108,16 @@ Nella cartella [`android/`](android/) c'è un'app per telefono e tablet Android,
           auth.php → auth.db (utenti, tentativi di login, alert, richieste)
 ```
 
-Due database SQLite indipendenti, ciascuno con una responsabilità precisa:
+Quattro database SQLite, ciascuno con una responsabilità precisa:
 
 | Database | Contenuto |
 |---|---|
 | `events.db` | Contatti radar storicizzati, regole, preferiti, note, cache rarità, filtri geografici, NOTAM, diario |
 | `auth.db` | Utenti, tentativi di login, alert, richieste di accesso |
 | `tracce.db` | Tracce fitte dei voli finiti: una riga compressa per volo (lo scrive solo il logger, al massimo una volta l'ora) |
+| `canale_telegram.db` | Stato del canale Telegram facoltativo: post e riepiloghi pubblicati, tentativi |
 
-Tutti e due vengono creati automaticamente (schema `CREATE TABLE IF NOT EXISTS`) al primo utilizzo — non serve alcuna migrazione manuale.
+Tutti vengono creati automaticamente (schema `CREATE TABLE IF NOT EXISTS`) al primo utilizzo — non serve alcuna migrazione manuale.
 
 **Dove stanno i dati** ([`percorsi.php`](percorsi.php), unico posto in cui i percorsi sono scritti): i database in `MILAIR_DATI` (`/var/lib/milair`), sessioni e cache delle tile in `MILAIR_RAM` (`/run/milair`, tmpfs: si ricreano dopo un riavvio). Se quelle cartelle non esistono si usa la cartella del codice, come nelle prime versioni. Il logger segue le stesse regole.
 
@@ -150,13 +153,19 @@ La colonna **Foto reale** non conserva copie di fotografie altrui: le foto arriv
 ├── diary.php, diary_lib.php, diary_build.php, ai_lib.php    → Diario di bordo (digest giornaliero, pubblicazione, sintesi IA locale opzionale)
 ├── satellite_tile.php, weather_tile.php                     → proxy server-side per i layer mappa opzionali (con limite per IP e cache a scadenza)
 ├── flight_mil_ita.py                                        → raccolta e registrazione dei contatti
-├── percorsi.php                                             → dove stanno database, sessioni e cache
+├── percorsi.php                                             → dove stanno database, sessioni e cache; indirizzi condivisi; User-Agent
+├── escape_lib.php                                           → h(), h_js(), json_script(): escape per contesto (HTML, attributi on*, JSON nei <script>)
+├── metodo.php                                               → Metodo e fonti: copertura, glossario, crediti, privacy, rimozioni
 ├── lingua_lib.php, lingua_en.php, lingua.php,
 │   controlla_traduzioni.php                                 → le due lingue: t(), dizionario inglese, pulsante IT/EN, controllo
 ├── map_secrets.php.example, ai_secrets.php.example,
-│   telegram_secrets.php.example                             → template chiavi API (copiare senza ".example")
+│   telegram_secrets.php.example,
+│   planespotters_secrets.php.example                        → template chiavi API (copiare senza ".example")
 ├── crontab.txt, milair-logger.service, milair-tmpfiles.conf,
-│   fix_permissions.sh                                       → esempi di configurazione per il deploy
+│   run-milair.mount, fix_permissions.sh                    → esempi di configurazione per il deploy
+├── tests/                                                   → test del logger (python3 -m unittest discover -s tests)
+├── vendor/                                                  → Chart.js, servito dal sito (niente CDN)
+├── NOTICE.md                                                → componenti di terzi, fonti e licenze
 ├── mappa_ui.js                                              → barra richiudibile dei controlli di mappa e heatmap
 ├── style.css, tema.css                                       → stile applicazione; tema.css (tema scuro «sala operativa»,
 │                                                              caricato da render_nav() dopo gli stili delle pagine)
@@ -172,9 +181,9 @@ Le seguenti cartelle **non sono nel repository** (create automaticamente, vedi `
 
 ## Requisiti
 
-- **PHP** ≥ 8.0 con estensione `sqlite3`
-- **Python** 3.8+ con il pacchetto `requests` (`pip install requests`)
-- **Apache** con `mod_rewrite` e `mod_headers` (usati dal `.htaccess`, da creare copiando [`.htaccess.example`](.htaccess.example), per header di sicurezza e per bloccare l'accesso diretto a segreti, database e cache) — su Nginx vanno tradotte le regole equivalenti
+- **PHP** ≥ 8.1, da riga di comando e per Apache, con le estensioni `sqlite3`, `gd` (con FreeType: immagini di condivisione), `curl`, `mbstring`, `intl` e `zip` (loghi). Su Debian/Ubuntu: `apt install php php-cli php-sqlite3 php-gd php-curl php-mbstring php-intl php-zip`, più i caratteri `fonts-dejavu-core`
+- **Python** 3.8+ con il pacchetto `requests`: su Debian 12 e successive `apt install python3-requests` (`pip install` è bloccato dal sistema, PEP 668)
+- **Apache** con `mod_headers` (e `mod_rewrite` se si usa il `.htaccess`), con le regole di [`.htaccess.example`](.htaccess.example): header di sicurezza, accesso negato a segreti, database, librerie e `.git`, limite al corpo delle richieste — su Nginx vanno tradotte le regole equivalenti
 - **cron** e/o **systemd**, per l'esecuzione periodica degli script
 - **SQLite3** (CLI, opzionale, utile per ispezionare i database)
 
@@ -185,6 +194,7 @@ Le seguenti cartelle **non sono nel repository** (create automaticamente, vedi `
    git clone <url-del-repo> /var/www/html/milair_ita
    cd /var/www/html/milair_ita
    ```
+   La cartella `.git` resta nella document root: le regole del passo 2 la negano (`RedirectMatch 404 /\.git`).
 
 2. **Configura Apache**: copia le regole di [`.htaccess.example`](.htaccess.example) in un `.htaccess` (se il vhost ha `AllowOverride All`) oppure, meglio, in un blocco `<Directory>` della configurazione di Apache. Negano l'accesso a database, segreti, log e librerie, e chiedono ai motori di ricerca di non indicizzare.
 
@@ -201,7 +211,13 @@ Le seguenti cartelle **non sono nel repository** (create automaticamente, vedi `
    ```
    In sintesi: i database stanno in `/var/lib/milair` (`2770`, scrivibili da Apache e dal logger), sessioni e cache in `/run/milair` (tmpfs), il codice non è scrivibile da Apache tranne le cartelle degli asset scaricati.
 
-5. **Primo avvio**: apri `https://<tuo-dominio>/setup.php` nel browser per creare il primo account amministratore. La pagina si autodisabilita in modo permanente subito dopo la creazione del primo utente (stesso pattern di WordPress/Nextcloud) e reindirizza a `login.php`.
+   Consigliato: dare a `/run/milair` un tmpfs proprio, con un tetto, così che sessioni e immagini non possano riempire il `/run` di sistema. In [`run-milair.mount`](run-milair.mount) sostituisci `@UID@` e `@GID@` (uid dell'utente dell'app, gid di Apache), poi:
+   ```bash
+   sudo cp run-milair.mount /etc/systemd/system/ && sudo systemctl daemon-reload
+   sudo systemctl enable --now run-milair.mount && sudo systemd-tmpfiles --create /etc/tmpfiles.d/milair.conf
+   ```
+
+5. **Primo avvio**: apri `https://<tuo-dominio>/milair_ita/setup.php` (la cartella in cui hai clonato il repository) nel browser per creare il primo account amministratore. La pagina si autodisabilita in modo permanente subito dopo la creazione del primo utente (stesso pattern di WordPress/Nextcloud) e reindirizza a `login.php`.
 
 6. **Avvia la raccolta dati**: installa il servizio systemd e le voci di cron (vedi sotto).
 
@@ -211,7 +227,7 @@ Tutte le chiavi sono **facoltative**: senza di esse l'app funziona regolarmente,
 
 | File | Chiave | Funzione | Dove ottenerla |
 |---|---|---|---|
-| `map_secrets.php` | `SENTINELHUB_CLIENT_ID` / `SENTINELHUB_CLIENT_SECRET` | Layer satellitare sulla mappa | [sentinel-hub.com](https://www.sentinel-hub.com) (piano free, OAuth client da creare sul [dashboard](https://apps.sentinel-hub.com/dashboard/)) |
+| `map_secrets.php` | `SENTINELHUB_CLIENT_ID` / `SENTINELHUB_CLIENT_SECRET` | Layer satellitare sulla mappa | [Copernicus Data Space Ecosystem](https://dataspace.copernicus.eu) (gratuito: account, poi un OAuth client in «User settings»; il proxy usa `identity.dataspace.copernicus.eu` e `sh.dataspace.copernicus.eu`) |
 | `map_secrets.php` | `OPENWEATHER_API_KEY` | Layer meteo sulla mappa | [openweathermap.org/api](https://openweathermap.org/api) (piano free) |
 | `telegram_secrets.php` | `TELEGRAM_BOT_TOKEN` / `TELEGRAM_CHAT_ID` | Avvisi degli alert su Telegram, inviati da MilAir | [@BotFather](https://t.me/BotFather); non serve se un bot sul server inoltra già le righe `milair-alert` del journal |
 | `MILAIR_DATI/canale_telegram.json` | `token`, `chat`, `base` (e `tipi`, `attesa_min`, `lingua_link`, `attivo`) | Canale Telegram con i post automatici; il formato è in testa a [`canale_telegram.php`](canale_telegram.php) | [@BotFather](https://t.me/BotFather): un bot amministratore del canale, con il permesso di pubblicare |
@@ -229,7 +245,7 @@ sudo systemctl enable --now milair-logger
 ```
 Il logger registra i contatti e, dopo ogni registrazione, lancia `update_rarity.php` e `alert_scan.php`: rarità e avvisi non hanno bisogno di cron.
 
-**Job periodici** — aggiungi le voci di [`crontab.txt`](crontab.txt) al crontab reale (`crontab -e`), adattando i percorsi se diversi da `/var/www/html/milair_ita`:
+**Job periodici** — aggiungi le voci di [`crontab.txt`](crontab.txt) al crontab reale (`crontab -e`), adattando i percorsi se diversi da `/var/www/html/milair_ita`. I log vanno in `/var/log/milair`, da creare una volta: `sudo install -d -o <utente> -g www-data /var/log/milair`.
 
 | Frequenza | Script | Scopo |
 |---|---|---|
@@ -238,8 +254,8 @@ Il logger registra i contatti e, dopo ogni registrazione, lancia `update_rarity.
 | ogni notte alle 04:30 | `download_silhouettes.php`, `download_photos.php`, `download_drawings.php` | scaricano gli asset visivi mancanti, uno dopo l'altro a priorità minima |
 | a scelta, una volta a settimana | `importa_watchlist.php lista.csv` | riallinea la watchlist dei velivoli non militari a un elenco aggiornato (la prima volta con `--attiva`; `--prova` mostra cosa cambierebbe) |
 | ogni 5 minuti (facoltativo) | `canale_telegram.php` | pubblica nel canale Telegram i post maturi; senza `canale_telegram.json` non serve |
-| ogni mattina alle 08:00 (facoltativo) | `canale_riepiloghi.php giorno` | il riepilogo del giorno prima nel canale |
-| il lunedì alle 08:30 (facoltativo) | `canale_riepiloghi.php settimana` | il riepilogo della settimana prima nel canale |
+| ogni mattina dalle 08:00, ogni 20 minuti fino alle 10:40 (facoltativo) | `canale_riepiloghi.php giorno` | il riepilogo del giorno prima nel canale; se è già uscito non fa nulla, se fallisce riprova (fino a 3 tentativi) |
+| il lunedì dalle 08:30, fino alle 10:50 (facoltativo) | `canale_riepiloghi.php settimana` | il riepilogo della settimana prima, con gli stessi tentativi |
 | la domenica alle 04:50 | `download_opflags.php` | aggiorna i loghi operatore/forza aerea (VRS OperatorFlags) |
 
 ## Ruoli utente e sicurezza
@@ -262,7 +278,9 @@ Misure di sicurezza implementate:
 - Tentativi di login in `auth.db`, con conservazione limitata nel tempo (vedi le costanti `*_RETENTION_DAYS` in [`auth.php`](auth.php)); nessun registro di ogni richiesta, nessuna geolocalizzazione degli IP presso servizi esterni
 - Modulo pubblico di richiesta accesso con honeypot anti-bot e limite per IP, soggetto ad approvazione manuale di un admin
 - Proxy dei layer mappa con limite di chiamate per IP: gli endpoint sono pubblici (la mappa è consultabile senza login) ma non possono essere usati per prosciugare la quota delle API esterne
-- Header di sicurezza HTTP (`X-Content-Type-Options`, `X-Frame-Options`, `Referrer-Policy`, `Strict-Transport-Security`, `Permissions-Policy`, `Content-Security-Policy: frame-ancestors`)
+- Header di sicurezza HTTP (`X-Content-Type-Options`, `X-Frame-Options`, `Referrer-Policy`, `Permissions-Policy`, `Content-Security-Policy: frame-ancestors`); `Strict-Transport-Security` va messo nel vhost HTTPS, se tutto il dominio è servito solo in HTTPS
+- Escape per contesto ovunque ([`escape_lib.php`](escape_lib.php)): testo nell'HTML, valori negli attributi `on*`, JSON dentro `<script>` (un byte non valido o un `<!--` non rompono più la pagina)
+- Login con limiti per username+IP e per IP (IPv6 per /64), conteggio atomico prima della verifica della password, username fuori formato respinti senza scrivere nulla; sessioni aperte solo se esistono davvero o sulle pagine con un modulo
 - Messaggi d'errore generici verso l'utente, dettaglio tecnico solo nel log del server
 - Le regole di Apache negano l'accesso HTTP diretto a: file di segreti, database SQLite, file `.json`/`.csv`/`.bak`, log, script CLI e librerie di sole funzioni, e chiedono di non indicizzare (`X-Robots-Tag: noindex, nofollow`): le combinazioni di filtri della tabella sono infinite, e i crawler le percorrevano tutte
 
@@ -279,7 +297,10 @@ Misure di sicurezza implementate:
 - **Loghi operatore/forza aerea**: [VRS OperatorFlags](https://github.com/rikgale/VRSOperatorFlags) (GPL-3.0)
 - **Mappa**: [Leaflet](https://leafletjs.com/) con i plugin [Leaflet.draw](https://github.com/Leaflet/Leaflet.draw) e [Leaflet.heat](https://github.com/Leaflet/Leaflet.heat)
 - **Meteo**: [OpenWeather](https://openweathermap.org/) (opzionale)
-- **Satellite**: [Copernicus / Sentinel Hub](https://www.sentinel-hub.com/) (opzionale)
+- **Satellite**: [Copernicus Sentinel-2](https://dataspace.copernicus.eu/) (opzionale)
+- **Grafici**: [Chart.js](https://www.chartjs.org/) (MIT), servito dal sito
+
+L'elenco completo dei componenti inclusi, con versioni e licenze, è in [`NOTICE.md`](NOTICE.md); quello per chi visita il sito è nella pagina [`metodo.php`](metodo.php).
 
 Rispettare i termini d'uso e i limiti di frequenza delle richieste (rate limit) di ciascun servizio esterno — gli intervalli di cron di default sono già tarati per restare entro un uso ragionevole (es. NOTAM ogni 3 ore, per rispettare il `Crawl-delay: 10` dichiarato da notaminfo.com).
 
@@ -293,12 +314,21 @@ php controlla_traduzioni.php     # quante frasi, quali mancano, quali non servon
 
 Una frase senza traduzione esce in italiano, quindi una pagina non si rompe mai per una traduzione mancante. Prima di un commit il controllo deve dire 0 mancanti. Per aggiungere una lingua: un file `lingua_xx.php`, la sigla in `MILAIR_LINGUE` e il caricamento del dizionario in `t()`.
 
+## Test
+
+```bash
+python3 -m unittest discover -s tests -v     # il logger: contatti, regole, poligoni, schemi di volo
+php controlla_traduzioni.php                 # le frasi italiane e inglesi
+```
+
+I test del logger usano solo funzioni pure e un database temporaneo: niente rete, niente dati reali.
+
 ## Contribuire
 
 Pull request e segnalazioni di bug sono benvenute. Alcune aree in cui contribuire è particolarmente utile:
 - supporto a Nginx (in alternativa alle regole `.htaccess` per Apache)
 - containerizzazione (Docker/docker-compose)
-- test automatici
+- altri test automatici (oggi coprono il logger; mancano quelli delle pagine PHP)
 - altre lingue oltre a italiano e inglese, e la traduzione delle pagine riservate
 - taratura delle soglie degli schemi di volo (costanti `SCHEMA_*` in `flight_mil_ita.py`) su traffico reale
 

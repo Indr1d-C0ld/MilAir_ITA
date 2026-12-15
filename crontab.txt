@@ -6,6 +6,9 @@
 # dopo ogni registrazione, solo quando arrivano contatti nuovi), la rassegna RSS.
 #
 # "nice -n 19 ionice -c3": i giri che non hanno fretta, a priorita' minima.
+#
+# I log vanno in /var/log/milair, da creare una volta (con il proprio utente):
+#   sudo install -d -o <utente> -g www-data /var/log/milair
 
 # Ogni 3 ore aggiorna i NOTAM per la mappa (al minuto 25: lontano dalle :00, e una
 # richiesta ogni 3 ore rispetta il Crawl-delay di notaminfo.com):
@@ -20,7 +23,7 @@
 # Ogni notte alle 04:30 scarica gli asset visivi mancanti, uno script dopo l'altro
 # (prima partivano tutti e quattro insieme ogni 6 ore). Per un contatto appena
 # visto c'e' anche il pulsante 🔄 in tabella, che li prende subito.
-30 4 * * * cd /var/www/html/milair_ita && for s in download_silhouettes download_photos download_drawings download_fdb_photos; do nice -n 19 ionice -c3 /usr/bin/php $s.php; done >> /var/log/milair/asset.log 2>&1
+30 4 * * * cd /var/www/html/milair_ita && for s in download_silhouettes download_photos download_drawings; do nice -n 19 ionice -c3 /usr/bin/php $s.php; done >> /var/log/milair/asset.log 2>&1
 
 # La domenica alle 04:50 aggiorna i loghi compagnia/forza aerea (VRS OperatorFlags):
 50 4 * * 0 nice -n 19 ionice -c3 /usr/bin/php /var/www/html/milair_ita/download_opflags.php >> /var/log/milair/loghi.log 2>&1
@@ -30,6 +33,8 @@
 #*/5 * * * * /usr/bin/php /var/www/html/milair_ita/canale_telegram.php >> /var/log/milair/canale.log 2>&1
 
 # Facoltativo, con il canale: i riepiloghi, ogni mattina il giorno prima e il lunedi'
-# la settimana prima (canale_riepiloghi.php; il Diario di ieri e' pronto dalle 00:15):
-#0 8 * * * /usr/bin/php /var/www/html/milair_ita/canale_riepiloghi.php giorno >> /var/log/milair/canale.log 2>&1
-#30 8 * * 1 /usr/bin/php /var/www/html/milair_ita/canale_riepiloghi.php settimana >> /var/log/milair/canale.log 2>&1
+# la settimana prima (canale_riepiloghi.php; il Diario di ieri e' pronto dalle 00:15).
+# Girano ogni 20 minuti fino a meta' mattina: se il riepilogo e' gia' uscito non fanno
+# nulla, se un errore (rete, Telegram) l'ha fermato riprovano, fino a 3 tentativi.
+#0,20,40 8-10 * * * /usr/bin/php /var/www/html/milair_ita/canale_riepiloghi.php giorno >> /var/log/milair/canale.log 2>&1
+#30,50 8-10 * * 1 /usr/bin/php /var/www/html/milair_ita/canale_riepiloghi.php settimana >> /var/log/milair/canale.log 2>&1

@@ -7,7 +7,7 @@ pannello sui tablet, notifiche degli alert e le comodità che il browser non dà
 **Download:** [`MilAir_ITA-Android-1.6.apk`](MilAir_ITA-Android-1.6.apk) · 3,4 MB · versione 1.6 (12/12/2026)
 
 <p><img src="../docs/app-condividi.jpg" alt="La condivisione della scheda nell'app: il pannello di Android con l'immagine e il testo" width="300"></p>
-· SHA-256 `53e2bb5eb0ae73ed1742929f040127e882128f73dd7fc8a42671ee6c76a0065d`
+· SHA-256 `b8038d5bb5a74047d18b14a28fdc371f96e5ff921b217ed99d98b41172793dce`
 
 I **sorgenti** (Kotlin, Jetpack Compose) sono in questa stessa cartella: vedi [Compilare](#compilare).
 

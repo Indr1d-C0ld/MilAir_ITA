@@ -23,7 +23,7 @@ if (!is_dir($dir) && !@mkdir($dir, 0775, true)) {
 
 $ctx = stream_context_create(['http' => [
     'timeout' => 30,
-    'header'  => "User-Agent: Mozilla/5.0 (MilAir_ITA opflags fetch)\r\n",
+    'header'  => "User-Agent: " . MILAIR_USER_AGENT . "\r\n",
 ]]);
 $data = @file_get_contents($zipUrl, false, $ctx);
 if ($data === false || strlen($data) < 1000) {

@@ -170,7 +170,9 @@ $y += 3 * 52 + 6;
 // Le immagini del modello (quelle che il sito tiene in copia; mai la foto reale)
 $modello = preg_replace('/[^A-Za-z0-9_\-]/', '', strtoupper($c['modello']));
 $imm = [];
-foreach ([['photos', ['jpg'], false, t('Foto del modello')], ['silhouettes', ['png', 'gif', 'bmp'], true, t('Silhouette')], ['drawings', ['jpg'], true, t('Disegno tecnico')]] as [$dir, $est, $inverti, $didascalia]) {
+// La fonte di ciascuna, scritta sotto l'immagine (prima nessun credito)
+foreach ([['photos', ['jpg'], false, t('Foto del modello'), 'doc8643.com'], ['silhouettes', ['png', 'gif', 'bmp'], true, t('Silhouette'), 'flightdb.net'],
+          ['drawings', ['jpg'], true, t('Disegno tecnico'), 'doc8643.com']] as [$dir, $est, $inverti, $didascalia, $fonte]) {
     if ($modello === '') break;
     foreach ($est as $e) {
         $f = __DIR__ . "/$dir/$modello.$e";
@@ -182,7 +184,7 @@ foreach ([['photos', ['jpg'], false, t('Foto del modello')], ['silhouettes', ['p
             imagecopy($t, $src, 0, 0, 0, 0, imagesx($src), imagesy($src)); imagedestroy($src); $src = $t;
             imagefilter($src, IMG_FILTER_NEGATE); imagefilter($src, IMG_FILTER_BRIGHTNESS, -18);
         }
-        $imm[] = [$src, $didascalia];
+        $imm[] = [$src, $didascalia, $fonte];
         break;
     }
 }
@@ -223,11 +225,11 @@ if ($caselle) {
             }
             ci_testo($im, 'sansb', 9, $x0, $y + $box + 15, '#5cc8ff', t('Questo esemplare'), $cella);
         } else {
-            [$src, $didascalia] = $dato;
+            [$src, $didascalia, $fonte] = $dato;
             $k = min($cella / imagesx($src), $box / imagesy($src));
             $w2 = (int)(imagesx($src) * $k); $h2 = (int)(imagesy($src) * $k);
             imagecopyresampled($im, $src, $x0 + intdiv($cella - $w2, 2), $y + intdiv($box - $h2, 2), 0, 0, $w2, $h2, imagesx($src), imagesy($src));
-            ci_testo($im, 'sans', 9, $x0, $y + $box + 15, '#7d8c99', $didascalia . ' · ' . t('riferimento'), $cella);
+            ci_testo($im, 'sans', 9, $x0, $y + $box + 15, '#7d8c99', $didascalia . ' · © ' . $fonte, $cella);
             imagedestroy($src);
         }
     }

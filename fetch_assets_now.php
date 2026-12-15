@@ -35,7 +35,7 @@ $safeOperator = preg_replace('/[^A-Za-z0-9]/', '', strtoupper(trim($_POST['opera
 
 function downloadToFile(string $url, string $localFile): bool {
     $data = @file_get_contents($url, false, stream_context_create([
-        'http' => ['timeout' => 10, 'header' => "User-Agent: Mozilla/5.0\r\n"],
+        'http' => ['timeout' => 10, 'header' => "User-Agent: " . MILAIR_USER_AGENT . "\r\n"],
     ]));
     if ($data === false || strlen($data) === 0) {
         return false;
@@ -49,7 +49,7 @@ function fetchUrlCurl(string $url) {
     curl_setopt($ch, CURLOPT_FOLLOWLOCATION, true);
     curl_setopt($ch, CURLOPT_MAXREDIRS, 5);
     curl_setopt($ch, CURLOPT_TIMEOUT, 15);
-    curl_setopt($ch, CURLOPT_USERAGENT, 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36');
+    curl_setopt($ch, CURLOPT_USERAGENT, MILAIR_USER_AGENT);
     curl_setopt($ch, CURLOPT_SSL_VERIFYPEER, false);
     $data = curl_exec($ch);
     curl_close($ch);

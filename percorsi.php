@@ -49,3 +49,7 @@ if (!function_exists('hex_condiviso')) {
     }
 }
 
+/** Come si presentano gli script quando scaricano da fonti esterne: il nome del progetto e dove trovarlo. */
+if (!defined('MILAIR_USER_AGENT')) {
+    define('MILAIR_USER_AGENT', 'MilAirITA/1.0 (archivio OSINT; +https://github.com/Indr1d-C0ld/MilAir_ITA)');
+}

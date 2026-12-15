@@ -578,7 +578,7 @@ try {
                 <td>
                     <a href="https://www.flightdb.net/aircraft.php?modes=<?= urlencode($row['hex']) ?>" target="_blank" title="<?= t('Apri scheda FlightDB') ?>"><?= htmlspecialchars($row['hex']) ?></a>
                     <a href="scheda.php?hex=<?= urlencode($row['hex']) ?>" title="<?= t('Scheda del contatto: storico, tracce, nominativi, note') ?>" class="copy-btn">🪪</a>
-                    <a href="#" onclick="copyToClipboard(<?= h_js($row['hex']) ?>); return false;" title="<?= t('Copia HEX') ?>" class="copy-btn">📋</a>
+                    <a href="#" aria-label="<?= t('Copia HEX') ?>" onclick="copyToClipboard(<?= h_js($row['hex']) ?>); return false;" title="<?= t('Copia HEX') ?>" class="copy-btn">📋</a>
                     <?php if ($row['is_new_today']): ?>
                         <span title="<?= t('Nuovo oggi') ?>">💡</span>
                     <?php endif; ?>
@@ -623,7 +623,7 @@ try {
                 <td>
                     <?php if (!empty($row['callsign'])): ?>
                         <a href="https://www.planespotters.net/search?q=<?= urlencode($row['callsign']) ?>" target="_blank" title="<?= t('Cerca su Planespotters') ?>"><?= h($row['callsign']) ?></a>
-                        <a href="#" onclick="copyToClipboard(<?= h_js($row['callsign']) ?>); return false;" title="<?= t('Copia Callsign') ?>" class="copy-btn">📋</a>
+                        <a href="#" aria-label="<?= t('Copia Callsign') ?>" onclick="copyToClipboard(<?= h_js($row['callsign']) ?>); return false;" title="<?= t('Copia Callsign') ?>" class="copy-btn">📋</a>
                     <?php else: ?>
                         <?= h($row['callsign']) ?>
                     <?php endif; ?>
@@ -645,7 +645,7 @@ try {
                 <td>
                     <?php if (!empty($row['reg'])): ?>
                         <a href="https://www.jetphotos.com/photo/keyword/<?= urlencode($row['reg']) ?>" target="_blank" title="<?= t('Cerca foto su JetPhotos') ?>"><?= h($row['reg']) ?></a>
-                        <a href="#" onclick="copyToClipboard(<?= h_js($row['reg']) ?>); return false;" title="<?= t('Copia Reg') ?>" class="copy-btn">📋</a>
+                        <a href="#" aria-label="<?= t('Copia Reg') ?>" onclick="copyToClipboard(<?= h_js($row['reg']) ?>); return false;" title="<?= t('Copia Reg') ?>" class="copy-btn">📋</a>
                     <?php else: ?>
                         <?= h($row['reg']) ?>
                     <?php endif; ?>
@@ -654,7 +654,7 @@ try {
                     <?php if (!empty($row['model_t'])): ?>
                         <?php $silhouettePath = getSilhouettePath($row['model_t']); ?>
                         <?php if ($silhouettePath): ?>
-                            <img src="<?= htmlspecialchars($silhouettePath) ?>" class="model-silhouette thumb-zoomable" alt="<?= h($row['model_t']) ?>" title="<?= h($row['model_t']) ?>">
+                            <img src="<?= htmlspecialchars($silhouettePath) ?>" class="model-silhouette thumb-zoomable" alt="<?= h($row['model_t']) ?>" title="<?= h($row['model_t']) ?> · © flightdb.net" loading="lazy">
                         <?php elseif ($canEdit): ?>
                             <a href="#" class="copy-btn" title="<?= t('Cerca silhouette ora') ?>" onclick="fetchAssetNow('silhouette', null, <?= h_js($row['model_t']) ?>, this); return false;">🔄</a>
                         <?php endif; ?>
@@ -679,7 +679,7 @@ try {
                     <?php if (!empty($row['model_t'])): ?>
                         <?php if ($modelPhotoPath): ?>
                             <a href="<?= htmlspecialchars($modelPhotoPath) ?>" target="_blank" title="<?= t('Foto di %s', h($row['model_t'])) ?>">
-                                <img src="<?= htmlspecialchars($modelPhotoPath) ?>" class="model-photo thumb-zoomable" alt="<?= h($row['model_t']) ?>">
+                                <img src="<?= htmlspecialchars($modelPhotoPath) ?>" class="model-photo thumb-zoomable" alt="<?= h($row['model_t']) ?>" title="<?= t('Foto del modello') ?> · © doc8643.com" loading="lazy">
                             </a>
                         <?php elseif ($canEdit): ?>
                             <a href="#" class="copy-btn" title="<?= t('Cerca foto modello ora') ?>" onclick="fetchAssetNow('model_photo', null, <?= h_js($row['model_t']) ?>, this); return false;">🔄</a>
@@ -690,7 +690,7 @@ try {
                     <?php if (!empty($row['model_t'])): ?>
                         <?php if ($drawingPath): ?>
                             <a href="<?= htmlspecialchars($drawingPath) ?>" target="_blank" title="<?= t('Disegno tecnico di %s', h($row['model_t'])) ?>">
-                                <img src="<?= htmlspecialchars($drawingPath) ?>" class="model-drawing thumb-zoomable" alt="<?= h($row['model_t']) ?>">
+                                <img src="<?= htmlspecialchars($drawingPath) ?>" class="model-drawing thumb-zoomable" alt="<?= h($row['model_t']) ?>" title="<?= t('Disegno tecnico') ?> · © doc8643.com" loading="lazy">
                             </a>
                         <?php elseif ($canEdit): ?>
                             <a href="#" class="copy-btn" title="<?= t('Cerca disegno tecnico ora') ?>" onclick="fetchAssetNow('drawing', null, <?= h_js($row['model_t']) ?>, this); return false;">🔄</a>

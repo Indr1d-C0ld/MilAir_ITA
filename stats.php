@@ -209,7 +209,7 @@ try {
     <meta charset="UTF-8"><meta name="viewport" content="width=device-width, initial-scale=1">
     <title><?= t('Statistiche MILAIR ITA') ?></title>
     <link rel="stylesheet" href="style.css">
-    <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.4/dist/chart.umd.min.js"></script>
+    <script src="vendor/chart.umd.js?v=4.4.4"></script>
     <style>
         canvas { max-width: 600px; margin: 0 auto 20px; display: block; }
         .op-logo { height: 15px; width: auto; vertical-align: middle; margin-right: 4px; }

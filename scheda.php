@@ -436,8 +436,9 @@ $e = fn($s) => htmlspecialchars((string)$s);
                 <?php if ($fotoPs): ?>
                     <figure><a href="<?= $e($fotoPs['link']) ?>" target="_blank" rel="noopener"><img src="<?= $e($fotoPs['thumb_large']) ?>" class="model-photo" alt="<?= $e(t('Foto di questo velivolo')) ?>"></a><figcaption><?= $e(t('Foto di questo velivolo')) ?> · © <?= $e($fotoPs['fotografo'] ?: $fotoPs['fonte']) ?> · <a href="<?= $e($fotoPs['link']) ?>" target="_blank" rel="noopener"><?= $e($fotoPs['fonte']) ?></a></figcaption></figure>
                 <?php endif; ?>
-                <?php foreach ($immagini as $didascalia => $src): $classe = strpos($src, 'silhouettes/') === 0 ? 'model-silhouette' : (strpos($src, 'drawings/') === 0 ? 'model-drawing' : 'model-photo'); ?>
-                    <figure><a href="<?= $e($src) ?>" target="_blank"><img src="<?= $e($src) ?>" class="<?= $classe ?>" alt="<?= $e($didascalia) ?>"></a><figcaption><?= $e($didascalia) ?></figcaption></figure>
+                <?php foreach ($immagini as $didascalia => $src): $classe = strpos($src, 'silhouettes/') === 0 ? 'model-silhouette' : (strpos($src, 'drawings/') === 0 ? 'model-drawing' : 'model-photo');
+                      $fonteImm = $classe === 'model-silhouette' ? 'flightdb.net' : 'doc8643.com'; ?>
+                    <figure><a href="<?= $e($src) ?>" target="_blank"><img src="<?= $e($src) ?>" class="<?= $classe ?>" alt="<?= $e($didascalia) ?>"></a><figcaption><?= $e($didascalia) ?> · © <a href="https://<?= $fonteImm ?>/" target="_blank" rel="noopener"><?= $fonteImm ?></a></figcaption></figure>
                 <?php endforeach; ?>
             </div>
             <?php if (!$fotoPs && ps_attivo()): ?>

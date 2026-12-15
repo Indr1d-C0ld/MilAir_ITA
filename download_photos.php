@@ -44,10 +44,12 @@ foreach ($models as $model) {
     $imageData = @file_get_contents($remoteUrl, false, stream_context_create([
         'http' => [
             'timeout' => 8,
-            'header' => "User-Agent: Mozilla/5.0\r\n"
+            // User-Agent onesto, con il progetto (prima si presentava come un browser)
+            'header' => "User-Agent: " . MILAIR_USER_AGENT . "\r\n"
         ]
     ]));
 
+    usleep(500000);   // mezzo secondo tra una richiesta e l'altra
     if ($imageData !== false && strlen($imageData) > 0) {
         if (@file_put_contents($localFile, $imageData) !== false) {
             $downloaded++;

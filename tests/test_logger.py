@@ -1,0 +1,185 @@
+"""Test del logger (flight_mil_ita.py): solo funzioni pure, nessuna rete e nessun database reale.
+
+    python3 -m unittest discover -s tests -v
+
+Coprono i punti dove un errore falsa i dati senza farsi notare: conversione dei
+contatti, indirizzi condivisi, regole, poligoni, serie di giorni e riconoscimento
+degli schemi di volo (orbite, circuiti, rilievi a pettine, voli in cerchio).
+"""
+import math
+import os
+import sys
+import tempfile
+import unittest
+
+sys.path.insert(0, os.path.join(os.path.dirname(__file__), ".."))
+import flight_mil_ita as f  # noqa: E402
+
+L0, O0 = 42.0, 12.0
+
+
+def nm(dx, dy, lat0=L0, lon0=O0):
+    """Spostamento in NM (est, nord) -> lat, lon."""
+    return lat0 + dy / 60.0, lon0 + dx / (60.0 * math.cos(math.radians(lat0)))
+
+
+def punto(t, lat, lon, alt=15000, gs=250, prua=90):
+    return [t, lat, lon, alt, gs, prua]
+
+
+def orbita(minuti, r=5.0, vel=250, transito=0, t0=1_000_000):
+    """Transito verso est, poi giri di raggio r: un punto al minuto."""
+    punti = []
+    for m in range(transito + minuti):
+        if m < transito:
+            lat, lon = nm(-(transito - m) * vel / 60.0 - r, 0); prua = 90
+        else:
+            a = (m - transito) * (vel / 60.0) / r
+            lat, lon = nm(-r * math.cos(a), r * math.sin(a)); prua = math.degrees(-a) % 360
+        punti.append(punto(t0 + m * 60, lat, lon, gs=vel, prua=prua))
+    return punti
+
+
+def pettine(righe=12, lungh=10.0, passo=1.0, vel=150, t0=1_000_000):
+    punti, t, y = [], t0, 0.0
+    for k in range(righe):
+        verso = 1 if k % 2 == 0 else -1
+        for i in range(int(lungh / (vel / 60.0)) + 1):
+            x = i * vel / 60.0 if verso == 1 else lungh - i * vel / 60.0
+            lat, lon = nm(x, y); punti.append(punto(t, lat, lon, alt=8000, gs=vel, prua=90 if verso == 1 else 270)); t += 60
+        y += passo
+        lat, lon = nm(lungh if verso == 1 else 0, y); punti.append(punto(t, lat, lon, alt=8000, gs=vel, prua=0)); t += 60
+    return punti
+
+
+class Contatti(unittest.TestCase):
+    def test_hex_non_icao_scartati(self):
+        for hx in ("~3c4dd8", "zzzzzz", "", "3c4dd"):
+            with self.assertRaises(ValueError):
+                f.da_adsb({"hex": hx}, True)
+
+    def test_indirizzo_condiviso_registrato(self):
+        a = f.da_adsb({"hex": "000001", "flight": "IEI1576 ", "lat": 41.9, "lon": 12.5}, True)
+        self.assertEqual((a.hex, a.flight), ("000001", "IEI1576"))
+
+    def test_hex_numerico_e_maiuscolo(self):
+        self.assertEqual(f.da_adsb({"hex": 123456}, True).hex, "123456")
+        self.assertEqual(f.da_adsb({"hex": "3C4DD8"}, True).hex, "3c4dd8")
+
+    def test_infiniti_scartati(self):
+        self.assertIsNone(f.safe_float("1e999"))
+        self.assertIsNone(f.safe_float("nan"))
+        self.assertEqual(f.safe_float("12.5"), 12.5)
+        a = f.da_adsb({"hex": "3c4dd8", "gs": 1e999, "alt_baro": "ground"}, True)
+        self.assertIsNone(a.gs)
+        self.assertTrue(a.ground)
+
+    def test_nominativi_insoliti_conservati(self):
+        # nessun nominativo e' spazzatura: «paravento» o tattici si registrano come arrivano
+        for cs in ("@@@@@@@@", "00000000", "MM 55078"):
+            self.assertEqual(f.da_adsb({"hex": "3c4dd8", "flight": cs}, True).flight, cs.strip())
+
+    def test_chiave_velivolo(self):
+        self.assertEqual(f.chiave_velivolo("000001", "RIVA10"), "000001/RIVA10")
+        self.assertEqual(f.chiave_velivolo("33ffea", "IAM4619"), "33ffea")
+
+
+class Regole(unittest.TestCase):
+    def test_prefisso_jolly_intervallo(self):
+        self.assertTrue(f.pattern_match("IAM1495", "IAM"))
+        self.assertTrue(f.pattern_match("vegas44", "VEGA*"))
+        self.assertFalse(f.pattern_match("XVEGA1", "VEGA*"))
+        self.assertTrue(f.pattern_match("33FF01", "330000 - 33FFFF"))
+        self.assertFalse(f.pattern_match("340000", "330000 - 33FFFF"))
+
+
+class Geometria(unittest.TestCase):
+    def test_punto_nel_poligono(self):
+        quadrato = [[11.0, 41.0], [13.0, 41.0], [13.0, 43.0], [11.0, 43.0], [11.0, 41.0]]
+        self.assertTrue(f.point_in_ring((12.0, 42.0), quadrato))
+        self.assertFalse(f.point_in_ring((14.0, 42.0), quadrato))
+
+    def test_distanza(self):
+        self.assertAlmostEqual(f.distanza_nm(42.0, 12.0, 43.0, 12.0), 60.0, delta=0.5)
+
+    def test_serie_massima(self):
+        self.assertEqual(f.serie_massima(["2026-12-01", "2026-12-02", "2026-12-04", "2026-12-05", "2026-12-06"]), 3)
+        self.assertEqual(f.serie_massima([]), 0)
+
+
+class Schemi(unittest.TestCase):
+    def riconosci(self, punti, militare=True):
+        for i in range(1, len(punti) + 1):            # incrementale, come nel logger
+            o = f.Tracce.orbita(punti[:i], militare)
+            if o:
+                return o
+        return None
+
+    def test_orbite_strette_dopo_un_transito(self):
+        o = self.riconosci(orbita(23, transito=20))
+        self.assertIsNotNone(o)
+        self.assertEqual(o["tipo"], "orbita")
+        self.assertLess(o["raggio"], 7)
+
+    def test_volo_dritto_niente(self):
+        punti = [punto(1_000_000 + m * 60, *nm(m * 250 / 60.0, 0)) for m in range(60)]
+        self.assertIsNone(self.riconosci(punti))
+
+    def test_quota_bassa_militare_niente(self):
+        punti = [p[:3] + [1500] + p[4:] for p in orbita(30)]
+        self.assertIsNone(self.riconosci(punti, militare=True))
+
+    def test_pettine(self):
+        self.assertTrue(f.Vigilanza.pettine(pettine()))
+        self.assertFalse(f.Vigilanza.pettine(orbita(60)))
+
+    def test_pettine_con_transito_davanti(self):
+        transito = [punto(999_000 + m * 60, *nm(-30 + m * 2, -5), prua=45) for m in range(15)]
+        self.assertTrue(f.Vigilanza.pettine(transito + pettine()))
+
+    def test_durata_a_volo_finito(self):
+        with tempfile.TemporaryDirectory() as d:
+            t = f.Tracce(os.path.join(d, "t.db"), None, 3600, 365)
+            for m, p in enumerate(orbita(180, transito=10)):
+                ac = f.da_adsb({"hex": "33ffea", "flight": "TEST1", "lat": p[1], "lon": p[2], "alt_baro": 15000,
+                                "gs": 250, "track": p[5], "seen_pos": 1}, True)
+                t.aggiorna(1_000_000 + m * 60, [ac], {"33ffea"})
+            t.aggiorna(1_000_000 + 190 * 60 + 700, [], set())
+            self.assertEqual(len(t.durate), 1)
+            self.assertGreaterEqual(t.durate[0][2], 170)
+
+    def test_traccia_spezzata_al_cambio_di_nominativo(self):
+        with tempfile.TemporaryDirectory() as d:
+            t = f.Tracce(os.path.join(d, "t.db"), None, 3600, 365)
+            ac = lambda cs, m: f.da_adsb({"hex": "000001", "flight": cs, "lat": 43.7 + m / 100, "lon": 10.5,
+                                          "alt_baro": 2000, "gs": 100, "seen_pos": 1}, True)
+            for m, cs in enumerate(["RIVA10", "RIVA10", "TIGER02", "TIGER02"]):
+                t.aggiorna(1000 + m * 60, [ac(cs, m)], {"000001"})
+            self.assertEqual(t.vivi["000001"]["cs"], "TIGER02")
+            self.assertEqual([c["cs"] for c in t.chiuse], ["RIVA10"])
+
+
+class VoliInCerchio(unittest.TestCase):
+    def cerchio(self, alt=6000, cat="A1", minuti=65):
+        v = f.Vigilanza()
+        s = None
+        for m, p in enumerate(orbita(minuti, r=4.0, vel=120)):
+            ac = f.Aircraft(hex="4d207a", flight="TEST", lat=p[1], lon=p[2], alt_baro=alt, gs=120, ts=None, reg=None,
+                            squawk=None, ground=False, model_desc=None, model_t=None, category=cat, is_mil=False,
+                            interest=None, track=p[5], seen_pos=1)
+            s = v.osserva(1_000_000 + m * 60, ac) or s
+        return s
+
+    def test_riconosciuto(self):
+        s = self.cerchio()
+        self.assertIsNotNone(s)
+        self.assertNotIn("nota", s)
+
+    def test_attesa_e_volo_scuola_registrati_con_nota(self):
+        # nessun dato si perde: si riconoscono comunque, con una nota
+        self.assertIn("attesa", self.cerchio(cat="A3")["nota"])
+        self.assertIn("scuola", self.cerchio(alt=1700)["nota"])
+
+
+if __name__ == "__main__":
+    unittest.main()
