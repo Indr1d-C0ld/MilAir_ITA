@@ -633,4 +633,11 @@ return [
     'Anello rosso e sagoma più grande: squawk di emergenza' => 'Red ring and larger shape: emergency squawk',
     'Fascia %s' => 'Tier %s',
     'Velivoli sulla cartina' => 'Aircraft on the map',
+    'Indirizzo ICAO %s condiviso da più velivoli (transponder sull\'indirizzo predefinito): qui solo i dati del nominativo %s' => 'ICAO address %s shared by several aircraft (transponder left on the default address): only the data of callsign %s here',
+    'Indirizzo ICAO %s condiviso da più velivoli (transponder sull\'indirizzo predefinito): i dati sommano nominativi diversi' => 'ICAO address %s shared by several aircraft (transponder left on the default address): the data add up different callsigns',
+    'Indirizzo condiviso da %d nominativi' => 'Address shared by %d callsigns',
+    '%s è l\'indirizzo predefinito dei transponder non configurati: lo usano velivoli diversi, spesso militari in esercitazione o a bassa quota. I numeri di questa scheda li sommano; qui sotto ogni nominativo, con i suoi contatti e il suo link da condividere.' => '%s is the default address of unconfigured transponders: different aircraft use it, often military ones on exercises or at low level. The figures on this page add them up; below, each callsign with its own contacts and its own link to share.',
+    'Nominativo' => 'Callsign',
+    'Ultima volta' => 'Last seen',
+    'Link da condividere, ultimi 30 giorni' => 'Link to share, last 30 days',
 ];

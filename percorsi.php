@@ -26,3 +26,26 @@ if (!defined('MILAIR_DATI')) {
     define('TRACCE_VIVE_PATH', MILAIR_RAM . '/tracce-vive.json');
     define('POSIZIONI_VIVE_PATH', MILAIR_RAM . '/posizioni-vive.json');
 }
+
+/**
+ * Indirizzi ICAO segnaposto, condivisi: transponder lasciati sull'indirizzo
+ * predefinito. Non sono rumore: 000001 lo usano elicotteri e velivoli militari
+ * italiani in esercitazione e a bassa quota (49 nominativi da agosto 2026). Si
+ * registrano come gli altri, ma il velivolo e' il nominativo: canale, link
+ * condivisi e immagini li trattano per (hex, nominativo). Come HEX_CONDIVISI
+ * in flight_mil_ita.py.
+ */
+if (!defined('HEX_CONDIVISI')) {
+    define('HEX_CONDIVISI', ['000000', '000001', 'ffffff']);
+}
+if (!function_exists('hex_condiviso')) {
+    function hex_condiviso(string $hex): bool {
+        return in_array(strtolower(trim($hex)), HEX_CONDIVISI, true);
+    }
+    /** Un nominativo utilizzabile per separare i velivoli di un indirizzo condiviso (niente «@@@@», niente spazi). */
+    function nominativo_valido(?string $cs): ?string {
+        $cs = strtoupper(trim((string)$cs));
+        return preg_match('/^[A-Z0-9]{2,8}$/', $cs) && !preg_match('/^(.)\1+$/', $cs) ? $cs : null;
+    }
+}
+

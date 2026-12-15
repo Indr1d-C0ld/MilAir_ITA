@@ -7,6 +7,7 @@
  * Niente parametri e niente <meta refresh>: vedi condividi_lib.php e condividi.php.
  */
 require_once __DIR__ . '/percorsi.php';
+require_once __DIR__ . '/escape_lib.php';
 if (preg_match('#^/(it|en)/#', (string)($_SERVER['PATH_INFO'] ?? ''), $m)) define('MILAIR_LINGUA_FORZATA', $m[1]);
 require_once __DIR__ . '/lingua_lib.php';
 require_once __DIR__ . '/riepilogo_lib.php';

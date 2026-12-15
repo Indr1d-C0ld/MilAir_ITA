@@ -29,6 +29,7 @@
  *   php canale_telegram.php --prova       come sopra, ma stampa i post e non scrive niente
  *   php canale_telegram.php --prova HEX   il post di quel velivolo, stampato
  *   php canale_telegram.php --invia HEX   il post di quel velivolo, inviato subito (prova del canale)
+ *   (per un indirizzo condiviso, HEX/NOMINATIVO: «--prova 000001/IEI1576»)
  *   php canale_telegram.php --stato       JSON per il bot di amministrazione
  *   php canale_telegram.php --testo it|en HEX BASE
  *                                         (interno) il testo in una lingua sola: la lingua
@@ -49,6 +50,7 @@ require_once __DIR__ . '/canale_lib.php';
 const CANALE_GIORNI = 1;          // «Dove ha volato»: le ultime 24 ore
 const CANALE_MAX_GIRO = 5;        // post al massimo per giro (un arretrato non inonda il canale)
 const CANALE_TENTATIVI = 3;       // poi quel velivolo, quel giorno, si lascia stare
+const CANALE_ETA_MAX = 3 * 3600;  // un alert piu' vecchio non si pubblica: dopo un fermo, niente raffica di voli di ore prima
 
 date_default_timezone_set('Europe/Rome');
 
@@ -58,6 +60,7 @@ if (defined('MILAIR_LINGUA_FORZATA')) {
     require_once __DIR__ . '/ps_lib.php';
     $hex = strtolower((string)($argv[3] ?? ''));
     $base = parse_url((string)($argv[4] ?? ''));
+    $cs = nominativo_valido($argv[5] ?? null);          // indirizzo condiviso: il nominativo del velivolo
     if (!preg_match('/^[0-9a-f]{6}$/', $hex) || empty($base['host'])) exit(2);
     // condividi_base() ricava l'indirizzo dalla richiesta: qui la richiesta non c'e'
     $_SERVER['HTTP_HOST'] = $base['host'] . (isset($base['port']) ? ':' . $base['port'] : '');
@@ -65,12 +68,13 @@ if (defined('MILAIR_LINGUA_FORZATA')) {
     $_SERVER['SCRIPT_NAME'] = rtrim($base['path'] ?? '/', '/') . '/canale_telegram.php';
     $db = new SQLite3(EVENTS_DB_PATH, SQLITE3_OPEN_READONLY);
     $db->busyTimeout(5000);
-    $c = condividi_contatto($db, $hex);
+    $c = condividi_contatto($db, $hex, $cs);
     if (!$c) exit(3);
-    $posizioni = count(traccia_punti($db, $hex, time() - CANALE_GIORNI * 86400));
+    $cs = $c['nominativo'];
+    $posizioni = count(traccia_punti($db, $hex, time() - CANALE_GIORNI * 86400, $cs));
     echo json_encode([
         'testo' => condividi_testo($c, CANALE_GIORNI, $posizioni, '%LINK%', ps_foto($hex), condividi_perche($db, $c, CANALE_GIORNI)),
-        'link' => condividi_link(milair_lingua(), CANALE_GIORNI, $hex),
+        'link' => condividi_link(milair_lingua(), CANALE_GIORNI, $hex, $cs),
         'nome' => $c['nome'],
         'posizioni' => $posizioni,
     ], JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES);
@@ -79,7 +83,12 @@ if (defined('MILAIR_LINGUA_FORZATA')) {
 
 // funzioni del giro -----------------------------------------------------------------
 
-/** Gli alert maturi (piu' vecchi di attesa_min) e non ancora pubblicati, il primo di ogni velivolo al giorno. */
+/**
+ * Gli alert maturi (piu' vecchi di attesa_min) e non ancora pubblicati, il primo di ogni velivolo al giorno.
+ * Un indirizzo condiviso (000001...) non e' un velivolo: lo e' il nominativo registrato all'ora
+ * dell'alert, e la chiave dello stato diventa «000001/IEI1576» (prima un post al giorno per
+ * l'indirizzo sommava 49 velivoli e taceva tutti gli altri).
+ */
 function candidati(array $conf, SQLite3 $stato, int $dal): array {
     $auth = new SQLite3(AUTH_DB_PATH, SQLITE3_OPEN_READONLY);
     $auth->busyTimeout(5000);
@@ -92,34 +101,46 @@ function candidati(array $conf, SQLite3 $stato, int $dal): array {
     $st->bindValue(':dal', gmdate('Y-m-d H:i:s', $dal));
     $st->bindValue(':fino', gmdate('Y-m-d H:i:s', time() - (int)$conf['attesa_min'] * 60));
     $r = $st->execute();
+    $eventi = null;
     $visti = [];
     $c = [];
     while ($a = $r->fetchArray(SQLITE3_ASSOC)) {
         $hex = strtolower((string)$a['hex']);
-        // Solo indirizzi ICAO veri: 000001 e simili sono segnaposto dei transponder, usati
-        // da decine di velivoli diversi; il post ne sommava tracce, quote e giorni.
-        if (!preg_match('/^[0-9a-f]{6}$/', $hex) || in_array($hex, CANALE_HEX_FITTIZI, true)) continue;
+        if (!preg_match('/^[0-9a-f]{6}$/', $hex)) continue;
+        $cs = null;
+        if (hex_condiviso($hex)) {
+            $eventi ??= new SQLite3(EVENTS_DB_PATH, SQLITE3_OPEN_READONLY);
+            $eventi->busyTimeout(5000);
+            $q = $eventi->prepare('SELECT callsign FROM events WHERE hex = :h AND first_seen_utc <= :t ORDER BY first_seen_utc DESC LIMIT 1');
+            $q->bindValue(':h', $hex);
+            $q->bindValue(':t', $a['created_at'] . ' UTC');
+            $cs = nominativo_valido(($q->execute()->fetchArray(SQLITE3_NUM) ?: [null])[0]);
+            if ($cs === null) continue;                // senza un nominativo non si sa chi sia
+        }
+        $chiave = $cs === null ? $hex : "$hex/$cs";
         $giorno = date('Y-m-d', utc_epoch($a['created_at']));
-        if (isset($visti["$hex $giorno"])) continue;
-        $visti["$hex $giorno"] = true;
+        if (isset($visti["$chiave $giorno"])) continue;
+        $visti["$chiave $giorno"] = true;
         $p = $stato->prepare('SELECT inviato, tentativi FROM pubblicati WHERE hex = :h AND giorno = :g');
         if ($p) {
-            $p->bindValue(':h', $hex);
+            $p->bindValue(':h', $chiave);
             $p->bindValue(':g', $giorno);
             $fatto = $p->execute()->fetchArray(SQLITE3_ASSOC);
             if ($fatto && ($fatto['inviato'] || $fatto['tentativi'] >= CANALE_TENTATIVI)) continue;
         }
-        $c[] = $a + ['hex' => $hex, 'giorno' => $giorno];
+        $c[] = ['hex' => $hex, 'cs' => $cs, 'chiave' => $chiave, 'giorno' => $giorno] + $a;
     }
     return $c;
 }
 
 /** Il post di un velivolo, nelle due lingue (canale_bilingue() in canale_lib.php). */
-function post(array $conf, string $hex): ?array {
+function post(array $conf, string $hex, ?string $cs = null): ?array {
     $prima = $conf['lingua_link'];
     $seconda = $prima === 'it' ? 'en' : 'it';
     $d = [];
-    foreach ([$prima, $seconda] as $l) $d[$l] = canale_processo([__FILE__, '--testo', $l, $hex, $conf['base']], "testo $l di $hex");
+    foreach ([$prima, $seconda] as $l) {
+        $d[$l] = canale_processo(array_merge([__FILE__, '--testo', $l, $hex, $conf['base']], $cs ? [$cs] : []), "testo $l di $hex" . ($cs ? "/$cs" : ''));
+    }
     $p = canale_bilingue($d, $prima);
     return $p ? $p + ['nome' => $d[$prima]['nome'], 'posizioni' => $d[$prima]['posizioni']] : null;
 }
@@ -129,7 +150,7 @@ function registra(SQLite3 $db, array $a, ?int $mid, ?string $errore): void {
         VALUES (:h, :g, :a, :t, 1, :i, :m, :e)
         ON CONFLICT (hex, giorno) DO UPDATE SET tentativi = tentativi + 1, inviato = :i, message_id = :m, errore = :e,
             alert_id = :a, tipo = :t');
-    $st->bindValue(':h', $a['hex']);
+    $st->bindValue(':h', $a['chiave'] ?? $a['hex']);
     $st->bindValue(':g', $a['giorno']);
     $st->bindValue(':a', (int)$a['id'], SQLITE3_INTEGER);
     $st->bindValue(':t', $a['alert_type']);
@@ -162,10 +183,10 @@ try {
         exit;
     }
     $conf = conf();
-    $hexProva = null;
-    foreach ($opz as $o) if (preg_match('/^[0-9a-fA-F]{6}$/', $o)) $hexProva = strtolower($o);
+    $hexProva = $csProva = null;
+    foreach ($opz as $o) if (preg_match('#^([0-9a-fA-F]{6})(?:/([A-Za-z0-9]{2,8}))?$#', $o, $m)) [$hexProva, $csProva] = [strtolower($m[1]), $m[2] ?? null];
     if (($prova || in_array('--invia', $opz, true)) && $hexProva) {
-        $p = post($conf, $hexProva);
+        $p = post($conf, $hexProva, $csProva ? strtoupper($csProva) : null);
         if (!$p) throw new RuntimeException("$hexProva non e' in archivio");
         if ($prova) {
             echo $p['testo'] . "\n\n[anteprima: " . $p['link'] . ' · ' . mb_strlen($p['testo']) . " caratteri]\n";
@@ -188,27 +209,27 @@ try {
             riga_log('primo giro: si pubblicano gli alert da adesso in poi');
         }
     }
-    $dal = max((int)$inizio, time() - 86400);
+    $dal = max((int)$inizio, time() - CANALE_ETA_MAX);
     if ($prova) $dal = time() - 86400;                // in prova: le ultime 24 ore, come se fosse attivo da ieri
     $fatti = 0;
     foreach (candidati($conf, $stato, $dal) as $a) {
         if ($fatti >= CANALE_MAX_GIRO) break;
-        $p = post($conf, $a['hex']);
+        $p = post($conf, $a['hex'], $a['cs']);
         if (!$p) {
             if (!$prova) registra($stato, $a, null, 'testo non disponibile');
-            riga_log("errore: {$a['hex']} ({$a['alert_type']}): testo non disponibile");
+            riga_log("errore: {$a['chiave']} ({$a['alert_type']}): testo non disponibile");
             continue;
         }
         $fatti++;
         if ($prova) {
-            echo "\n===== {$a['hex']} · {$a['alert_type']} · alert delle " . date('H:i', utc_epoch($a['created_at']))
+            echo "\n===== {$a['chiave']} · {$a['alert_type']} · alert delle " . date('H:i', utc_epoch($a['created_at']))
                . ' · ' . mb_strlen($p['testo']) . " caratteri\n" . $p['testo'] . "\n[anteprima: {$p['link']}]\n";
             continue;
         }
         [$mid, $err, $attesa] = invia($conf, $p);
         registra($stato, $a, $mid, $err);
-        riga_log($mid ? "pubblicato {$a['hex']} {$p['nome']} ({$a['alert_type']}, {$p['posizioni']} posizioni), messaggio $mid"
-                      : "errore: {$a['hex']} ({$a['alert_type']}) non pubblicato: $err");
+        riga_log($mid ? "pubblicato {$a['chiave']} {$p['nome']} ({$a['alert_type']}, {$p['posizioni']} posizioni), messaggio $mid"
+                      : "errore: {$a['chiave']} ({$a['alert_type']}) non pubblicato: $err");
         if ($attesa > 0) break;                       // 429: Telegram chiede di aspettare, si riprova al giro dopo
         sleep(2);
     }

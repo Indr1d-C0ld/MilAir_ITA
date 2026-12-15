@@ -39,10 +39,15 @@ function aggiungi_fitti(array &$punti, $lista, int $fromTs): void {
  * tracce.db (le tracce fitte dei voli finiti), tracce-vive.json in RAM (il volo
  * in corso e quelli non ancora scaricati). A parita' di istante vince la fitta.
  */
-function traccia_punti(SQLite3 $db, string $hex, int $fromTs = 0): array {
+function traccia_punti(SQLite3 $db, string $hex, int $fromTs = 0, ?string $cs = null): array {
+    // $cs: per un indirizzo condiviso (000001...), le sole posizioni di quel nominativo
     $punti = [];
     $where = 'hex = :hex';
     $params = [':hex' => $hex];
+    if ($cs !== null) {
+        $where .= ' AND callsign = :cs';
+        $params[':cs'] = $cs;
+    }
     if ($fromTs > 0) {
         $where .= ' AND first_seen_utc >= :from';
         $params[':from'] = gmdate('Y-m-d H:i:s', $fromTs) . ' UTC';
@@ -68,9 +73,18 @@ function traccia_punti(SQLite3 $db, string $hex, int $fromTs = 0): array {
             $st->bindValue(':hex', $hex);
             $st->bindValue(':da', $fromTs, SQLITE3_INTEGER);
             $r = $st->execute();
+            // un indirizzo condiviso: solo i voli in cui quel nominativo e' stato registrato
+            $tempi = $cs !== null ? array_keys($punti) : null;
             while (($row = $r->fetchArray(SQLITE3_ASSOC)) && count($punti) < TRACCIA_MAX_PUNTI_RISPOSTA) {
                 $json = @gzuncompress($row['dati']);
-                if ($json !== false) aggiungi_fitti($punti, json_decode($json, true), $fromTs);
+                if ($json === false) continue;
+                $p = json_decode($json, true);
+                if ($tempi !== null) {
+                    if (!is_array($p) || !$p) continue;
+                    [$i, $f] = [(int)$p[0][0], (int)end($p)[0]];
+                    if (!array_filter($tempi, fn($t) => $t >= $i - 900 && $t <= $f + 900)) continue;
+                }
+                aggiungi_fitti($punti, $p, $fromTs);
             }
             $tdb->close();
         } catch (Exception $e) {
@@ -79,9 +93,9 @@ function traccia_punti(SQLite3 $db, string $hex, int $fromTs = 0): array {
     }
     $vive = is_file(TRACCE_VIVE_PATH) ? json_decode((string)@file_get_contents(TRACCE_VIVE_PATH), true) : null;
     if (is_array($vive)) {
-        aggiungi_fitti($punti, $vive['voli'][$hex]['p'] ?? null, $fromTs);
+        if ($cs === null || ($vive['voli'][$hex]['cs'] ?? null) === $cs) aggiungi_fitti($punti, $vive['voli'][$hex]['p'] ?? null, $fromTs);
         foreach (($vive['chiuse'] ?? []) as $c) {
-            if (($c['hex'] ?? '') === $hex) aggiungi_fitti($punti, $c['p'] ?? null, $fromTs);
+            if (($c['hex'] ?? '') === $hex && ($cs === null || ($c['cs'] ?? null) === $cs)) aggiungi_fitti($punti, $c['p'] ?? null, $fromTs);
         }
     }
     ksort($punti);
@@ -91,10 +105,12 @@ function traccia_punti(SQLite3 $db, string $hex, int $fromTs = 0): array {
 
 /** Dal percorso «/it/30/4d03c2» (o «…/4d03c2.png»): [lingua, giorni, hex], o null. */
 function condividi_percorso(): ?array {
+    // «/it/30/4d03c2», e per un indirizzo condiviso anche il nominativo: «/it/30/000001/iei1576»
     $p = (string)($_SERVER['PATH_INFO'] ?? '');
-    if (!preg_match('#^/(it|en)/(\d{1,3})/([0-9a-f]{6})(?:\.png)?$#', strtolower($p), $m)) return null;
+    if (!preg_match('#^/(it|en)/(\d{1,3})/([0-9a-f]{6})(?:/([a-z0-9]{2,8}))?(?:\.png)?$#', strtolower($p), $m)) return null;
     $g = (int)$m[2];
-    return in_array($g, CONDIVIDI_PERIODI, true) ? [$m[1], $g, $m[3]] : null;
+    $cs = hex_condiviso($m[3]) && !empty($m[4]) ? nominativo_valido($m[4]) : null;
+    return in_array($g, CONDIVIDI_PERIODI, true) ? [$m[1], $g, $m[3], $cs] : null;
 }
 
 /** L'indirizzo assoluto della cartella di MilAir (http(s)://host/milair_ita/). */
@@ -105,11 +121,11 @@ function condividi_base(): string {
     return ($https ? 'https' : 'http') . '://' . $host . $dir . '/';
 }
 
-function condividi_link(string $lingua, int $giorni, string $hex): string {
-    return condividi_base() . "condividi.php/$lingua/$giorni/$hex";
+function condividi_link(string $lingua, int $giorni, string $hex, ?string $cs = null): string {
+    return condividi_base() . "condividi.php/$lingua/$giorni/$hex" . ($cs ? '/' . strtolower($cs) : '');
 }
-function condividi_link_immagine(string $lingua, int $giorni, string $hex): string {
-    return condividi_base() . "condividi_immagine.php/$lingua/$giorni/$hex.png";
+function condividi_link_immagine(string $lingua, int $giorni, string $hex, ?string $cs = null): string {
+    return condividi_base() . "condividi_immagine.php/$lingua/$giorni/$hex" . ($cs ? '/' . strtolower($cs) : '') . '.png';
 }
 
 /** Il nome di un periodo, nella lingua della pagina. */
@@ -122,13 +138,31 @@ function condividi_periodo(int $g): string {
  * (correzioni manuali, nazionalita', operatore dedotto, watchlist). null se l'hex
  * non e' in archivio.
  */
-function condividi_contatto(SQLite3 $db, string $hex): ?array {
+function condividi_contatto(SQLite3 $db, string $hex, ?string $cs = null): ?array {
     $colI = interesse_disponibile($db) ? 'a.interest' : 'NULL';
     $st = $db->prepare("SELECT a.*, $colI AS interest, r.rarity FROM main.aircraft a LEFT JOIN rarity_cache r ON r.hex = a.hex WHERE a.hex = :h");
     $st->bindValue(':h', $hex);
     $a = $st->execute()->fetchArray(SQLITE3_ASSOC);
     if (!$a) return null;
-    $st = @$db->prepare("SELECT reg, callsign, model_t FROM manual_overrides WHERE hex = :h");
+    $cs = hex_condiviso($hex) ? nominativo_valido($cs) : null;
+    if ($cs !== null) {
+        // Indirizzo condiviso: il velivolo e' il nominativo. Dati, giorni e posizione sono
+        // i suoi soli; rarita' e correzioni manuali dell'indirizzo non gli appartengono.
+        $colIe = colonna_disponibile($db, 'events', 'interest') ? 'interest' : 'NULL AS interest';
+        $st = $db->prepare("SELECT reg, model_t, lat, lon, squawk, $colIe FROM main.events WHERE hex = :h AND callsign = :c ORDER BY first_seen_utc DESC LIMIT 1");
+        $st->bindValue(':h', $hex);
+        $st->bindValue(':c', $cs);
+        $u = $st->execute()->fetchArray(SQLITE3_ASSOC);
+        if (!$u) return null;
+        $st = $db->prepare("SELECT MIN(first_seen_utc) AS primo, MAX(first_seen_utc) AS ultimo, COUNT(DISTINCT substr(first_seen_utc, 1, 10)) AS giorni
+                            FROM main.events WHERE hex = :h AND callsign = :c");
+        $st->bindValue(':h', $hex);
+        $st->bindValue(':c', $cs);
+        $g = $st->execute()->fetchArray(SQLITE3_ASSOC);
+        $a = array_merge($a, $u, ['callsign' => $cs, 'first_seen_utc' => $g['primo'], 'last_seen_utc' => $g['ultimo'],
+                                  'seen_count' => (int)$g['giorni'], 'rarity' => null]);
+    }
+    $st = $cs !== null ? false : @$db->prepare("SELECT reg, callsign, model_t FROM manual_overrides WHERE hex = :h");
     if ($st) {
         $st->bindValue(':h', $hex);
         $o = $st->execute()->fetchArray(SQLITE3_ASSOC) ?: [];
@@ -144,11 +178,13 @@ function condividi_contatto(SQLite3 $db, string $hex): ?array {
     $lista = $a['interest'] ?: null;
     $stile = $lista ? watchlist_stile(watchlist_stili($db), $lista) : null;
     $militare = !$lista;
-    if (!$lista && ($w = watchlist_di(watchlist_mappa($db), $hex, $a['reg']))) { $lista = $w['lista']; $stile = ['colore' => $w['colore'], 'fascia' => $w['fascia']]; }
+    if (!$lista && ($w = watchlist_di(watchlist_mappa($db), $cs !== null ? '' : $hex, $a['reg']))) { $lista = $w['lista']; $stile = ['colore' => $w['colore'], 'fascia' => $w['fascia']]; }
     $colore = $stile['colore'] ?? null;
     $st = $db->prepare("SELECT COUNT(*) AS n, MAX(CASE WHEN typeof(alt_ft) IN ('integer','real') THEN alt_ft END) AS alt,
-                               MAX(CASE WHEN typeof(gs_kt) IN ('integer','real') THEN gs_kt END) AS gs FROM main.events WHERE hex = :h");
+                               MAX(CASE WHEN typeof(gs_kt) IN ('integer','real') THEN gs_kt END) AS gs FROM main.events
+                        WHERE hex = :h" . ($cs !== null ? ' AND callsign = :c' : ''));
     $st->bindValue(':h', $hex);
+    if ($cs !== null) $st->bindValue(':c', $cs);
     $tot = $st->execute()->fetchArray(SQLITE3_ASSOC) ?: [];
     $nome = trim((string)($a['callsign'] ?? '')) ?: (trim((string)($a['reg'] ?? '')) ?: strtoupper($hex));
     return [
@@ -161,7 +197,8 @@ function condividi_contatto(SQLite3 $db, string $hex): ?array {
         'giorni' => (int)($a['seen_count'] ?? 0), 'registrazioni' => (int)($tot['n'] ?? 0),
         'quota_max' => isset($tot['alt']) ? (int)$tot['alt'] : null, 'vel_max' => isset($tot['gs']) ? (int)round((float)$tot['gs']) : null,
         'lat' => $a['lat'], 'lon' => $a['lon'], 'squawk' => trim((string)($a['squawk'] ?? '')),
-        'in_volo' => condividi_in_volo($hex), 'descrizione' => condividi_descrizione($db, $a),
+        'in_volo' => condividi_in_volo($hex, $cs), 'descrizione' => condividi_descrizione($db, $a),
+        'nominativo' => $cs, 'condiviso' => hex_condiviso($hex),
     ];
 }
 
@@ -180,10 +217,14 @@ function rarita_spiegazione(string $r): string {
 }
 
 /** In volo adesso? (ultima posizione viva, che il logger tiene in RAM, di meno di 5 minuti) */
-function condividi_in_volo(string $hex): bool {
+function condividi_in_volo(string $hex, ?string $cs = null): bool {
     $v = is_file(POSIZIONI_VIVE_PATH) ? json_decode((string)@file_get_contents(POSIZIONI_VIVE_PATH), true) : null;
     $p = is_array($v) ? ($v['pos'][$hex] ?? null) : null;
-    return is_array($p) && time() - (int)$p[0] < 300;
+    if (!is_array($p) || time() - (int)$p[0] >= 300) return false;
+    if ($cs === null) return true;
+    // indirizzo condiviso: in volo e' il velivolo della traccia viva, se ha quel nominativo
+    $t = is_file(TRACCE_VIVE_PATH) ? json_decode((string)@file_get_contents(TRACCE_VIVE_PATH), true) : null;
+    return is_array($t) && ($t['voli'][$hex]['cs'] ?? null) === $cs;
 }
 
 /**
@@ -212,16 +253,23 @@ function condividi_descrizione(SQLite3 $db, array $a): string {
  */
 function condividi_perche(SQLite3 $db, array $c, int $giorni): array {
     $out = [];
+    if (!empty($c['condiviso'])) {
+        $out[] = $c['nominativo']
+            ? t('Indirizzo ICAO %s condiviso da più velivoli (transponder sull\'indirizzo predefinito): qui solo i dati del nominativo %s', strtoupper($c['hex']), $c['nominativo'])
+            : t('Indirizzo ICAO %s condiviso da più velivoli (transponder sull\'indirizzo predefinito): i dati sommano nominativi diversi', strtoupper($c['hex']));
+    }
     if ($c['lista']) $out[] = ($c['militare'] ? '◈ ' : '◆ ') . $c['lista_nome'] . ($c['lista_perche'] ? ' — ' . lcfirst_u($c['lista_perche']) : '');
-    if (in_array($c['rarita'], ['Rare', 'Epic', 'Legendary', 'Mythic'], true)) {
+    if (empty($c['condiviso']) && in_array($c['rarita'], ['Rare', 'Epic', 'Legendary', 'Mythic'], true)) {
         $out[] = t('Rarità %s, fascia %s di MilAir: nell\'archivio compare in soli %d giorni dal %s', $c['rarita'], rarita_grado($c['rarita']), $c['giorni'], condividi_data($c['primo'], 'd/m/Y'));
     } elseif ($c['giorni'] >= 20) {
         $out[] = t('Presenza assidua: visto in %d giorni dal %s', $c['giorni'], condividi_data($c['primo'], 'd/m/Y'));
     }
     if ($c['primo'] > time() - 7 * 86400) $out[] = t('Visto per la prima volta il %s', condividi_data($c['primo']));
-    $st = @$db->prepare("SELECT tipo, COUNT(*) AS n FROM main.schemi WHERE hex = :h AND rilevato_utc >= :da GROUP BY tipo");
+    $st = @$db->prepare("SELECT tipo, COUNT(*) AS n FROM main.schemi WHERE hex = :h AND rilevato_utc >= :da"
+                        . (!empty($c['nominativo']) ? ' AND callsign = :c' : '') . " GROUP BY tipo");
     if ($st) {
         $st->bindValue(':h', $c['hex']);
+        if (!empty($c['nominativo'])) $st->bindValue(':c', $c['nominativo']);
         $st->bindValue(':da', $giorni > 0 ? gmdate('Y-m-d H:i:s', time() - $giorni * 86400) . ' UTC' : '0');
         $r = $st->execute();
         $nomi = ['orbita' => t('orbite'), 'circuito' => t('circuiti'), 'pettine' => t('rilievi'), 'area' => t('ingressi in area')];
@@ -281,13 +329,14 @@ function condividi_testo(array $c, int $giorni, int $posizioni, string $link, ?a
  * Tutto quello che serve ai pulsanti di condivisione, nella lingua della pagina,
  * per ogni periodo: link, immagine e testo (con %LINK% e %POS%).
  */
-function condividi_dati(SQLite3 $db, string $hex, ?array $foto): array {
-    $c = condividi_contatto($db, $hex);
+function condividi_dati(SQLite3 $db, string $hex, ?array $foto, ?string $cs = null): array {
+    $c = condividi_contatto($db, $hex, $cs);
+    $cs = $c['nominativo'] ?? null;
     $lingua = milair_lingua();
     $out = ['lingua' => $lingua, 'nome' => $c['nome'] . '_' . strtoupper($hex)];
     foreach (CONDIVIDI_PERIODI as $g) {
-        $out['link'][$g] = condividi_link($lingua, $g, $hex);
-        $out['img'][$g] = condividi_link_immagine($lingua, $g, $hex);
+        $out['link'][$g] = condividi_link($lingua, $g, $hex, $cs);
+        $out['img'][$g] = condividi_link_immagine($lingua, $g, $hex, $cs);
         $out['periodo'][$g] = condividi_periodo($g);
         $out['testo'][$g] = condividi_testo($c, $g, -1, '%LINK%', $foto, condividi_perche($db, $c, $g));
     }

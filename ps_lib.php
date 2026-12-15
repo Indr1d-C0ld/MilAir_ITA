@@ -112,7 +112,8 @@ function ps_da_airport_data(string $hex): array {
  */
 function ps_foto(string $hex, bool $soloCache = false): ?array {
     $hex = strtoupper(trim($hex));
-    if (!ps_attivo() || !preg_match('/^[0-9A-F]{6}$/', $hex)) return null;
+    // un indirizzo condiviso (000001...) non e' un esemplare: la foto sarebbe di un altro
+    if (!ps_attivo() || !preg_match('/^[0-9A-F]{6}$/', $hex) || hex_condiviso($hex)) return null;
 
     $file = ps_file_cache($hex);
     $c = json_decode((string)@file_get_contents($file), true);

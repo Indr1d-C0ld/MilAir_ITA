@@ -8,6 +8,7 @@
  * condividi_lib.php.
  */
 require_once __DIR__ . '/percorsi.php';
+require_once __DIR__ . '/escape_lib.php';
 if (preg_match('#^/(it|en)/#', (string)($_SERVER['PATH_INFO'] ?? ''), $m)) define('MILAIR_LINGUA_FORZATA', $m[1]);
 require_once __DIR__ . '/lingua_lib.php';
 require_once __DIR__ . '/condividi_lib.php';
@@ -15,20 +16,20 @@ require_once __DIR__ . '/condividi_lib.php';
 $parti = condividi_percorso();
 $db = new SQLite3(EVENTS_DB_PATH, SQLITE3_OPEN_READONLY);
 $db->busyTimeout(5000);
-$c = $parti ? condividi_contatto($db, $parti[2]) : null;
+$c = $parti ? condividi_contatto($db, $parti[2], $parti[3]) : null;
 if (!$c) {
     http_response_code(404);
     header('Location: ' . condividi_base());
     exit;
 }
-[$lingua, $giorni, $hex] = $parti;
+[$lingua, $giorni, $hex, $cs] = $parti;
 // ?dati=1: i testi dei pulsanti di condivisione in questa lingua (li chiede la scheda per il selettore IT/EN)
 if (isset($_GET['dati'])) {
     require_once __DIR__ . '/ps_lib.php';
     header('Content-Type: application/json; charset=utf-8');
     header('Cache-Control: private, max-age=120');
     header('X-Robots-Tag: noindex');
-    echo json_encode(condividi_dati($db, $hex, ps_foto($hex)), JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES | JSON_INVALID_UTF8_SUBSTITUTE | JSON_PARTIAL_OUTPUT_ON_ERROR);
+    echo json_encode(condividi_dati($db, $hex, ps_foto($hex), $cs), JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES | JSON_INVALID_UTF8_SUBSTITUTE | JSON_PARTIAL_OUTPUT_ON_ERROR);
     exit;
 }
 $scheda = condividi_base() . 'scheda.php?hex=' . $hex;
@@ -41,7 +42,7 @@ $descr = $perche ? implode(' · ', array_slice($perche, 0, 3)) : trim(implode(' 
     t('ultima volta il %s', condividi_data($c['ultimo'])),
 ])));
 $descr = mb_strlen($descr) > 280 ? rtrim(mb_substr($descr, 0, 279)) . '…' : $descr;
-$img = condividi_link_immagine($lingua, $giorni, $hex);
+$img = condividi_link_immagine($lingua, $giorni, $hex, $cs);
 header('X-Robots-Tag: noindex');
 header('Cache-Control: public, max-age=300');
 ?>
@@ -55,7 +56,7 @@ header('Cache-Control: public, max-age=300');
     <meta property="og:site_name" content="MilAir ITA">
     <meta property="og:title" content="<?= $e($titolo) ?>">
     <meta property="og:description" content="<?= $e($descr) ?>">
-    <meta property="og:url" content="<?= $e(condividi_link($lingua, $giorni, $hex)) ?>">
+    <meta property="og:url" content="<?= $e(condividi_link($lingua, $giorni, $hex, $cs)) ?>">
     <meta property="og:image" content="<?= $e($img) ?>">
     <meta property="og:image:type" content="image/png">
     <meta property="og:image:width" content="1200">

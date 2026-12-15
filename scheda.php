@@ -304,6 +304,35 @@ $e = fn($s) => htmlspecialchars((string)$s);
         <button type="button" class="btn" id="apriCondividi" aria-expanded="false">↗ <?= t('Condividi') ?></button>
     </div>
 
+    <?php if (hex_condiviso($hex)):
+        // Indirizzo condiviso (000001...): non un velivolo ma molti. I numeri qui sotto li
+        // sommano; ogni nominativo ha i suoi contatti, e il suo link da condividere.
+        $nominativi = [];
+        $st = $db->prepare("SELECT callsign, COUNT(*) AS n, COUNT(DISTINCT substr(first_seen_utc, 1, 10)) AS giorni, MAX(first_seen_utc) AS ultimo
+                            FROM events WHERE hex = :h AND callsign IS NOT NULL AND callsign <> '' GROUP BY callsign ORDER BY ultimo DESC");
+        $st->bindValue(':h', $hex);
+        $r = $st->execute();
+        while ($r && ($n = $r->fetchArray(SQLITE3_ASSOC))) $nominativi[] = $n; ?>
+    <div class="riquadro" id="nominativi">
+        <h3>⚠️ <?= t('Indirizzo condiviso da %d nominativi', count($nominativi)) ?></h3>
+        <p class="vuoto-msg"><?= t('%s è l\'indirizzo predefinito dei transponder non configurati: lo usano velivoli diversi, spesso militari in esercitazione o a bassa quota. I numeri di questa scheda li sommano; qui sotto ogni nominativo, con i suoi contatti e il suo link da condividere.', $e(strtoupper($hex))) ?></p>
+        <div class="scorri"><table>
+            <thead><tr><th><?= t('Nominativo') ?></th><th><?= t('Contatti') ?></th><th><?= t('Giorni') ?></th><th><?= t('Ultima volta') ?></th><th></th></tr></thead>
+            <tbody>
+            <?php foreach ($nominativi as $n): $csN = nominativo_valido($n['callsign']); ?>
+                <tr>
+                    <td><a href="index.php?<?= http_build_query(['hex' => $hex, 'callsign' => $n['callsign'], 'sort' => 'ident_last_seen', 'order' => 'desc']) ?>"><?= $e($n['callsign']) ?></a></td>
+                    <td><?= (int)$n['n'] ?></td>
+                    <td><?= (int)$n['giorni'] ?></td>
+                    <td><?= $e(scheda_data(scheda_epoch($n['ultimo']), 'd/m/Y H:i')) ?></td>
+                    <td><?php if ($csN): ?><a href="<?= $e(condividi_link(milair_lingua(), 30, $hex, $csN)) ?>" target="_blank" rel="noopener" title="<?= t('Link da condividere, ultimi 30 giorni') ?>">↗</a><?php endif; ?></td>
+                </tr>
+            <?php endforeach; ?>
+            </tbody>
+        </table></div>
+    </div>
+    <?php endif; ?>
+
     <?php // Condividere la scheda: testo ordinato, link con anteprima, immagine con la cartina del periodo scelto in «Dove ha volato»
     $cond = condividi_contatto($db, $hex); ?>
     <div class="riquadro condividi" id="condividi" hidden>

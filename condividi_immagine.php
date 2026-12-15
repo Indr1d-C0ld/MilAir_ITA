@@ -23,23 +23,25 @@ const CI_DURATA = 600;                                // l'immagine finita vale 
 
 $parti = condividi_percorso();
 if (!$parti || !function_exists('imagecreatetruecolor') || !function_exists('imagettftext')) ci_esci($parti ? 501 : 404);
-[$lingua, $giorni, $hex] = $parti;
+[$lingua, $giorni, $hex, $cs] = $parti;
 
 $cartella = MILAIR_RAM . '/cache/condividi';
 @mkdir($cartella . '/tile', 0775, true);
-$fileCache = "$cartella/$lingua-$giorni-$hex.png";
+$fileCache = "$cartella/$lingua-$giorni-$hex" . ($cs ? '-' . strtolower($cs) : '') . '.png';
 if (is_file($fileCache) && time() - filemtime($fileCache) < CI_DURATA) ci_manda($fileCache, CI_DURATA);
 
 $db = new SQLite3(EVENTS_DB_PATH, SQLITE3_OPEN_READONLY);
 $db->busyTimeout(5000);
-$c = condividi_contatto($db, $hex);
+$c = condividi_contatto($db, $hex, $cs);
 if (!$c) ci_esci(404);
 if (!ci_conta('nuove', CI_MAX_NUOVE_ORA)) ci_esci(429);
-$punti = array_values(traccia_punti($db, $hex, $giorni > 0 ? time() - $giorni * 86400 : 0));
+$punti = array_values(traccia_punti($db, $hex, $giorni > 0 ? time() - $giorni * 86400 : 0, $cs));
 $schemi = [];
 if ($db->querySingle("SELECT 1 FROM main.sqlite_master WHERE type='table' AND name='schemi'")) {
-    $st = $db->prepare("SELECT tipo, lat, lon, raggio_nm FROM main.schemi WHERE hex = :h AND lat IS NOT NULL AND rilevato_utc >= :da");
+    $st = $db->prepare("SELECT tipo, lat, lon, raggio_nm FROM main.schemi WHERE hex = :h AND lat IS NOT NULL AND rilevato_utc >= :da"
+                       . ($cs ? ' AND callsign = :c' : ''));
     $st->bindValue(':h', $hex);
+    if ($cs) $st->bindValue(':c', $cs);
     $st->bindValue(':da', $giorni > 0 ? gmdate('Y-m-d H:i:s', time() - $giorni * 86400) . ' UTC' : '0');
     $r = $st->execute();
     while ($s = $r->fetchArray(SQLITE3_ASSOC)) $schemi[] = $s;

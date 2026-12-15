@@ -279,21 +279,28 @@ def lista_interesse(ac: "Aircraft", regole: List[Tuple[str, str, str]]) -> Optio
     return None
 
 
-# Indirizzi ICAO segnaposto: transponder non configurati, li usano decine di velivoli
-# diversi (000001 aveva 49 nominativi). Come CANALE_HEX_FITTIZI in canale_lib.php.
-HEX_FITTIZI = {"000000", "000001", "ffffff"}
+# Indirizzi ICAO segnaposto, condivisi: transponder lasciati sull'indirizzo predefinito.
+# Non sono rumore: 000001 lo usano elicotteri e velivoli militari italiani in
+# esercitazione e a bassa quota (49 nominativi da agosto: IEI, IAM090x, ALA, ERMES,
+# TIGER, RIVA...). Si registrano come gli altri, ma il velivolo e' il nominativo:
+# silenzio e tracce vanno per (hex, nominativo). Come HEX_CONDIVISI in percorsi.php.
+HEX_CONDIVISI = {"000000", "000001", "ffffff"}
 HEX_RE = re.compile(r"^[0-9a-f]{6}$")
+
+
+def chiave_velivolo(hx: str, callsign: Optional[str]) -> str:
+    """L'hex; per un indirizzo condiviso, hex/nominativo (due velivoli diversi)."""
+    return f"{hx}/{(callsign or '').strip()}" if hx in HEX_CONDIVISI else hx
 
 
 def da_adsb(ac: dict, is_mil: bool) -> "Aircraft":
     """Un contatto come lo da' adsb.fi (formato readsb) -> Aircraft.
 
-    Solleva ValueError per un indirizzo che non e' un velivolo ICAO: segnaposto,
-    TIS-B/ADS-R con il prefisso «~», valori non esadecimali. I chiamanti saltano il
-    contatto.
+    Solleva ValueError per un indirizzo che non e' ICAO (TIS-B/ADS-R con il
+    prefisso «~», valori non esadecimali): i chiamanti saltano il contatto.
     """
     hx = str(ac.get("hex") or "").strip().lower()
-    if not HEX_RE.match(hx) or hx in HEX_FITTIZI:
+    if not HEX_RE.match(hx):
         raise ValueError(f"hex non ICAO: {hx!r}")
     # readsb/tar1090 non hanno un campo "ground": un aereo a terra ha
     # alt_baro == "ground".
@@ -544,8 +551,9 @@ def ultimi_visti(conn: sqlite3.Connection, secondi: int) -> Dict[str, float]:
     zero (che registrava di nuovo tutti i contatti appena visti)."""
     limite = (dt.datetime.now(dt.timezone.utc) - dt.timedelta(seconds=secondi)).strftime("%Y-%m-%d %H:%M:%S UTC")
     visti = {}
-    for hx, ts in conn.execute("SELECT hex, MAX(first_seen_utc) FROM events WHERE first_seen_utc >= ? GROUP BY hex", (limite,)):
-        visti[hx] = dt.datetime.strptime(ts, "%Y-%m-%d %H:%M:%S UTC").replace(tzinfo=dt.timezone.utc).timestamp()
+    for hx, cs, ts in conn.execute("""SELECT hex, CASE WHEN hex IN ('000000','000001','ffffff') THEN callsign END,
+                                             MAX(first_seen_utc) FROM events WHERE first_seen_utc >= ? GROUP BY 1, 2""", (limite,)):
+        visti[chiave_velivolo(hx, cs)] = dt.datetime.strptime(ts, "%Y-%m-%d %H:%M:%S UTC").replace(tzinfo=dt.timezone.utc).timestamp()
     return visti
 
 
@@ -840,10 +848,22 @@ class Tracce:
             if ac.seen_pos is not None and ac.seen_pos > TRACCIA_POS_VECCHIA:
                 continue
             volo = self.vivi.get(ac.hex)
+            if (volo is not None and ac.hex in HEX_CONDIVISI and ac.flight
+                    and volo.get("cs") and ac.flight != volo["cs"]):
+                # Indirizzo condiviso (000001...), nominativo diverso: e' un altro
+                # velivolo. La traccia di prima si chiude qui.
+                del self.vivi[ac.hex]
+                if len(volo["p"]) >= 2:
+                    self.chiuse.append({"hex": ac.hex, "i": volo["i"], "int": volo.get("int"), "p": volo["p"],
+                                        "c": int(adesso), "cs": volo["cs"]})
+                self.cambiato = True
+                volo = None
             if volo is None:
                 if ac.hex not in dentro:
                     continue                # un volo si comincia a seguire solo sopra l'Italia
                 volo = self.vivi[ac.hex] = {"i": int(adesso), "u": int(adesso), "int": ac.interest, "p": []}
+            if ac.hex in HEX_CONDIVISI and ac.flight and not volo.get("cs"):
+                volo["cs"] = ac.flight      # il nominativo del velivolo che usa l'indirizzo condiviso
             t = int(adesso - (ac.seen_pos or 0))
             punti = volo["p"]
             if punti:
@@ -855,11 +875,14 @@ class Tracce:
                     # di prima si chiude qui; la nuova si apre solo sopra l'Italia.
                     del self.vivi[ac.hex]
                     if len(punti) >= 2:
-                        self.chiuse.append({"hex": ac.hex, "i": volo["i"], "int": volo.get("int"), "p": punti, "c": int(adesso)})
+                        self.chiuse.append({"hex": ac.hex, "i": volo["i"], "int": volo.get("int"), "p": punti, "c": int(adesso),
+                                            "cs": volo.get("cs")})
                     self.cambiato = True
                     if ac.hex not in dentro:
                         continue
                     volo = self.vivi[ac.hex] = {"i": int(adesso), "u": int(adesso), "int": ac.interest, "p": []}
+                    if ac.hex in HEX_CONDIVISI and ac.flight:
+                        volo["cs"] = ac.flight
                     punti = volo["p"]
             volo["u"] = int(adesso)
             if punti:
@@ -879,7 +902,8 @@ class Tracce:
                    if adesso - v["u"] > TRACCIA_PAUSA or len(v["p"]) >= TRACCIA_MAX_PUNTI]:
             volo = self.vivi.pop(hx)
             if len(volo["p"]) >= 2:
-                self.chiuse.append({"hex": hx, "i": volo["i"], "int": volo.get("int"), "p": volo["p"], "c": int(adesso)})
+                self.chiuse.append({"hex": hx, "i": volo["i"], "int": volo.get("int"), "p": volo["p"], "c": int(adesso),
+                                    "cs": volo.get("cs")})
             self.cambiato = True
 
     def salva_ram(self, adesso: float) -> None:
@@ -1078,7 +1102,8 @@ def ciclo(args, conn, polygons, zone, dopo, last_mil_alert, tracce):
         righe: List[dict] = []
         for ac in aircraft:
             now_ts = time.time()
-            if not ac.hex or now_ts - last_mil_alert.get(ac.hex, 0) < args.mil_cooldown:
+            chiave = chiave_velivolo(ac.hex, ac.flight)
+            if not ac.hex or now_ts - last_mil_alert.get(chiave, 0) < args.mil_cooldown:
                 continue
             # None solo per i valori assenti: quota 0 ft e velocita' 0 kt sono validi
             righe.append({
@@ -1093,7 +1118,7 @@ def ciclo(args, conn, polygons, zone, dopo, last_mil_alert, tracce):
                 "interest": ac.interest,
                 "track": ac.track,
             })
-            last_mil_alert[ac.hex] = now_ts
+            last_mil_alert[chiave] = now_ts
 
         if righe:
             try:
@@ -1107,7 +1132,7 @@ def ciclo(args, conn, polygons, zone, dopo, last_mil_alert, tracce):
                 conn.rollback()
                 # non persi: tolti dal silenzio, si ritentano al giro successivo
                 for r in righe:
-                    last_mil_alert.pop(r["hex"], None)
+                    last_mil_alert.pop(chiave_velivolo(r["hex"], r["callsign"]), None)
                 print(f"[WARN] Scrittura su database fallita, riprovo al prossimo giro: {e}", file=sys.stderr, flush=True)
 
         if schemi_nuovi:
