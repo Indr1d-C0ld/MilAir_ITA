@@ -127,19 +127,19 @@ function table_params(array $get): array {
  * spesso non trasmette la categoria ADS-B, quindi si ripiega su una mappa statica.
  */
 function getAircraftCategory($modelT) {
+    // Designatori ICAO (DOC 8643), più alcuni nomi commerciali che compaiono nei dati.
+    // Prima mancavano proprio i designatori veri (Q4, B06, EC25, H160...) e 6 Global
+    // Hawk e 2 Black Hawk risultavano «aerei».
     static $helicopters = [
-        // Osservati nel database
-        'A139', 'A169', 'A119', 'AS32', 'H60', 'EH10', 'EC45', 'NH90', 'H47',
-        // Altri tipi elicottero comuni non ancora osservati, per copertura futura
-        'A109', 'A129', 'AW09', 'AW139', 'AW169', 'AW189', 'AH64', 'UH1', 'CH47',
-        'MI8', 'MI17', 'MI24', 'EC20', 'EC30', 'EC35', 'EC55', 'EC75', 'H145', 'H135',
-        'H175', 'B412', 'B429', 'B206', 'R44', 'R66', 'S70', 'S76', 'S92', 'GAZL', 'LYNX',
+        'A109', 'A119', 'A129', 'A139', 'A149', 'A169', 'A189', 'AW09', 'AW139', 'AW169', 'AW189',
+        'AS32', 'AS3B', 'AS50', 'AS55', 'AS65', 'EC20', 'EC25', 'EC30', 'EC35', 'EC45', 'EC55', 'EC75',
+        'H125', 'H135', 'H145', 'H160', 'H175', 'EH10', 'NH90', 'TIGR', 'PUMA', 'GAZL', 'LYNX', 'ALO3',
+        'H47', 'H53', 'H53S', 'H60', 'H64', 'AH64', 'UH1', 'UH1Y', 'H1', 'CH47', 'S61', 'S70', 'S76', 'S92',
+        'B06', 'B06T', 'B105', 'B212', 'B407', 'B412', 'B429', 'B505', 'B206', 'BK17', 'R22', 'R44', 'R66',
+        'MI8', 'MI17', 'MI24', 'MI28', 'KA52',
     ];
     static $drones = [
-        // Osservato nel database (Heron)
-        'HRON',
-        // Altri UAV militari comuni, per copertura futura
-        'HERM', 'MQ9', 'MQ1', 'MQ1P', 'RQ4', 'RQ7', 'RQ11', 'RQ170', 'WK1', 'TB2',
+        'HRON', 'HERN', 'HERM', 'Q1', 'Q4', 'Q9', 'MQ9', 'MQ1', 'MQ1P', 'RQ4', 'RQ7', 'RQ11', 'RQ170', 'WK1', 'TB2', 'P1HH',
     ];
     $modelT = strtoupper(trim((string)$modelT));
     if ($modelT === '') {
@@ -157,7 +157,7 @@ function getAircraftCategory($modelT) {
 /**
  * Categoria emettitore ADS-B trasmessa dal transponder (ICAO Annex 10 / DO-260B:
  * A7 = rotorcraft, B6 = UAV, A1-A6 = ala fissa): quando c'è, prevale sulla
- * classificazione dedotta dal modello.
+ * classificazione dedotta dal modello, salvo un modello noto come elicottero o drone.
  */
 function mapAdsbCategory($code) {
     $code = strtoupper(trim((string)$code));
@@ -367,7 +367,11 @@ function table_load(SQLite3 $db, array $p): array {
         }
 
         $row['country']  = getCountryCode($row['hex'], $row['reg'], $row['callsign'], $customRules);
-        $row['category'] = mapAdsbCategory($row['transponder_category'] ?? null) ?? getAircraftCategory($row['model_t']);
+        // Un modello noto come elicottero o drone vale prima della categoria trasmessa:
+        // alcuni transponder dichiarano A2 su un Black Hawk. Per il resto vale la trasmessa.
+        $daModello = getAircraftCategory($row['model_t']);
+        $row['category'] = in_array($daModello, ['elicottero', 'drone'], true)
+            ? $daModello : (mapAdsbCategory($row['transponder_category'] ?? null) ?? $daModello);
         $row['last_squawk'] = trim($row['last_squawk'] ?? '');
         $row['squawk_is_emergency'] = isset(EMERGENCY_SQUAWKS[$row['last_squawk']]);
         [$row['operator'], $row['operator_src']] = resolveOperator($row['hex'], $row['callsign'] ?? '', $row['reg'] ?? '', $row['model_t'] ?? '', $operatorRules, $operatorHistory);

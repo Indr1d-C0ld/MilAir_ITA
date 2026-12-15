@@ -120,8 +120,9 @@ if ($a) {
 
     // Registrazioni: numeri d'insieme, e le piu' recenti
     $colPruaEv = colonna_disponibile($db, 'events', 'track') ? 'track' : 'NULL';
-    $tot = scheda_riga($db, "SELECT COUNT(*) AS n, MAX(CASE WHEN typeof(alt_ft) IN ('integer','real') THEN alt_ft END) AS alt,
-            MAX(CASE WHEN typeof(gs_kt) IN ('integer','real') THEN gs_kt END) AS gs FROM main.events WHERE hex = :hex", $hex) ?: ['n' => 0, 'alt' => null, 'gs' => null];
+    $tot = scheda_riga($db, "WITH " . sql_cte_velocita() . " SELECT COUNT(*) AS n, MAX(CASE WHEN typeof(e.alt_ft) IN ('integer','real') THEN e.alt_ft END) AS alt,
+            MAX(CASE WHEN " . sql_velocita_credibile('e.gs_kt', 'e.category') . " THEN e.gs_kt END) AS gs
+            FROM main.events e LEFT JOIN vm ON vm.model_t = e.model_t WHERE e.hex = :hex", $hex) ?: ['n' => 0, 'alt' => null, 'gs' => null];
     $ultime = scheda_righe($db, "SELECT first_seen_utc, callsign, lat, lon, alt_ft, gs_kt, squawk, ground, $colPruaEv AS track
             FROM main.events WHERE hex = :hex ORDER BY first_seen_utc DESC LIMIT 25", $hex);
 

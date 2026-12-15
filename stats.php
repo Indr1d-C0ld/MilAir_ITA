@@ -67,7 +67,9 @@ try {
 
     // 4. Velocità media per modello
     $speedData = [];
-    $res = $db->query("SELECT model_t, AVG(gs_kt) as avg_speed FROM aircraft WHERE gs_kt > 0 GROUP BY model_t ORDER BY avg_speed DESC LIMIT 10");
+    // solo velocità credibili e numeriche: «'' > 0» è vero in SQLite e AVG contava il testo come 0
+    $res = $db->query("WITH " . sql_cte_velocita() . " SELECT a.model_t, AVG(a.gs_kt) as avg_speed FROM aircraft a LEFT JOIN vm ON vm.model_t = a.model_t
+                       WHERE " . sql_velocita_credibile('a.gs_kt', 'a.category') . " GROUP BY a.model_t ORDER BY avg_speed DESC LIMIT 10");
     while ($row = $res->fetchArray(SQLITE3_ASSOC)) $speedData[] = $row;
 
     // 5. Contatti distinti per giorno (ultimi 30 giorni, calendario italiano).
@@ -143,13 +145,14 @@ try {
     while ($row = $res->fetchArray(SQLITE3_ASSOC)) $topRegs[] = $row;
 
     // 8. Record e primati
-    $recordAlt = $db->query("SELECT hex, callsign, model_t, alt_ft FROM aircraft
-        WHERE alt_ft IS NOT NULL AND alt_ft != '' AND alt_ft > 0
-        ORDER BY CAST(alt_ft AS INTEGER) DESC LIMIT 1")->fetchArray(SQLITE3_ASSOC);
+    // Primati su tutti i contatti registrati (prima: sull'ultima istantanea di ogni velivolo),
+    // solo con valori credibili: i dati grezzi restano, ma un PC-7 a 1.967 kt non è un primato
+    $recordAlt = $db->query("SELECT hex, callsign, model_t, alt_ft FROM events
+        WHERE typeof(alt_ft) IN ('integer','real') AND alt_ft > 0 AND alt_ft <= 80000
+        ORDER BY alt_ft DESC LIMIT 1")->fetchArray(SQLITE3_ASSOC);
 
-    $recordSpeed = $db->query("SELECT hex, callsign, model_t, gs_kt FROM aircraft
-        WHERE gs_kt IS NOT NULL AND gs_kt != '' AND gs_kt > 0
-        ORDER BY CAST(gs_kt AS REAL) DESC LIMIT 1")->fetchArray(SQLITE3_ASSOC);
+    $recordSpeed = $db->query("WITH " . sql_cte_velocita() . " SELECT e.hex, e.callsign, e.model_t, e.gs_kt FROM events e LEFT JOIN vm ON vm.model_t = e.model_t
+        WHERE " . sql_velocita_credibile('e.gs_kt', 'e.category') . " ORDER BY e.gs_kt DESC LIMIT 1")->fetchArray(SQLITE3_ASSOC);
 
     $recordStreak = $db->query("SELECT hex, callsign, model_t, max_consecutive_days FROM aircraft
         ORDER BY max_consecutive_days DESC LIMIT 1")->fetchArray(SQLITE3_ASSOC);

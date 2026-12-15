@@ -181,7 +181,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         $code = normalizeOperatorCode($_POST['operator_code'] ?? '');
         $description = trim($_POST['operator_description'] ?? '');
         if (!in_array($field, $allowedFields['operator_rules'], true) || $pattern === '' || $code === '') {
-            header('Location: rules.php?msgtype=error&msg=' . urlencode('Regola operatore non salvata: servono campo, pattern e un codice di 2-4 lettere o cifre.') . '#operatori');
+            header('Location: rules.php?msgtype=error&msg=' . urlencode('Regola operatore non salvata: servono campo, pattern e un codice di 2-4 lettere o cifre, oppure «-» per nessun operatore.') . '#operatori');
             exit;
         }
         if (isset($_POST['edit_operator']) && $id > 0) {
@@ -854,6 +854,8 @@ function getFlagEmoji($code) {
        (nominativi tattici, voli senza nominativo) valgono queste regole e, in mancanza, lo storico dello stesso velivolo
        quando indica un solo operatore. In tabella un operatore dedotto ha accanto il segno <code>≈</code>.
        Il codice è di 2-4 lettere o cifre: è anche il nome del file del logo in <code>opflags/</code>.
+       Le regole valgono <strong>prima</strong> del nominativo: un nominativo tattico che sembra un codice ICAO
+       (es. <code>PEG51</code>) si corregge con una regola. Il codice <code>-</code> vuol dire «nessun operatore».
        Vince la regola più recente. Puoi usare <code>*</code> come jolly, oppure un intervallo <code>BASSO - ALTO</code>.</p>
     <form method="post" class="filter-bar">
         <?= csrf_field() ?>

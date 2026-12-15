@@ -521,8 +521,11 @@ def registra(conn: sqlite3.Connection, righe: List[dict]) -> int:
 
         # 3. riepilogo per hex
         if cur.execute("SELECT 1 FROM aircraft WHERE hex = ?", (hx,)).fetchone():
+            # nominativo, marche e modello: l'ultimo noto (un giro senza nominativo non lo
+            # cancella: 67 velivoli l'avevano perso); il resto e' l'istantanea di adesso
             cur.execute("""UPDATE aircraft SET last_seen_utc=?, seen_count=seen_count+?,
-                               callsign=?, reg=?, model_t=?, lat=?, lon=?, alt_ft=?, gs_kt=?, squawk=?, ground=?,
+                               callsign=COALESCE(?, callsign), reg=COALESCE(?, reg), model_t=COALESCE(?, model_t),
+                               lat=?, lon=?, alt_ft=?, gs_kt=?, squawk=?, ground=?,
                                category=COALESCE(?, category), interest=?, track=?
                            WHERE hex=?""", (ts, 1 if giorno_nuovo else 0) + valori + (interesse, prua, hx))
         else:

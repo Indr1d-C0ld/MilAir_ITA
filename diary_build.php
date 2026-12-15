@@ -71,6 +71,26 @@ try {
     exit(1);
 }
 
+// Il giro di ogni notte recupera anche i giorni rimasti indietro (ultimi 14) che hanno
+// contatti ma nessuna voce: prima si costruiva solo «ieri», e una notte saltata (server
+// spento, errore) lasciava un buco per sempre (2-6 agosto, 17-18 ottobre 2026).
+if (!isset($opts['day']) && !isset($opts['backfill'])) {
+    $mancanti = [];
+    $inizio = new DateTime($yesterday, $rome);
+    for ($i = 14; $i >= 1; $i--) {
+        $g = (clone $inizio)->modify("-{$i} day")->format('Y-m-d');
+        $c = $db->prepare('SELECT 1 FROM diary_days WHERE day = ?');
+        $c->bindValue(1, $g);
+        if ($c->execute()->fetchArray()) continue;
+        [$da, $a] = diary_day_bounds_utc($g);
+        $c = $db->prepare('SELECT 1 FROM events WHERE first_seen_utc >= ? AND first_seen_utc < ? LIMIT 1');
+        $c->bindValue(1, $da);
+        $c->bindValue(2, $a);
+        if ($c->execute()->fetchArray()) $mancanti[] = $g;
+    }
+    $days = array_merge($mancanti, $days);
+}
+
 $errors = 0;
 foreach ($days as $day) {
     try {

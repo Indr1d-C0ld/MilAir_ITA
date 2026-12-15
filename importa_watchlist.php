@@ -91,14 +91,28 @@ foreach ($voci as $origine => $righe) {
     while ($r = $res->fetchArray(SQLITE3_ASSOC)) $imparati[$r['reg']] = $r['hex'];
     $res->finalize();
     $db->exec("DELETE FROM watchlist WHERE origine = '$origine'");
+    // L'elenco esteso non ripete un velivolo dell'elenco curato (che lo classifica a mano e
+    // decide se e' da verificare), ne' se stesso: prima 13 hex stavano due volte nello stesso
+    // gruppo, e una voce estesa scavalcava il «da verificare» della curata.
+    $curati = [];
+    if ($origine === 'estesa') {
+        $res = $db->query("SELECT DISTINCT hex FROM watchlist WHERE origine = 'curata' AND hex IS NOT NULL AND hex != ''");
+        while ($r = $res->fetchArray(SQLITE3_NUM)) $curati[$r[0]] = true;
+        $res->finalize();
+    }
+    $gia = [];
+    $saltate = 0;
     $st = $db->prepare("INSERT INTO watchlist (hex, reg, gruppo, operatore, tipo, tipo_icao, opaco, affidabilita, note, link, origine) VALUES (?,?,?,?,?,?,?,?,?,?,?)");
     foreach ($righe as $v) {
         if ($v['hex'] === '') $v['hex'] = $imparati[$v['reg']] ?? null;
+        if ($v['hex'] && (isset($curati[$v['hex']]) || isset($gia[$v['hex'] . ' ' . $v['gruppo']]))) { $saltate++; continue; }
+        if ($v['hex']) $gia[$v['hex'] . ' ' . $v['gruppo']] = true;
         foreach ([...array_values($v), $origine] as $k => $x) $st->bindValue($k + 1, $x);
         $st->execute();
         $st->reset();
     }
-    $righeLog[] = date('Y-m-d H:i') . " Watchlist $origine: " . count($righe) . " voci (prima $prima), " . count(array_filter($righe, fn($v) => $v['hex'] === '')) . " da riconoscere dalle marche\n";
+    $righeLog[] = date('Y-m-d H:i') . " Watchlist $origine: " . (count($righe) - $saltate) . " voci (prima $prima), " . count(array_filter($righe, fn($v) => $v['hex'] === '')) . " da riconoscere dalle marche"
+        . ($saltate ? ", $saltate già nell'elenco curato o doppie" : '') . "\n";
 }
 if ($attiva) $db->exec("UPDATE watchlist_gruppi SET enabled = 1");
 $res = $db->query("SELECT g.label, g.natura, g.enabled, g.notify, (SELECT COUNT(*) FROM watchlist w WHERE w.gruppo = g.gruppo) AS n FROM watchlist_gruppi g ORDER BY g.ordine");

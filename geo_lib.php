@@ -82,6 +82,26 @@ function normalize_rule_pattern(string $field, $pattern): ?string {
     return preg_replace('/\s+/', ' ', $p);
 }
 
+/**
+ * Velocità al suolo credibile, come condizione SQL. I dati grezzi restano com'erano
+ * (anche un valore assurdo è un'informazione sulla fonte), ma primati, massimi e medie
+ * non li usano: un PC-7 a 2.365 kt e un P180 a 1.002 finivano in testa alle statistiche.
+ * Credibile: numerica, elicotteri (A7) fino a 220 kt, il resto fino a 1.100, e non oltre
+ * 2,2 volte la velocità media del suo modello (almeno 250 kt), quando il modello ha
+ * almeno 5 contatti. La media viene dalla CTE «vm» (sql_cte_velocita()), unita alla
+ * query con «LEFT JOIN vm ON vm.model_t = <tabella>.model_t».
+ */
+function sql_cte_velocita(): string {
+    return "vm AS (SELECT model_t, AVG(gs_kt) AS media FROM main.events
+                   WHERE model_t IS NOT NULL AND model_t != '' AND typeof(gs_kt) IN ('integer','real') AND gs_kt BETWEEN 50 AND 1100
+                   GROUP BY model_t HAVING COUNT(*) >= 5)";
+}
+
+function sql_velocita_credibile(string $vel = 'gs_kt', string $cat = 'category', string $media = 'vm.media'): string {
+    return "(typeof($vel) IN ('integer','real') AND $vel > 0 AND $vel <= CASE WHEN $cat = 'A7' THEN 220 ELSE 1100 END"
+        . " AND ($media IS NULL OR $vel <= MAX(250, 2.2 * $media)))";
+}
+
 /** Codice nazione di una regola: 2-4 lettere (ISO, NATO, UN); altrimenti '' e la regola si rifiuta. */
 function normalize_country_code($code): string {
     $code = strtoupper(trim(is_scalar($code) ? (string)$code : ''));
@@ -266,8 +286,12 @@ const OPERATOR_RULES_SCHEMA = "CREATE TABLE IF NOT EXISTS operator_rules (
 const OPERATOR_FIELDS = ['hex', 'callsign', 'reg', 'model_t'];
 
 /** Codice operatore come lo accetta la tabella: 2-4 lettere o cifre, maiuscolo; '' se non valido. */
+/** Il codice di una regola che dice «nessun operatore»: un nominativo tattico che sembra un codice ICAO. */
+const OPERATORE_NESSUNO = '-';
+
 function normalizeOperatorCode($code): string {
     $c = strtoupper(trim((string)$code));
+    if ($c === OPERATORE_NESSUNO) return $c;
     return preg_match('/^[A-Z0-9]{2,4}$/', $c) ? $c : '';
 }
 
@@ -309,18 +333,25 @@ function loadOperatorHistory(SQLite3 $db, array $rules = []): array {
 /**
  * L'operatore di una riga: [codice o null, origine]. Origine: '' se viene dal
  * nominativo, 'regola' o 'storico' se e' dedotto (le pagine lo segnalano).
+ *
+ * Le regole dell'analista vengono PRIMA del nominativo (dal 16/12/2026). Prima
+ * qualunque «3 lettere + cifra» diventava un codice operatore e nessuna regola
+ * poteva correggerlo: nominativi tattici come PEG51 (PC-21 svizzeri) o VEGAS44
+ * (C-12 statunitensi) portavano il codice e il logo di un'altra compagnia. Una
+ * regola con operatore «-» dice «nessun operatore»: il nominativo e' tattico.
  */
 function resolveOperator($hex, $callsign, $reg, $model, array $rules, array $storico): array {
-    $op = operatorFromCallsign($callsign);
-    if ($op !== null) return [$op, ''];
     $valori = ['hex' => $hex, 'callsign' => $callsign, 'reg' => $reg, 'model_t' => $model];
     foreach ($rules as $rule) {
         $v = strtoupper(trim((string)($valori[$rule['field']] ?? '')));
         if ($v !== '' && patternMatch($v, $rule['pattern'])) {
             $c = normalizeOperatorCode($rule['operator']);
+            if ($c === OPERATORE_NESSUNO) return [null, 'regola'];
             if ($c !== '') return [$c, 'regola'];
         }
     }
+    $op = operatorFromCallsign($callsign);
+    if ($op !== null) return [$op, ''];
     $h = strtolower(trim((string)$hex));
     if (isset($storico[$h])) return [$storico[$h], 'storico'];
     return [null, ''];

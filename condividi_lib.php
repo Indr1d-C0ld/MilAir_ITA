@@ -180,9 +180,10 @@ function condividi_contatto(SQLite3 $db, string $hex, ?string $cs = null): ?arra
     $militare = !$lista;
     if (!$lista && ($w = watchlist_di(watchlist_mappa($db), $cs !== null ? '' : $hex, $a['reg']))) { $lista = $w['lista']; $stile = ['colore' => $w['colore'], 'fascia' => $w['fascia']]; }
     $colore = $stile['colore'] ?? null;
-    $st = $db->prepare("SELECT COUNT(*) AS n, MAX(CASE WHEN typeof(alt_ft) IN ('integer','real') THEN alt_ft END) AS alt,
-                               MAX(CASE WHEN typeof(gs_kt) IN ('integer','real') THEN gs_kt END) AS gs FROM main.events
-                        WHERE hex = :h" . ($cs !== null ? ' AND callsign = :c' : ''));
+    $st = $db->prepare("WITH " . sql_cte_velocita() . " SELECT COUNT(*) AS n, MAX(CASE WHEN typeof(e.alt_ft) IN ('integer','real') THEN e.alt_ft END) AS alt,
+                               MAX(CASE WHEN " . sql_velocita_credibile('e.gs_kt', 'e.category') . " THEN e.gs_kt END) AS gs
+                        FROM main.events e LEFT JOIN vm ON vm.model_t = e.model_t
+                        WHERE e.hex = :h" . ($cs !== null ? ' AND e.callsign = :c' : ''));
     $st->bindValue(':h', $hex);
     if ($cs !== null) $st->bindValue(':c', $cs);
     $tot = $st->execute()->fetchArray(SQLITE3_ASSOC) ?: [];

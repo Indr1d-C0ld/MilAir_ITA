@@ -241,11 +241,14 @@ function watchlist_voci(SQLite3 $db, string $hex, ?string $reg): array {
     return $out;
 }
 
-/** true se la watchlist conosce il velivolo solo per voci non ancora verificate: niente avvisi automatici. */
+/**
+ * true se la voce che prevale (la curata, prima delle altre) e' ancora da verificare:
+ * niente avvisi automatici. Prima bastava una voce dell'elenco esteso sullo stesso hex
+ * per scavalcare il «da verificare» deciso a mano.
+ */
 function watchlist_da_verificare(SQLite3 $db, string $hex, ?string $reg): bool {
     $voci = watchlist_voci($db, $hex, $reg);
-    foreach ($voci as $v) if ($v['affidabilita'] !== 'da_verificare') return false;
-    return (bool)$voci;
+    return $voci && $voci[0]['affidabilita'] === 'da_verificare';
 }
 
 /** Perche' un gruppo interessa: la frase che si mostra accanto al distintivo. */
@@ -283,8 +286,14 @@ function watchlist_mappa(SQLite3 $db): array {
     $res = @$db->query("SELECT w.hex, w.reg, g.label, g.colore FROM watchlist w JOIN watchlist_gruppi g ON g.gruppo = w.gruppo
                         WHERE g.enabled = 1 ORDER BY w.origine = 'curata' DESC, w.id");
     while ($res && ($r = $res->fetchArray(SQLITE3_ASSOC))) {
-        $k = $r['hex'] ? strtolower($r['hex']) : 'r:' . strtoupper((string)$r['reg']);
-        $out[$k] ??= ['lista' => $r['label'], 'colore' => $r['colore'], 'fascia' => watchlist_stile($stili, $r['label'])['fascia']];
+        $voce = ['lista' => $r['label'], 'colore' => $r['colore'], 'fascia' => watchlist_stile($stili, $r['label'])['fascia']];
+        if ($r['hex']) $out[strtolower($r['hex'])] ??= $voce;
+        // Anche per marche, se le ha: un velivolo noto per marche che vola con un altro hex
+        // (re-immatricolato, o hex sbagliato nell'elenco) prima restava senza distintivo.
+        // Solo marche con un prefisso di nazionalita' (lettere e trattino): «041» o «3»
+        // sono matricole che si ripetono tra forze aeree diverse.
+        $reg = strtoupper(trim((string)$r['reg']));
+        if ($reg !== '' && (!$r['hex'] || preg_match('/^[A-Z0-9]{1,3}-[A-Z0-9]+$/', $reg))) $out['r:' . $reg] ??= $voce;
     }
     return $out;
 }

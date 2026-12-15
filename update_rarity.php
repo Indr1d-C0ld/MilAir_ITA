@@ -22,12 +22,16 @@ if (php_sapi_name() !== 'cli') { http_response_code(403); exit; }
  *     singolo, modificatore)
  *
  * I punti si sommano in un punteggio composito (0-20), che decide la fascia
- * finale tramite SOGLIE FISSE (non percentili sulla popolazione corrente) —
- * un vero drop table non retrocede un oggetto Leggendario a Comune solo
- * perché il gruppo ha trovato altri 50 oggetti dopo, e questa logica fa lo
- * stesso: la fascia di un hex resta stabile nel tempo (a parità di
- * seen_count/operatore/nazionalità), non viene ricalcolata "relativamente"
- * a cosa c'è oggi nel database.
+ * finale tramite SOGLIE FISSE (non percentili sulla popolazione corrente).
+ * Le soglie sono fisse, ma operatore e nazionalità si ricontano a ogni giro:
+ * se arrivano altri velivoli dello stesso operatore, la fascia scende.
+ *
+ * Correzioni del 16/12/2026 (audit):
+ *  - la popolazione è quella militare: i voli d'interesse (civili seguiti per
+ *    scelta) non spostano più la rarità dei militari, e si confrontano con essa;
+ *  - nazione ignota (ZZ) e operatore ignoto non sono «rari»: 0 punti la
+ *    nazione, 2 l'operatore (prima 4 e 2,5, che l'arrotondamento portava a 3);
+ *  - un indirizzo condiviso (000001...) non è un velivolo: sempre Common.
  *
  * Le soglie sono state calibrate sulla distribuzione reale del database al
  * 28/08/2026 (532 hex): vanno probabilmente ritoccate in futuro quando
@@ -106,16 +110,20 @@ $countryCounts = [];
 // elicottero che vola come VOLPE valeva «operatore ignoto» pur avendone uno.
 $operatorRules = loadOperatorRules($db);
 $operatorHistory = loadOperatorHistory($db, $operatorRules);
-$res = $db->query("SELECT hex, seen_count, reg, callsign, model_t FROM aircraft");
+$colInteresse = colonna_disponibile($db, 'aircraft', 'interest') ? 'interest' : 'NULL AS interest';
+$res = $db->query("SELECT hex, seen_count, reg, callsign, model_t, $colInteresse FROM aircraft");
 while ($r = $res->fetchArray(SQLITE3_ASSOC)) {
     [$op] = resolveOperator($r['hex'], $r['callsign'], $r['reg'], $r['model_t'], $operatorRules, $operatorHistory);
     $cc = getCountryCode($r['hex'], $r['reg'], $r['callsign'], $customRules);
     $r['op'] = $op;
     $r['cc'] = $cc;
-    if ($op !== null) {
-        $operatorCounts[$op] = ($operatorCounts[$op] ?? 0) + 1;
+    // si contano solo i militari: sono la popolazione su cui si misura la rarità
+    if (empty($r['interest']) && !hex_condiviso($r['hex'])) {
+        if ($op !== null) {
+            $operatorCounts[$op] = ($operatorCounts[$op] ?? 0) + 1;
+        }
+        $countryCounts[$cc] = ($countryCounts[$cc] ?? 0) + 1;
     }
-    $countryCounts[$cc] = ($countryCounts[$cc] ?? 0) + 1;
     $rows[] = $r;
 }
 // Stessa precauzione per le altre letture, anche se completate: SQLite non
@@ -145,13 +153,24 @@ function rarityTier($score) {
 $tierCounts = ['Mythic' => 0, 'Legendary' => 0, 'Epic' => 0, 'Rare' => 0, 'Uncommon' => 0, 'Common' => 0];
 $nuova = [];
 foreach ($rows as $r) {
+    if (hex_condiviso($r['hex'])) {
+        // indirizzo condiviso da molti velivoli: «giorni visti» e operatore sono di tutti
+        $tierCounts['Common']++;
+        $nuova[$r['hex']] = [(int)$r['seen_count'], 'Common', 0];
+        continue;
+    }
+    // Un volo d'interesse non sta nei conteggi: si misura come se fosse il primo
+    // militare del suo gruppo in più (+1)
+    $piu = empty($r['interest']) ? 0 : 1;
     $scPts = rarityPoints((int)$r['seen_count']);
-    // Operatore non ricavabile (né dal nominativo, né da regole o storico): punteggio
-    // neutro (metà scala), per non premiare né penalizzare un formato di callsign atipico.
-    $opPts = $r['op'] !== null ? rarityPoints($operatorCounts[$r['op']]) : 2.5;
-    $ccPts = rarityPoints($countryCounts[$r['cc']]);
+    // Operatore non ricavabile (né dal nominativo, né da regole o storico): 2 punti,
+    // un gruppo medio. Non 2,5: l'arrotondamento lo portava a 3 e un velivolo visto
+    // una volta, senza operatore, diventava Mythic.
+    $opPts = $r['op'] !== null ? rarityPoints(($operatorCounts[$r['op']] ?? 0) + $piu) : 2;
+    // Nazione ignota: nessun punto (non è rara, è sconosciuta)
+    $ccPts = $r['cc'] === 'ZZ' ? 0 : rarityPoints(($countryCounts[$r['cc']] ?? 0) + $piu);
 
-    $composite = (int) round($scPts * 2 + $opPts + $ccPts);
+    $composite = $scPts * 2 + $opPts + $ccPts;
     $tier = rarityTier($composite);
     $tierCounts[$tier]++;
     $nuova[$r['hex']] = [(int)$r['seen_count'], $tier, $composite];
