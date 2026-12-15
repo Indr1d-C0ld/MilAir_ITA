@@ -238,4 +238,5 @@ ci_testo($im, 'mono', 10.5, $L, CI_A - 16, '#5b6b7a', $host . ' · ' . t('dati A
 imagepng($im, $fileCache . '.tmp', 6);
 imagedestroy($im);
 rename($fileCache . '.tmp', $fileCache);
+ci_pulisci($cartella);
 ci_manda($fileCache, CI_DURATA);

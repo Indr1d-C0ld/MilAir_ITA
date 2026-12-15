@@ -197,7 +197,7 @@ foreach ($righe as $r) {
     <?= lingua_script(['📍 Ingresso in area', '📐 Rilievo a pettine', '🌀 Circuito', '🌀 Orbita']) ?>
     <script>
     (function () {
-        const schemi = <?= json_encode($perMappa, JSON_HEX_TAG | JSON_HEX_AMP | JSON_UNESCAPED_UNICODE) ?>;
+        const schemi = <?= json_script($perMappa) ?>;
         const mappa = L.map('mappaSchemi', {scrollWheelZoom: false});
         L.tileLayer('https://server.arcgisonline.com/ArcGIS/rest/services/Canvas/World_Dark_Gray_Base/MapServer/tile/{z}/{y}/{x}', {
             attribution: 'Tiles &copy; Esri &mdash; Esri, HERE, Garmin, OpenStreetMap', maxZoom: 16

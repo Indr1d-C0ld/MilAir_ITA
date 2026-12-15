@@ -529,12 +529,12 @@ $e = fn($s) => htmlspecialchars((string)$s);
 
     <script>
     // Condividere: link, testo e immagine dipendono dal periodo scelto in «Dove ha volato»
-    let CONDIVIDI = <?= json_encode(condividi_dati($db, $hex, $fotoPs), JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES | JSON_HEX_TAG | JSON_HEX_AMP) ?>;
+    let CONDIVIDI = <?= json_script(condividi_dati($db, $hex, $fotoPs)) ?>;
     </script>
     <?= lingua_script(['📍 Ingresso in area', '📐 Rilievo a pettine', '🌀 Circuito', '🌀 Orbita', 'carico…', 'nessuna posizione nel periodo', 'Link copiato', 'Testo copiato', 'Immagine copiata: incollala dove vuoi', 'Copia dell\'immagine non riuscita: usa «Scarica immagine»', 'Immagine copiata: nel post incollala con Ctrl+V (o «Incolla» sul telefono)', 'Il browser ha bloccato la nuova finestra: riprova il pulsante', 'Questo browser non apre la condivisione di sistema: testo copiato negli appunti', 'Copia non riuscita: seleziona e copia a mano', 'Condivisione non riuscita', '%s caratteri', '%s caratteri: Telegram ne accetta fino a 4.096, accorcia il testo', 'per X solo la lingua della pagina: nelle due è troppo lungo', 'troppo lungo per aprire X già scritto: il pulsante copia il testo, da incollare nel post', 'Testo copiato: incollalo nel post, poi aggiungi l\'immagine con «Copia immagine»', 'Alt:', 'Vel:', 'posizioni', '%s fitte', 'tratto', 'tratti', 'traccia non disponibile']) ?>
     <script>
     (function () {
-        const dati = <?= json_encode($datiMappa) ?>;
+        const dati = <?= json_script($datiMappa) ?>;
         const mappa = L.map('mappaScheda', {scrollWheelZoom: false});
         L.tileLayer('https://server.arcgisonline.com/ArcGIS/rest/services/Canvas/World_Dark_Gray_Base/MapServer/tile/{z}/{y}/{x}', {
             attribution: 'Tiles &copy; Esri &mdash; Esri, HERE, Garmin, OpenStreetMap', maxZoom: 16

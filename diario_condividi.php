@@ -61,6 +61,6 @@ header('X-Robots-Tag: noindex');
 <body>
     <p><a href="<?= $e($diario) ?>"><?= $e(t('Apri il Diario')) ?> →</a></p>
     <img src="<?= $e($img) ?>" width="1200" height="630" alt="<?= $e($titolo) ?>">
-    <script>location.replace(<?= json_encode($diario) ?>);</script>
+    <script>location.replace(<?= json_script($diario) ?>);</script>
 </body>
 </html>

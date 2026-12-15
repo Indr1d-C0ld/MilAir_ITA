@@ -82,6 +82,12 @@ function normalize_rule_pattern(string $field, $pattern): ?string {
     return preg_replace('/\s+/', ' ', $p);
 }
 
+/** Codice nazione di una regola: 2-4 lettere (ISO, NATO, UN); altrimenti '' e la regola si rifiuta. */
+function normalize_country_code($code): string {
+    $code = strtoupper(trim(is_scalar($code) ? (string)$code : ''));
+    return preg_match('/^[A-Z]{2,4}$/', $code) ? $code : '';
+}
+
 /** Colore di sfondo di una regola: solo "#rrggbb" (finisce in un attributo style). */
 function normalize_rule_color($color): ?string {
     return (is_string($color) && preg_match('/^#[0-9A-Fa-f]{6}$/', trim($color))) ? strtolower(trim($color)) : null;

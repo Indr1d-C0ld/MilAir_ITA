@@ -96,7 +96,9 @@ function candidati(array $conf, SQLite3 $stato, int $dal): array {
     $c = [];
     while ($a = $r->fetchArray(SQLITE3_ASSOC)) {
         $hex = strtolower((string)$a['hex']);
-        if (!preg_match('/^[0-9a-f]{6}$/', $hex)) continue;
+        // Solo indirizzi ICAO veri: 000001 e simili sono segnaposto dei transponder, usati
+        // da decine di velivoli diversi; il post ne sommava tracce, quote e giorni.
+        if (!preg_match('/^[0-9a-f]{6}$/', $hex) || in_array($hex, CANALE_HEX_FITTIZI, true)) continue;
         $giorno = date('Y-m-d', utc_epoch($a['created_at']));
         if (isset($visti["$hex $giorno"])) continue;
         $visti["$hex $giorno"] = true;

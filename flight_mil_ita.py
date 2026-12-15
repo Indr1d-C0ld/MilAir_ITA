@@ -106,9 +106,12 @@ def safe_int(val):
 
 def safe_float(val):
     try:
-        return float(val)
+        f = float(val)
     except (TypeError, ValueError):
         return None
+    # json.loads accetta 1e999: un infinito arrivava al PHP e json_encode falliva
+    # (la mappa usciva vuota)
+    return f if math.isfinite(f) else None
 
 def safe_bool(val) -> Optional[bool]:
     if isinstance(val, bool):
@@ -227,7 +230,7 @@ def fetch_zone(zone: List[Tuple[float, float, int]]) -> List[dict]:
     visti: Dict[str, dict] = {}
     for lat, lon, nm in zone:
         for ac in fetch_adsb(API_ZONA.format(lat=lat, lon=lon, nm=nm), "zona") or []:
-            hx = (ac.get("hex") or "").lower()
+            hx = str(ac.get("hex") or "").lower()   # un hex numerico dall'API fermava il ciclo
             if hx and hx not in visti:
                 visti[hx] = ac
     return list(visti.values())
@@ -276,8 +279,22 @@ def lista_interesse(ac: "Aircraft", regole: List[Tuple[str, str, str]]) -> Optio
     return None
 
 
+# Indirizzi ICAO segnaposto: transponder non configurati, li usano decine di velivoli
+# diversi (000001 aveva 49 nominativi). Come CANALE_HEX_FITTIZI in canale_lib.php.
+HEX_FITTIZI = {"000000", "000001", "ffffff"}
+HEX_RE = re.compile(r"^[0-9a-f]{6}$")
+
+
 def da_adsb(ac: dict, is_mil: bool) -> "Aircraft":
-    """Un contatto come lo da' adsb.fi (formato readsb) -> Aircraft."""
+    """Un contatto come lo da' adsb.fi (formato readsb) -> Aircraft.
+
+    Solleva ValueError per un indirizzo che non e' un velivolo ICAO: segnaposto,
+    TIS-B/ADS-R con il prefisso «~», valori non esadecimali. I chiamanti saltano il
+    contatto.
+    """
+    hx = str(ac.get("hex") or "").strip().lower()
+    if not HEX_RE.match(hx) or hx in HEX_FITTIZI:
+        raise ValueError(f"hex non ICAO: {hx!r}")
     # readsb/tar1090 non hanno un campo "ground": un aereo a terra ha
     # alt_baro == "ground".
     alt_raw = ac.get("alt_baro")
@@ -288,7 +305,7 @@ def da_adsb(ac: dict, is_mil: bool) -> "Aircraft":
     else:
         on_ground = safe_bool(ac.get("ground"))
     return Aircraft(
-        (ac.get("hex") or "").lower(),
+        hx,
         (ac.get("flight") or "").strip(),
         safe_float(ac.get("lat")),
         safe_float(ac.get("lon")),

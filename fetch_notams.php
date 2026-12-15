@@ -199,6 +199,16 @@ for ($attempt = 1; $attempt <= 3 && !$saved; $attempt++) {
             !== serialize(array_map(fn($v) => $v === null ? null : (string)$v, $r)), ARRAY_FILTER_USE_BOTH);
         $daTogliere = array_diff_key($esistenti, $nuovi);
 
+        // Uno scarico troncato non svuota la cache: il 10/12 una pagina parziale ha
+        // lasciato per tre ore 164 aree su 669. Un calo oltre il 30% in un giro non è
+        // credibile (i NOTAM scadono a poche decine al giorno): si tiene la cache e si
+        // riprova al giro dopo, senza segnare il controllo come riuscito.
+        if (count($esistenti) >= 50 && count($nuovi) < 0.7 * count($esistenti)) {
+            echo "$logPrefix Errore: scarico sospetto, " . count($nuovi) . " aree contro " . count($esistenti)
+                . " in cache. Cache lasciata com'è.\n";
+            exit(1);
+        }
+
         if ($daScrivere || $daTogliere) {
             $db->exec('BEGIN IMMEDIATE');
             $del = $db->prepare("DELETE FROM notams_cache WHERE id = ?");

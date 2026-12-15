@@ -8,7 +8,9 @@ require_once __DIR__ . '/percorsi.php';
 
 const CANALE_CONF = MILAIR_DATI . '/canale_telegram.json';
 const CANALE_DB = MILAIR_DATI . '/canale_telegram.db';
-const CANALE_MAX_CARATTERI = 4000; // Telegram: 4096 per messaggio
+const CANALE_MAX_CARATTERI = 4000;
+/** Indirizzi ICAO segnaposto (transponder non configurati): mai un velivolo solo. Come HEX_FITTIZI nel logger. */
+const CANALE_HEX_FITTIZI = ['000000', '000001', 'ffffff']; // Telegram: 4096 per messaggio
 
 function riga_log(string $s): void {
     echo '[' . date('Y-m-d H:i') . '] ' . $s . "\n";

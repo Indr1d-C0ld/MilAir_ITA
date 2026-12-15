@@ -28,7 +28,7 @@ if (isset($_GET['dati'])) {
     header('Content-Type: application/json; charset=utf-8');
     header('Cache-Control: private, max-age=120');
     header('X-Robots-Tag: noindex');
-    echo json_encode(condividi_dati($db, $hex, ps_foto($hex)), JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES);
+    echo json_encode(condividi_dati($db, $hex, ps_foto($hex)), JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES | JSON_INVALID_UTF8_SUBSTITUTE | JSON_PARTIAL_OUTPUT_ON_ERROR);
     exit;
 }
 $scheda = condividi_base() . 'scheda.php?hex=' . $hex;
@@ -74,6 +74,6 @@ header('Cache-Control: public, max-age=300');
 <body>
     <p><a href="<?= $e($scheda) ?>"><?= $e(t('Apri la scheda del contatto')) ?> →</a></p>
     <img src="<?= $e($img) ?>" width="1200" height="630" alt="<?= $e($titolo) ?>">
-    <script>location.replace(<?= json_encode($scheda) ?>);</script>
+    <script>location.replace(<?= json_script($scheda) ?>);</script>
 </body>
 </html>

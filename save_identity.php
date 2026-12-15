@@ -39,8 +39,17 @@ if (!preg_match('/^[0-9A-F]{6}$/', $hex)) {
 }
 $hexLower = strtolower($hex);
 
-$reg = trim($_POST['reg'] ?? '');
-$callsign = trim($_POST['callsign'] ?? '');
+// Marche e nominativo: lettere, cifre e trattino, al massimo 12 caratteri (le marche più
+// lunghe ne hanno 10). Altro testo finiva negli onclick della tabella e, lungo, costava
+// secondi di CPU a ogni immagine di condivisione (ci_testo()).
+$reg = strtoupper(trim(is_string($_POST['reg'] ?? null) ? $_POST['reg'] : ''));
+$callsign = strtoupper(trim(is_string($_POST['callsign'] ?? null) ? $_POST['callsign'] : ''));
+foreach (['reg' => $reg, 'callsign' => $callsign] as $campo => $valore) {
+    if ($valore !== '' && !preg_match('/^[A-Z0-9-]{1,12}$/', $valore)) {
+        http_response_code(400);
+        respond(false, ['error' => "$campo non valido: solo lettere, cifre e trattino, al massimo 12 caratteri"]);
+    }
+}
 // sanitizeCode() e non solo strtoupper/trim: $modelT finisce nel NOME DI FILE
 // della foto modello (vedi $modelForPhoto più sotto), quindi deve essere ridotto
 // ai soli caratteri sicuri. Senza, un valore come "../../EVIL" sopravviveva

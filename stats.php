@@ -583,10 +583,10 @@ try {
         new Chart(document.getElementById('dailyChart'), {
             type: 'line',
             data: {
-                labels: <?= json_encode(array_column($dates, 'day')) ?>,
+                labels: <?= json_script(array_column($dates, 'day')) ?>,
                 datasets: [{
                     label: tr('Contatti distinti'),
-                    data: <?= json_encode(array_column($dates, 'cnt')) ?>,
+                    data: <?= json_script(array_column($dates, 'cnt')) ?>,
                     borderColor: '#f2a33a',
                     backgroundColor: 'rgba(242, 163, 58, 0.14)',
                     fill: true,
@@ -622,10 +622,10 @@ try {
         new Chart(document.getElementById('modelChart'), {
             type: 'bar',
             data: {
-                labels: <?= json_encode(array_column($models, 'model_t')) ?>,
+                labels: <?= json_script(array_column($models, 'model_t')) ?>,
                 datasets: [{
                     label: tr('Conteggio'),
-                    data: <?= json_encode(array_column($models, 'cnt')) ?>,
+                    data: <?= json_script(array_column($models, 'cnt')) ?>,
                     backgroundColor: 'rgba(255, 159, 64, 0.6)'
                 }]
             },
@@ -638,8 +638,8 @@ try {
         });
 
         // Rarità
-        const rarityLabels = <?= json_encode(array_column($rarity, 'rarity')) ?>;
-        const rarityCounts = <?= json_encode(array_column($rarity, 'cnt')) ?>;
+        const rarityLabels = <?= json_script(array_column($rarity, 'rarity')) ?>;
+        const rarityCounts = <?= json_script(array_column($rarity, 'cnt')) ?>;
         const rarityColors = {
             'Mythic': '#ff4d6d',
             'Legendary': '#ff9f1c',
@@ -663,10 +663,10 @@ try {
         new Chart(document.getElementById('speedChart'), {
             type: 'bar',
             data: {
-                labels: <?= json_encode(array_column($speedData, 'model_t')) ?>,
+                labels: <?= json_script(array_column($speedData, 'model_t')) ?>,
                 datasets: [{
                     label: tr('Velocità media (kt)'),
-                    data: <?= json_encode(array_column($speedData, 'avg_speed')) ?>,
+                    data: <?= json_script(array_column($speedData, 'avg_speed')) ?>,
                     backgroundColor: 'rgba(75, 192, 192, 0.6)'
                 }]
             },
@@ -681,10 +681,10 @@ try {
         new Chart(document.getElementById('hexChart'), {
             type: 'bar',
             data: {
-                labels: <?= json_encode(array_column($hexs, 'hex')) ?>,
+                labels: <?= json_script(array_column($hexs, 'hex')) ?>,
                 datasets: [{
                     label: tr('Numero eventi'),
-                    data: <?= json_encode(array_column($hexs, 'cnt')) ?>,
+                    data: <?= json_script(array_column($hexs, 'cnt')) ?>,
                     backgroundColor: 'rgba(153, 102, 255, 0.6)'
                 }]
             },
@@ -700,10 +700,10 @@ try {
         new Chart(document.getElementById('countryChart'), {
             type: 'bar',
             data: {
-                labels: <?= json_encode($countryLabels) ?>,
+                labels: <?= json_script($countryLabels) ?>,
                 datasets: [{
                     label: tr('Numero aeromobili'),
-                    data: <?= json_encode($countryValues) ?>,
+                    data: <?= json_script($countryValues) ?>,
                     backgroundColor: 'rgba(255, 205, 86, 0.6)'
                 }]
             },
@@ -719,10 +719,10 @@ try {
         new Chart(document.getElementById('squawkChart'), {
             type: 'bar',
             data: {
-                labels: <?= json_encode(array_column($squawkTop, 'squawk')) ?>,
+                labels: <?= json_script(array_column($squawkTop, 'squawk')) ?>,
                 datasets: [{
                     label: tr('Numero eventi'),
-                    data: <?= json_encode(array_column($squawkTop, 'cnt')) ?>,
+                    data: <?= json_script(array_column($squawkTop, 'cnt')) ?>,
                     backgroundColor: 'rgba(220, 53, 69, 0.6)'
                 }]
             },

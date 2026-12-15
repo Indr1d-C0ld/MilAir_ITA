@@ -1,0 +1,17 @@
+# MilAir ITA — /run/milair su un tmpfs proprio, con un tetto.
+# Ci stanno le sessioni, la cache delle immagini e i file vivi del logger. Prima
+# stava nel /run di sistema: chi riusciva a riempirlo fermava tutto il server.
+# Sostituire @UID@ e @GID@ con uid e gid numerici dell'utente proprietario
+# dell'app e del gruppo di Apache, poi: systemctl enable --now run-milair.mount
+[Unit]
+Description=MilAir ITA - RAM per sessioni, immagini e file vivi (con tetto)
+Before=systemd-tmpfiles-setup.service milair-logger.service apache2.service
+
+[Mount]
+What=tmpfs
+Where=/run/milair
+Type=tmpfs
+Options=size=128m,mode=2770,uid=@UID@,gid=@GID@,nosuid,nodev,noexec
+
+[Install]
+WantedBy=local-fs.target

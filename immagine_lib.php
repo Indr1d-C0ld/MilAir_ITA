@@ -30,6 +30,18 @@ function ci_conta(string $nome, int $max, int $quanti = 1): bool {
     @file_put_contents($f, (string)($n + $quanti), LOCK_EX);
     return true;
 }
+/**
+ * Toglie dalla cache le immagini finite scadute: prima non le cancellava nessuno e,
+ * al ritmo consentito, crescevano di centinaia di MB al giorno in RAM. Gira una
+ * volta ogni 20 immagini nuove; 6 ore è la durata più lunga (quella del Diario).
+ */
+function ci_pulisci(string $cartella, int $eta = 21600): void {
+    if (random_int(1, 20) !== 1) return;
+    foreach (glob($cartella . '/*.png') ?: [] as $f) {
+        if (time() - (int)@filemtime($f) > $eta) @unlink($f);
+    }
+}
+
 function ci_manda(string $f, int $durata = 600): never {
     header('Content-Type: image/png');
     header('Cache-Control: public, max-age=' . $durata);

@@ -19,7 +19,8 @@ if ($_SERVER['REQUEST_METHOD'] !== 'POST') {
 }
 require_csrf();
 
-$hex = $_POST['hex'] ?? '';
+$hex = is_string($_POST['hex'] ?? null) ? strtolower(trim($_POST['hex'])) : '';
+if (!preg_match('/^[0-9a-f]{6}$/', $hex)) $hex = '';   // solo un hex ICAO: finiva nella pagina dei preferiti
 $action = $_POST['action'] ?? 'add';
 $returnUrl = safe_local_url($_POST['return'] ?? '');
 

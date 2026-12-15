@@ -153,12 +153,13 @@ function get_auth_db(): SQLite3 {
 /**
  * Prepara autenticazione e sessione per la richiesta.
  *
- * La sessione e' pigra: nasce solo se il browser ne ha gia' una (cookie), su
- * un POST, o sulle pagine con un modulo aperto anche a chi non ha fatto
- * l'accesso (PAGINE_CON_MODULO: il login, le richieste, il primo avvio). Una
- * visita anonima alla tabella o alla mappa non apre nessuna sessione e non
- * scrive nulla: prima ogni richiesta, crawler compresi, lasciava un file di
- * sessione.
+ * La sessione e' pigra: nasce solo se il browser ne ha gia' una VERA (cookie con
+ * un file di sessione esistente) o sulle pagine con un modulo aperto anche a chi
+ * non ha fatto l'accesso (PAGINE_CON_MODULO: il login, le richieste, il primo
+ * avvio). Una visita anonima alla tabella o alla mappa non apre nessuna sessione
+ * e non scrive nulla. Prima bastavano un POST qualsiasi o un cookie inventato
+ * per creare un file di sessione nuovo in RAM: un modo, per chiunque, di
+ * riempire /run. Un POST senza sessione cade comunque sul controllo CSRF.
  *
  * La sessione va aperta QUI, prima di qualunque output: a pagina iniziata le
  * intestazioni sono gia' partite e il cookie non si puo' piu' mandare.
@@ -167,8 +168,7 @@ const PAGINE_CON_MODULO = ['login.php', 'richieste.php', 'setup.php'];
 
 function auth_bootstrap(): void {
     if (session_status() !== PHP_SESSION_ACTIVE
-        && (isset($_COOKIE[MILAIR_SESSIONE])
-            || ($_SERVER['REQUEST_METHOD'] ?? 'GET') === 'POST'
+        && (sessione_esistente()
             || in_array(basename($_SERVER['SCRIPT_NAME'] ?? ''), PAGINE_CON_MODULO, true))) {
         avvia_sessione();
     }
@@ -179,6 +179,13 @@ function auth_bootstrap(): void {
 }
 
 const MILAIR_SESSIONE = 'MILAIRSESSID';
+
+/** Il cookie di sessione punta a una sessione che esiste davvero (file in MILAIR_RAM/sessions)? */
+function sessione_esistente(): bool {
+    $id = $_COOKIE[MILAIR_SESSIONE] ?? null;
+    return is_string($id) && preg_match('/^[A-Za-z0-9,-]{22,256}$/', $id)
+        && is_file(MILAIR_RAM . '/sessions/sess_' . $id);
+}
 
 function avvia_sessione(): void {
     if (session_status() === PHP_SESSION_ACTIVE) {
@@ -302,12 +309,17 @@ function current_role(): string {
 // Login / logout
 // ---------------------------------------------------------------------------
 
-function log_login_attempt(string $username, string $ip, bool $success): void {
-    $stmt = get_auth_db()->prepare("INSERT INTO login_attempts (username, ip, success) VALUES (?, ?, ?)");
-    $stmt->bindValue(1, $username);
-    $stmt->bindValue(2, $ip);
-    $stmt->bindValue(3, $success ? 1 : 0);
-    $stmt->execute();
+/** Username ammessi, al login come alla creazione degli utenti. */
+const LOGIN_USERNAME_RE = '/^[A-Za-z0-9_.\-]{3,64}$/';
+/** bcrypt di una stringa casuale, costo 12 come gli hash di PHP 8.4. */
+const LOGIN_HASH_FITTIZIO = '$2y$12$TNo34d85C5sk9eP8GjgagO77OsaPaz8/jgWi4JPPykZv4gHFIch3.';
+
+/** L'IP dei limiti: per IPv6 il /64, che chi attacca ha per intero. */
+function login_chiave_ip(string $ip): string {
+    if (filter_var($ip, FILTER_VALIDATE_IP, FILTER_FLAG_IPV6)) {
+        return inet_ntop(substr(inet_pton($ip), 0, 8) . str_repeat("\0", 8)) . '/64';
+    }
+    return $ip;
 }
 
 /**
@@ -319,37 +331,72 @@ function log_login_attempt(string $username, string $ip, bool $success): void {
  */
 function attempt_login(string $username, string $password): array {
     $db = get_auth_db();
-    $ip = $_SERVER['REMOTE_ADDR'] ?? '';
-    $username = trim($username);
     $genericError = t('Credenziali non valide.');
+    $username = trim($username);
 
-    $stmt = $db->prepare("SELECT COUNT(*) AS c FROM login_attempts WHERE username = ? AND success = 0 AND created_at > datetime('now','-15 minutes')");
-    $stmt->bindValue(1, $username);
-    $attemptsByUser = (int)$stmt->execute()->fetchArray(SQLITE3_ASSOC)['c'];
-
-    $stmt = $db->prepare("SELECT COUNT(*) AS c FROM login_attempts WHERE ip = ? AND success = 0 AND created_at > datetime('now','-15 minutes')");
-    $stmt->bindValue(1, $ip);
-    $attemptsByIp = (int)$stmt->execute()->fetchArray(SQLITE3_ASSOC)['c'];
-
-    if ($attemptsByUser >= 5 || $attemptsByIp >= 15) {
-        log_login_attempt($username, $ip, false);
+    // Input impossibile: respinto prima di toccare il database. Prima ogni tentativo
+    // finiva in login_attempts così com'era: uno username da 20 MB per richiesta, da
+    // anonimi, bastava a riempire il disco. La regola è quella della creazione utenti.
+    if (!preg_match(LOGIN_USERNAME_RE, $username) || strlen($password) > 1024 || str_contains($password, "\0")) {
+        usleep(300000);
         return ['ok' => false, 'error' => $genericError];
+    }
+    $ip = login_chiave_ip($_SERVER['REMOTE_ADDR'] ?? '');
+
+    // Conteggio e registrazione nella stessa transazione, PRIMA di password_verify:
+    // prima il conteggio precedeva di ~0,6 s la scrittura, e una raffica parallela
+    // passava ben oltre i 5 tentativi. Contano solo i fallimenti dopo l'ultimo
+    // accesso riuscito; i tentativi respinti dal limite non si registrano, così il
+    // blocco non si rinnova da solo.
+    $db->exec('BEGIN IMMEDIATE');
+    try {
+        $conta = function (string $sql, array $par) use ($db): int {
+            $st = $db->prepare($sql);
+            foreach ($par as $k => $v) $st->bindValue($k + 1, $v);
+            return (int)$st->execute()->fetchArray(SQLITE3_NUM)[0];
+        };
+        $finestra = "success = 0 AND created_at > datetime('now','-15 minutes')";
+        $coppia = $conta("SELECT COUNT(*) FROM login_attempts WHERE username = ? AND ip = ? AND $finestra
+            AND id > COALESCE((SELECT MAX(id) FROM login_attempts WHERE username = ? AND ip = ? AND success = 1), 0)",
+            [$username, $ip, $username, $ip]);
+        $perIp = $conta("SELECT COUNT(*) FROM login_attempts WHERE ip = ? AND $finestra
+            AND id > COALESCE((SELECT MAX(id) FROM login_attempts WHERE ip = ? AND success = 1), 0)", [$ip, $ip]);
+        $perUtente = $conta("SELECT COUNT(*) FROM login_attempts WHERE username = ? AND $finestra", [$username]);
+        if ($coppia >= 5 || $perIp >= 15) {
+            $db->exec('COMMIT');
+            return ['ok' => false, 'error' => $genericError];
+        }
+        $st = $db->prepare("INSERT INTO login_attempts (username, ip, success) VALUES (?, ?, 0)");
+        $st->bindValue(1, $username);
+        $st->bindValue(2, $ip);
+        $st->execute();
+        $tentativo = $db->lastInsertRowID();
+        $db->exec('COMMIT');
+    } catch (Throwable $e) {
+        @$db->exec('ROLLBACK');
+        throw $e;
+    }
+
+    // Sul solo username nessun blocco rigido: chi lo conosceva poteva tenere fuori
+    // l'admin per sempre. Da 10 errori in 15 minuti, da IP diversi, un ritardo che
+    // cresce fino a 5 s, e un avviso nel log al ventesimo.
+    if ($perUtente >= 10) {
+        if ($perUtente === 20) {
+            error_log("MilAir: 20 accessi falliti in 15 minuti per l'utente " . $username . ' da IP diversi');
+        }
+        sleep(min(5, intdiv($perUtente, 10)));
     }
 
     $stmt = $db->prepare("SELECT * FROM users WHERE username = ?");
     $stmt->bindValue(1, $username);
     $row = $stmt->execute()->fetchArray(SQLITE3_ASSOC);
 
-    // Hash fittizio per mantenere un tempo di risposta costante anche
-    // quando lo username non esiste (evita di rivelarne l'esistenza).
-    static $dummyHash = null;
-    if ($dummyHash === null) {
-        $dummyHash = password_hash('dummy-password-per-tempo-costante', PASSWORD_DEFAULT);
-    }
-    $passwordOk = password_verify($password, $row['password_hash'] ?? $dummyHash);
+    // Hash fittizio, dello stesso costo di quelli veri: il tempo di risposta non
+    // rivela se lo username esiste. È fisso: ricalcolarlo a ogni tentativo
+    // raddoppiava il costo del login.
+    $passwordOk = password_verify($password, $row['password_hash'] ?? LOGIN_HASH_FITTIZIO);
 
     if (!$row || !$passwordOk || !(int)$row['is_active']) {
-        log_login_attempt($username, $ip, false);
         return ['ok' => false, 'error' => $genericError];
     }
 
@@ -368,7 +415,9 @@ function attempt_login(string $username, string $password): array {
     $stmt->bindValue(2, $row['id']);
     $stmt->execute();
 
-    log_login_attempt($username, $ip, true);
+    $st = $db->prepare("UPDATE login_attempts SET success = 1 WHERE id = ?");
+    $st->bindValue(1, $tentativo, SQLITE3_INTEGER);
+    $st->execute();
     return ['ok' => true];
 }
 
@@ -402,14 +451,14 @@ function logout(): void {
  * Rifiuta tutto il resto: schemi (https:, javascript:), host ("//evil"),
  * backslash e spazi/a capo, cioè open redirect e link "Annulla" eseguibili.
  */
-function safe_local_url(?string $url, string $default = 'index.php'): string {
-    $url = trim((string)$url);
+function safe_local_url(mixed $url, string $default = 'index.php'): string {
+    $url = is_string($url) ? trim($url) : '';   // ?next[]=… dava un TypeError (pagina 500)
     $appBase = rtrim(str_replace('\\', '/', dirname($_SERVER['SCRIPT_NAME'] ?? '/')), '/') . '/';
     if (str_starts_with($url, $appBase)) {
         $url = substr($url, strlen($appBase));
     }
-    if (preg_match('#^[A-Za-z0-9_\-]+\.php(\?[^\s\\\\]*)?$#', $url)) {
-        return $url;
+    if (preg_match('#^[A-Za-z0-9_\-]+\.php(\?[^\s\\\\]*)?$#', $url) && !str_starts_with($url, 'logout.php')) {
+        return $url;   // non logout.php: «entra e poi esci subito» non è un ritorno
     }
     return $default;
 }
@@ -452,6 +501,34 @@ function require_role(string $minRole): void {
 // CSRF
 // ---------------------------------------------------------------------------
 
+/**
+ * Escape per contesto, da usare ovunque al posto di htmlspecialchars/json_encode a mano.
+ *   h()           testo o attributo HTML; accetta null e byte UTF-8 non validi
+ *   h_js()        un valore come argomento JS dentro un attributo on*="" (es. onclick="f(<?= h_js($x) ?>)"):
+ *                 htmlspecialchars da solo non basta, perché il browser decodifica &#039; prima di eseguire
+ *   json_script() JSON da scrivere dentro <script>: mai «</script>» o «<!--», mai «false» per un byte
+ *                 non valido o un INF (prima una sola riga sporca lasciava «const x = ;» e la pagina vuota)
+ */
+function h(mixed $v): string {
+    return htmlspecialchars((string)$v, ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8');
+}
+
+function h_js(mixed $v): string {
+    return h(json_encode((string)$v, JSON_HEX_TAG | JSON_HEX_AMP | JSON_HEX_APOS | JSON_HEX_QUOT | JSON_INVALID_UTF8_SUBSTITUTE));
+}
+
+const JSON_SCRIPT = JSON_HEX_TAG | JSON_HEX_AMP | JSON_HEX_APOS | JSON_HEX_QUOT
+    | JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES | JSON_INVALID_UTF8_SUBSTITUTE | JSON_PARTIAL_OUTPUT_ON_ERROR;
+
+function json_script(mixed $v): string {
+    $j = json_encode($v, JSON_SCRIPT);
+    if ($j === false) {
+        error_log('MilAir: json_script non riuscito: ' . json_last_error_msg());
+        return 'null';
+    }
+    return $j;
+}
+
 function csrf_token(): string {
     avvia_sessione();   // di solito gia' aperta da auth_bootstrap(), vedi PAGINE_CON_MODULO
     return $_SESSION['csrf_token'] ?? '';
@@ -464,7 +541,8 @@ function csrf_field(): string {
 /** Da chiamare esplicitamente solo nei rami che scrivono (POST), non su ogni GET. */
 function require_csrf(): void {
     $token = $_POST['csrf_token'] ?? $_SERVER['HTTP_X_CSRF_TOKEN'] ?? '';
-    if (hash_equals($_SESSION['csrf_token'] ?? '', (string)$token)) {
+    $atteso = (string)($_SESSION['csrf_token'] ?? '');
+    if ($atteso !== '' && is_string($token) && hash_equals($atteso, $token)) {
         return;
     }
     http_response_code(403);

@@ -94,7 +94,7 @@ while ($row = $res->fetchArray(SQLITE3_ASSOC)) {
 }
 
 // Ottieni il timestamp Unix per ogni marker per il filtraggio client-side
-$markersJson = json_encode($markers);
+$markersJson = json_script($markers);
 
 // Layer NOTAM (aree geografiche delimitate), se la cache esiste
 $notamAreas = [];
@@ -116,13 +116,18 @@ if ($notamsTableExists) {
         }
     }
 }
+// L'ultima voce nuova o cambiata: se la fonte non ne manda da giorni, la mappa lo dice.
+// Dal 7/12 al 15/12 la fonte non ha mandato nulla di nuovo e la mappa scriveva «agg.»
+// con l'ora dell'ultimo controllo, come se i dati fossero freschi.
+$notamUltimoNuovo = $notamUpdatedAt;
+$notamFermoGiorni = $notamUltimoNuovo ? intdiv(time() - (int)strtotime($notamUltimoNuovo . ' UTC'), 86400) : 0;
 // L'ultimo controllo riuscito (fetch_notams.php lo segna in RAM); dopo un
 // riavvio, finche' non ne arriva uno, la data dell'ultima voce cambiata.
 $notamControllo = @filemtime(MILAIR_RAM . '/cache/notams-controllati');
 if ($notamControllo && $notamAreas) {
     $notamUpdatedAt = gmdate('Y-m-d H:i:s', $notamControllo);
 }
-$notamAreasJson = json_encode($notamAreas);
+$notamAreasJson = json_script($notamAreas);
 
 // Schemi di volo degli ultimi 14 giorni (orbite, circuiti, ingressi nelle aree
 // sorvegliate), che il logger riconosce sulle tracce: uno strato della mappa.
@@ -302,6 +307,7 @@ if ($db->querySingle("SELECT name FROM sqlite_master WHERE type='table' AND name
             font-family: 'Segoe UI', Roboto, 'Helvetica Neue', Arial, sans-serif;
             font-size: 0.85em;
         }
+        .notam-controls .notam-fermi { color: #ffb35c; }
         .notam-controls .notam-meta {
             color: #6c757d;
             font-size: 0.9em;
@@ -338,7 +344,10 @@ if ($db->querySingle("SELECT name FROM sqlite_master WHERE type='table' AND name
     <div class="notam-controls">
         <div class="notam-meta">
             <?php if ($notamUpdatedAt): ?>
-                <?= t('🚧 NOTAM: %d aree · agg. %s', count($notamAreas), htmlspecialchars(formatDateIt($notamUpdatedAt))) ?><br>
+                <?= t('🚧 NOTAM: %d aree · agg. %s', count($notamAreas), h(formatDateIt($notamUpdatedAt))) ?><br>
+                <?php if ($notamFermoGiorni >= 2): ?>
+                    <span class="notam-fermi">⚠️ <?= t('Nessun NOTAM nuovo dal %s: la fonte potrebbe essere ferma.', h(formatDateIt($notamUltimoNuovo))) ?></span><br>
+                <?php endif; ?>
             <?php else: ?>
                 <?= t('🚧 NOTAM: cache non ancora popolata.') ?><br>
             <?php endif; ?>
@@ -519,8 +528,8 @@ if ($db->querySingle("SELECT name FROM sqlite_master WHERE type='table' AND name
         // I voli d'interesse (non militari seguiti per scelta) hanno un rombo attorno alla
         // sagoma, i militari in watchlist un cerchio tratteggiato: nel colore del gruppo, che
         // dice la gravita' (watchlist_lib.php). Rombo piu' pieno e alone salendo di fascia.
-        const STILI_LISTE = <?= json_encode((object)watchlist_stili($db), JSON_HEX_TAG | JSON_UNESCAPED_UNICODE) ?>;
-        const STILE_RISERVA = {colore: <?= json_encode(WATCHLIST_COLORE) ?>, fascia: <?= WATCHLIST_FASCIA ?>};
+        const STILI_LISTE = <?= json_script((object)watchlist_stili($db)) ?>;
+        const STILE_RISERVA = {colore: <?= json_script(WATCHLIST_COLORE) ?>, fascia: <?= WATCHLIST_FASCIA ?>};
         const FASCE = {5: [.30, 5], 4: [.24, 4], 3: [.18, 3], 2: [.12, 0], 1: [.08, 0]};   // riempimento, alone (px)
         function stileLista(lista) { return STILI_LISTE[lista] || STILE_RISERVA; }
         // Il distintivo di una lista, come watchlist_badge() in PHP
@@ -556,19 +565,21 @@ if ($db->querySingle("SELECT name FROM sqlite_master WHERE type='table' AND name
         }
         let layerGroup = L.layerGroup().addTo(map);
         let trackLayerGroup = L.layerGroup().addTo(map);
-        const focusHex = <?= json_encode($_GET['focus'] ?? '') ?>;
+        const focusHex = <?= json_script(is_string($_GET['focus'] ?? null) && preg_match('/^[0-9a-f]{6}$/i', $_GET['focus']) ? strtolower($_GET['focus']) : '') ?>;
 
         // ---------------- Layer NOTAM (aree geografiche) ----------------
         const notamAreas = <?= $notamAreasJson ?>;
         let notamLayerGroup = L.layerGroup();
 
         function notamPopup(n) {
+            // Testi di una fonte esterna: escape di tutto; i soli <br> della validita' tornano a capo
+            const conBr = s => esc(s).replace(/&lt;br\s*\/?&gt;/gi, '<br>');
             return `
-                <b>${n.reference || n.id}</b><br>
-                ${n.meaning || ''}<br>
-                <small>FL ${n.fl_lower ?? '?'} - ${n.fl_upper ?? '?'}</small><br>
-                <small>${n.validity || ''}</small>
-                <span class="notam-text">${n.notam_text || ''}</span>
+                <b>${esc(n.reference || n.id)}</b><br>
+                ${esc(n.meaning)}<br>
+                <small>FL ${esc(n.fl_lower ?? '?')} - ${esc(n.fl_upper ?? '?')}</small><br>
+                <small>${conBr(n.validity)}</small>
+                <span class="notam-text">${conBr(n.notam_text)}</span>
             `;
         }
 
@@ -606,15 +617,15 @@ if ($db->querySingle("SELECT name FROM sqlite_master WHERE type='table' AND name
         // ------------------------------------------------------------------
 
         // ---------------- Schemi di volo (ultimi 14 giorni) ----------------
-        const schemi = <?= json_encode($schemi) ?>;
+        const schemi = <?= json_script($schemi) ?>;
         const schemiLayerGroup = L.layerGroup();
         const NOMI_SCHEMA = {orbita: tr('🌀 Orbita'), circuito: tr('🌀 Circuito'), pettine: tr('📐 Rilievo a pettine'), area: tr('📍 Ingresso in area')};
         schemi.forEach(s => {
-            const testo = `<b>${NOMI_SCHEMA[s.tipo] || s.tipo}</b>${s.zona ? ' «' + esc(s.zona) + '»' : ''}<br>
-                ${esc(s.callsign || tr('N/D'))} · <a href="scheda.php?hex=${s.hex}" target="_blank">${s.hex}</a>${s.interest ? badgeLista(s.interest, s.lista, false) : ''}<br>
-                ${s.tipo === 'area' ? '' : `${tr('%s min entro %s NM', s.minuti, Math.round(s.raggio_nm))}<br>`}
+            const testo = `<b>${esc(NOMI_SCHEMA[s.tipo] || s.tipo)}</b>${s.zona ? ' «' + esc(s.zona) + '»' : ''}<br>
+                ${esc(s.callsign || tr('N/D'))} · <a href="scheda.php?hex=${encodeURIComponent(s.hex)}" target="_blank">${esc(s.hex)}</a>${s.interest ? badgeLista(s.interest, s.lista, false) : ''}<br>
+                ${s.tipo === 'area' ? '' : `${tr('%s min entro %s NM', esc(s.minuti), Math.round(s.raggio_nm))}<br>`}
                 ${s.quota_ft == null ? '' : `${tr('circa %s ft', Number(s.quota_ft).toLocaleString(LOCALE))}<br>`}
-                <small>${s.quando}</small>`;
+                <small>${esc(s.quando)}</small>`;
             const forma = s.tipo === 'area'
                 ? L.circleMarker([s.lat, s.lon], {radius: 6, color: '#5cc8ff', weight: 2, fillColor: '#5cc8ff', fillOpacity: .35})
                 : L.circle([s.lat, s.lon], {radius: Math.max(2, s.raggio_nm) * 1852, color: '#f2a33a', weight: 1.5,
@@ -747,7 +758,7 @@ if ($db->querySingle("SELECT name FROM sqlite_master WHERE type='table' AND name
                 legend.innerHTML = html;
             } else if (mode === 'country') {
                 const seen = {};
-                visibleMarkers.forEach(m => { seen[m.country || 'ZZ'] = (m.country_flag || '') + ' ' + (m.country || 'ZZ'); });
+                visibleMarkers.forEach(m => { seen[m.country || 'ZZ'] = esc(m.country_flag) + ' ' + esc(m.country || 'ZZ'); });
                 const codes = Object.keys(seen).sort();
                 let html = '<h4>' + tr('Nazionalità') + '</h4>';
                 codes.forEach(code => {
@@ -956,18 +967,18 @@ if ($db->querySingle("SELECT name FROM sqlite_master WHERE type='table' AND name
 
             filtered.forEach(m => {
                 const popupContent = `
-                    <b>${m.callsign || tr('N/D')}</b>${m.interest ? badgeLista(m.interest, m.lista, false, tr("Volo d'interesse, non militare per adsb.fi")) : ''}${m.wl ? badgeLista(m.wl.lista, m.wl.nome, true) + `<br><small>${esc(m.wl.perche)}</small>` : ''}<br>
-                    ${m.silhouette ? `<img src="${m.silhouette}" style="height:20px;vertical-align:middle;"><br>` : ''}
-                    HEX: <a href="${m.hex_url}" target="_blank">${m.hex}</a><br>
-                    ${tr('Naz:')} ${m.country_flag || ''} ${m.country || '-'}<br>
-                    ${tr('Reg:')} ${m.reg_url ? `<a href="${m.reg_url}" target="_blank">${m.reg}</a>` : (m.reg || '-')}<br>
-                    ${tr('Modello:')} ${m.model_url ? `<a href="${m.model_url}" target="_blank">${m.model_t}</a>` : (m.model_t || '-')}<br>
-                    ${tr('Alt:')} ${m.alt_ft ?? '?'} ft, ${tr('Vel:')} ${m.gs_kt ?? '?'} kt${m.track == null ? '' : `, ${tr('Prua:')} ${String(Math.round(m.track)).padStart(3, '0')}°`}<br>
-                    Squawk: ${isEmergencySquawk(m.squawk) ? `<strong style="color:#dc3545;">⚠️ ${m.squawk} — ${EMERGENCY_SQUAWK_LABELS[String(m.squawk).trim()]}</strong>` : (m.squawk || '-')} | ${tr('Rarità')}: ${m.rarity || '-'} | ${tr('A terra:')} ${groundLabel(m.ground)}<br>
-                    <small>${m.live ? '<span style="color:#3ddc97">● ' + tr('in volo ora') + '</span> · ' : ''}${m.last_seen_it}</small><br>
-                    <a href="#" onclick="showTrack('${m.hex}'); return false;">${tr('🛰️ Mostra traccia storica')}</a><br>
-                    <a href="heatmap.php?hex=${m.hex}" target="_blank">${tr('🔥 Heatmap di questo contatto')}</a><br>
-                    <a href="scheda.php?hex=${m.hex}" target="_blank">${tr('🪪 Scheda del contatto')}</a>
+                    <b>${esc(m.callsign || tr('N/D'))}</b>${m.interest ? badgeLista(m.interest, m.lista, false, tr("Volo d'interesse, non militare per adsb.fi")) : ''}${m.wl ? badgeLista(m.wl.lista, m.wl.nome, true) + `<br><small>${esc(m.wl.perche)}</small>` : ''}<br>
+                    ${m.silhouette ? `<img src="${esc(m.silhouette)}" style="height:20px;vertical-align:middle;"><br>` : ''}
+                    HEX: <a href="${esc(m.hex_url)}" target="_blank" rel="noopener">${esc(m.hex)}</a><br>
+                    ${tr('Naz:')} ${esc(m.country_flag)} ${esc(m.country || '-')}<br>
+                    ${tr('Reg:')} ${m.reg_url ? `<a href="${esc(m.reg_url)}" target="_blank" rel="noopener">${esc(m.reg)}</a>` : esc(m.reg || '-')}<br>
+                    ${tr('Modello:')} ${m.model_url ? `<a href="${esc(m.model_url)}" target="_blank" rel="noopener">${esc(m.model_t)}</a>` : esc(m.model_t || '-')}<br>
+                    ${tr('Alt:')} ${esc(m.alt_ft ?? '?')} ft, ${tr('Vel:')} ${esc(m.gs_kt ?? '?')} kt${m.track == null ? '' : `, ${tr('Prua:')} ${String(Math.round(m.track)).padStart(3, '0')}°`}<br>
+                    Squawk: ${isEmergencySquawk(m.squawk) ? `<strong style="color:#dc3545;">⚠️ ${esc(m.squawk)} — ${EMERGENCY_SQUAWK_LABELS[String(m.squawk).trim()]}</strong>` : esc(m.squawk || '-')} | ${tr('Rarità')}: ${esc(m.rarity || '-')} | ${tr('A terra:')} ${groundLabel(m.ground)}<br>
+                    <small>${m.live ? '<span style="color:#3ddc97">● ' + tr('in volo ora') + '</span> · ' : ''}${esc(m.last_seen_it)}</small><br>
+                    <a href="#" onclick="showTrack(${esc(JSON.stringify(String(m.hex)))}); return false;">${tr('🛰️ Mostra traccia storica')}</a><br>
+                    <a href="heatmap.php?hex=${encodeURIComponent(m.hex)}" target="_blank">${tr('🔥 Heatmap di questo contatto')}</a><br>
+                    <a href="scheda.php?hex=${encodeURIComponent(m.hex)}" target="_blank">${tr('🪪 Scheda del contatto')}</a>
                 `;
 
                 const emergency = isEmergencySquawk(m.squawk);

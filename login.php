@@ -10,7 +10,8 @@ if (is_logged_in()) {
 $error = '';
 if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     require_csrf();
-    $result = attempt_login($_POST['username'] ?? '', $_POST['password'] ?? '');
+    $campo = fn(string $k): string => is_string($_POST[$k] ?? null) ? $_POST[$k] : '';
+    $result = attempt_login($campo('username'), $campo('password'));
     if ($result['ok']) {
         // Evita open-redirect: solo pagine locali. safe_local_url() accetta anche il
         // percorso assoluto che require_role() passa ("/milair_ita/map.php?..."):

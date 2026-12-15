@@ -56,7 +56,7 @@ function t(string $it, mixed ...$argomenti): string {
 function t_js(array $frasi): string {
     $out = [];
     foreach ($frasi as $f) $out[$f] = t($f);
-    return json_encode($out, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES | JSON_HEX_TAG | JSON_HEX_AMP);
+    return json_encode($out, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES | JSON_HEX_TAG | JSON_HEX_AMP | JSON_INVALID_UTF8_SUBSTITUTE);
 }
 
 /** Il «locale» per toLocaleString() negli script: date e numeri come li scrive la lingua. */

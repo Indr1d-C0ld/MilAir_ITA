@@ -34,7 +34,7 @@ require_once __DIR__ . '/condividi_lib.php';   // traccia_punti(): la usa anche 
 
 try {
     $punti = traccia_punti($db, $hex, $fromTs);
-    echo json_encode(array_values($punti));
+    echo json_encode(array_values($punti), JSON_INVALID_UTF8_SUBSTITUTE | JSON_PARTIAL_OUTPUT_ON_ERROR);
 } catch (Exception $e) {
     http_response_code(500);
     error_log('track.php: ' . $e->getMessage());

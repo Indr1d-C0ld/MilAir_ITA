@@ -18,8 +18,8 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         $role = $_POST['role'] ?? '';
         $displayName = trim($_POST['display_name'] ?? '') ?: $username;
 
-        if ($username === '' || strlen($username) < 3 || !preg_match('/^[A-Za-z0-9_.\-]+$/', $username)) {
-            $flashMsg = 'Username non valido (minimo 3 caratteri; solo lettere, numeri, punto, trattino, underscore).';
+        if (!preg_match(LOGIN_USERNAME_RE, $username)) {
+            $flashMsg = 'Username non valido (da 3 a 64 caratteri; solo lettere, numeri, punto, trattino, underscore).';
             $flashType = 'error';
         } elseif (!in_array($role, ['collaboratore', 'admin'], true)) {
             $flashMsg = 'Ruolo non valido.';

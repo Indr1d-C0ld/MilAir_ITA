@@ -127,11 +127,11 @@ function favSortLink($columnKey, $label, $currentSort, $currentOrder, $getParams
                 <td>
                     <a href="index.php?hex=<?= urlencode($row['hex']) ?>&sort=ident_last_seen&order=desc" target="_blank"><?= htmlspecialchars($row['hex']) ?></a>
                 </td>
-                <td><?= htmlspecialchars($row['callsign']) ?></td>
-                <td><?= htmlspecialchars($row['reg']) ?></td>
-                <td><?= htmlspecialchars($row['model_t']) ?></td>
+                <td><?= h($row['callsign']) ?></td>
+                <td><?= h($row['reg']) ?></td>
+                <td><?= h($row['model_t']) ?></td>
                 <td class="rarity-<?= $row['rarity'] ?>"><?= $row['rarity'] ?></td>
-                <td><?= htmlspecialchars($row['first_seen_utc']) ?> → <?= htmlspecialchars($row['last_seen_utc']) ?></td>
+                <td><?= h($row['first_seen_utc']) ?> → <?= h($row['last_seen_utc']) ?></td>
                 <td>
                     <?php if (!empty($row['fav_note'])): ?>
                         <span class="fav-note"><?= htmlspecialchars($row['fav_note']) ?></span>
@@ -143,7 +143,7 @@ function favSortLink($columnKey, $label, $currentSort, $currentOrder, $getParams
                 <td><?= htmlspecialchars($row['created_at'] ?? '') ?></td>
                 <td>
                     <?php if (is_logged_in()): ?>
-                        <a href="#" onclick="removeFavorite('<?= htmlspecialchars($row['hex'], ENT_QUOTES) ?>', this); return false;" title="<?= t('Rimuovi dai preferiti') ?>">✖</a>
+                        <a href="#" onclick="removeFavorite(<?= h_js($row['hex']) ?>, this); return false;" title="<?= t('Rimuovi dai preferiti') ?>">✖</a>
                     <?php endif; ?>
                 </td>
             </tr>

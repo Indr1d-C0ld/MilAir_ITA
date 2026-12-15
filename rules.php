@@ -80,7 +80,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     if (isset($_POST['add_country'])) {
         $field = $_POST['field'] ?? '';
         $pattern = normalize_rule_pattern($field, $_POST['pattern'] ?? '') ?? '';
-        $country_code = strtoupper(trim($_POST['country_code'] ?? ''));
+        $country_code = normalize_country_code($_POST['country_code'] ?? '');
         $description = trim($_POST['country_description'] ?? '');
         if (in_array($field, $allowedFields['country_rules']) && $pattern !== '' && $country_code !== '') {
             $stmt = $db->prepare("INSERT INTO country_rules (field, pattern, country_code, description) VALUES (?, ?, ?, ?)");
@@ -94,7 +94,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         $id = (int)($_POST['id'] ?? 0);
         $field = $_POST['field'] ?? '';
         $pattern = normalize_rule_pattern($field, $_POST['pattern'] ?? '') ?? '';
-        $country_code = strtoupper(trim($_POST['country_code'] ?? ''));
+        $country_code = normalize_country_code($_POST['country_code'] ?? '');
         $description = trim($_POST['country_description'] ?? '');
         if ($id > 0 && in_array($field, $allowedFields['country_rules']) && $pattern !== '' && $country_code !== '') {
             $stmt = $db->prepare("UPDATE country_rules SET field = ?, pattern = ?, country_code = ?, description = ? WHERE id = ?");
@@ -345,7 +345,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                             // Stesse normalizzazioni dell'inserimento manuale.
                             if ($valid) {
                                 $entry['pattern'] = normalize_rule_pattern($entry['field'], $entry['pattern'] ?? '') ?? '';
-                                if (isset($entry['country_code'])) $entry['country_code'] = strtoupper(trim((string)$entry['country_code']));
+                                if (isset($entry['country_code'])) $entry['country_code'] = normalize_country_code($entry['country_code']);
                                 if ($table === 'operator_rules') $entry['operator'] = normalizeOperatorCode($entry['operator'] ?? '');
                                 if (array_key_exists('bg_color', $entry)) $entry['bg_color'] = normalize_rule_color($entry['bg_color']);
                                 if (isset($entry['bold'])) $entry['bold'] = $entry['bold'] ? 1 : 0;

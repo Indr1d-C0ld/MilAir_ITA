@@ -391,6 +391,7 @@ return [
     '← Torna alla tabella pubblica' => '← Back to the public table',
     'Mappa Voli Militari' => 'Military flights map',
     '🚧 NOTAM: %d aree · agg. %s' => '🚧 NOTAM: %d areas · updated %s',
+    'Nessun NOTAM nuovo dal %s: la fonte potrebbe essere ferma.' => 'No new NOTAMs since %s: the source may have stopped.',
     '🚧 NOTAM: cache non ancora popolata.' => '🚧 NOTAM: cache not populated yet.',
     'Fonti:' => 'Sources:',
     '🛰️ Traccia:' => '🛰️ Track:',

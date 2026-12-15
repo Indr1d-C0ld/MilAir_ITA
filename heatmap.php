@@ -38,7 +38,7 @@ while ($row = $res->fetchArray(SQLITE3_ASSOC)) {
         'ms' => (strtotime($row['first_seen_utc']) ?: 0) * 1000
     ];
 }
-$pointsJson = json_encode($points);
+$pointsJson = json_script($points);
 
 $pageTitle = $hexFilter !== '' ? 'Heatmap — HEX ' . strtoupper($hexFilter) : t('Heatmap Voli Militari');
 ?>
@@ -218,7 +218,7 @@ $pageTitle = $hexFilter !== '' ? 'Heatmap — HEX ' . strtoupper($hexFilter) : t
         window.addEventListener('load', () => map.invalidateSize());
 
         const allPoints = <?= $pointsJson ?>;
-        const isHexFiltered = <?= json_encode($hexFilter !== '') ?>;
+        const isHexFiltered = <?= json_script($hexFilter !== '') ?>;
         let heatLayer = null;
         let hasFitBounds = false;
 
