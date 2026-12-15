@@ -281,7 +281,7 @@ $page_title = $detail ? (t('Diario') . ' · ' . d_day_it($day)) : t('Diario di b
     <p style="margin-bottom:6px;"><a href="diary.php"><?= t('← Tutte le voci') ?></a></p>
     <h1>📓 <?= d_h(d_day_it($day)) ?></h1>
     <p class="muted">
-        <?= t('Finestra:') ?> <?= d_h($digest['window_utc'][0] ?? '') ?> → <?= d_h($digest['window_utc'][1] ?? '') ?> UTC.
+        <?= t('Finestra:') ?> <?= d_h($digest['window_utc'][0] ?? '') ?> → <?= d_h($digest['window_utc'][1] ?? '') ?>.
         <?= t('Digest generato:') ?> <?= d_h(format_date_it(str_replace('T', ' ', substr((string) ($digest['generated_at'] ?? ''), 0, 19)))) ?>.
         <?php if ($is_admin): ?>
             Stato: <?= ((int) $row['published']) ? '<strong>pubblicata</strong>' : '<strong>bozza</strong>' ?>.
@@ -384,7 +384,7 @@ $page_title = $detail ? (t('Diario') . ' · ' . d_day_it($day)) : t('Diario di b
                 <?php foreach ($int['contacts'] as $r): ?>
                 <tr>
                     <td><?= watchlist_badge($r['list'], watchlist_stile($stiliListe, $r['list'])) ?></td>
-                    <td><a href="scheda.php?hex=<?= urlencode($r['hex']) ?>"><?= d_h($r['hex']) ?></a><?= !empty($r['new']) ? ' <span title="Visto oggi per la prima volta">💡</span>' : '' ?></td>
+                    <td><a href="scheda.php?hex=<?= urlencode($r['hex']) ?>"><?= d_h($r['hex']) ?></a><?= !empty($r['new']) ? ' <span title="' . t('Visto oggi per la prima volta') . '">💡</span>' : '' ?></td>
                     <td><?= d_h($r['callsign']) ?></td>
                     <td><?= d_h($r['reg']) ?></td>
                     <td><?= d_h($r['model_t']) ?></td>

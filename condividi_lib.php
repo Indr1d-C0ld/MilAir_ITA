@@ -261,7 +261,9 @@ function condividi_perche(SQLite3 $db, array $c, int $giorni): array {
     }
     if ($c['lista']) $out[] = ($c['militare'] ? '◈ ' : '◆ ') . $c['lista_nome'] . ($c['lista_perche'] ? ' — ' . lcfirst_u($c['lista_perche']) : '');
     if (empty($c['condiviso']) && in_array($c['rarita'], ['Rare', 'Epic', 'Legendary', 'Mythic'], true)) {
-        $out[] = t('Rarità %s, fascia %s di MilAir: nell\'archivio compare in soli %d giorni dal %s', $c['rarita'], rarita_grado($c['rarita']), $c['giorni'], condividi_data($c['primo'], 'd/m/Y'));
+        $out[] = $c['giorni'] === 1
+            ? t('Rarità %s, fascia %s di MilAir: nell\'archivio compare in un solo giorno, il %s', $c['rarita'], rarita_grado($c['rarita']), condividi_data($c['primo'], 'd/m/Y'))
+            : t('Rarità %s, fascia %s di MilAir: nell\'archivio compare in soli %d giorni dal %s', $c['rarita'], rarita_grado($c['rarita']), $c['giorni'], condividi_data($c['primo'], 'd/m/Y'));
     } elseif ($c['giorni'] >= 20) {
         $out[] = t('Presenza assidua: visto in %d giorni dal %s', $c['giorni'], condividi_data($c['primo'], 'd/m/Y'));
     }
@@ -273,9 +275,13 @@ function condividi_perche(SQLite3 $db, array $c, int $giorni): array {
         if (!empty($c['nominativo'])) $st->bindValue(':c', $c['nominativo']);
         $st->bindValue(':da', $giorni > 0 ? gmdate('Y-m-d H:i:s', time() - $giorni * 86400) . ' UTC' : '0');
         $r = $st->execute();
-        $nomi = ['orbita' => t('orbite'), 'circuito' => t('circuiti'), 'pettine' => t('rilievi'), 'area' => t('ingressi in area')];
+        $nomi = ['orbita' => [t('orbita'), t('orbite')], 'circuito' => [t('circuito'), t('circuiti')],
+                 'pettine' => [t('rilievo'), t('rilievi')], 'area' => [t('ingresso in area'), t('ingressi in area')]];
         $parti = [];
-        while ($r && ($s = $r->fetchArray(SQLITE3_ASSOC))) $parti[] = $s['n'] . ' ' . ($nomi[$s['tipo']] ?? $s['tipo']);
+        while ($r && ($s = $r->fetchArray(SQLITE3_ASSOC))) {
+            $nome = $nomi[$s['tipo']] ?? [$s['tipo'], $s['tipo']];
+            $parti[] = $s['n'] . ' ' . $nome[(int)$s['n'] === 1 ? 0 : 1];
+        }
         if ($parti) $out[] = t('Schemi di volo riconosciuti, %s: %s', condividi_periodo($giorni), implode(', ', $parti));
     }
     $emerg = ['7500' => t('Interferenza illecita (dirottamento)'), '7600' => t('Guasto radio / perdita comunicazioni'), '7700' => t('Emergenza generale')];
@@ -285,6 +291,8 @@ function condividi_perche(SQLite3 $db, array $c, int $giorni): array {
 }
 
 function lcfirst_u(string $s): string {
+    // una sigla resta com'e': «US registration», non «uS registration»
+    if (preg_match('/^\p{Lu}\p{Lu}/u', $s)) return $s;
     return mb_strtolower(mb_substr($s, 0, 1)) . mb_substr($s, 1);
 }
 
@@ -309,11 +317,14 @@ function condividi_data(int $t, string $f = 'd/m/Y H:i'): string {
  */
 function condividi_testo(array $c, int $giorni, int $posizioni, string $link, ?array $foto = null, array $perche = []): string {
     $r1 = '✈️ ' . $c['nome'] . ($c['reg'] && $c['reg'] !== $c['nome'] ? ' · ' . $c['reg'] : '') . ($c['modello'] ? ' · ' . $c['modello'] : '');
-    $r2 = trim($c['bandiera'] . ' ' . $c['paese_nome'] . ($c['operatore'] ? ' · ' . t('operatore %s', $c['operatore']) : '') . ' · ' . t('rarità %s (%s)', $c['rarita'], rarita_grado($c['rarita'])));
+    // nazione sconosciuta (ZZ): niente bandiera bianca e sigla, si dice com'e'
+    $paese = $c['paese'] === 'ZZ' ? t('nazione non identificata') : trim($c['bandiera'] . ' ' . $c['paese_nome']);
+    $r2 = trim($paese . ($c['operatore'] ? ' · ' . t('operatore %s', $c['operatore']) : '') . ' · ' . t('rarità %s (%s)', $c['rarita'], rarita_grado($c['rarita'])));
     $r3 = $c['lista'] ? ($c['militare'] ? '◈ ' : '◆ ') . $c['lista_nome'] : '';
     $r4 = t('Visto dal %s, ultima volta il %s', condividi_data($c['primo'], 'd/m/Y'), condividi_data($c['ultimo']))
-        . ' · ' . t('%d giorni', $c['giorni'])
-        . ($c['quota_max'] ? ' · ' . t('max %s ft', milair_nf($c['quota_max'])) : '') . ($c['vel_max'] ? ', ' . $c['vel_max'] . ' kt' : '');
+        . ' · ' . ($c['giorni'] === 1 ? t('1 giorno') : t('%d giorni', $c['giorni']))
+        . (($massimi = array_filter([$c['quota_max'] ? milair_nf($c['quota_max']) . ' ft' : '', $c['vel_max'] ? $c['vel_max'] . ' kt' : '']))
+            ? ' · ' . t('max %s', implode(', ', $massimi)) : '');
     // $posizioni < 0: il numero lo mette chi usa il testo (la scheda, dopo aver disegnato la traccia)
     $r5 = t('Dove ha volato, %s: %s posizioni', condividi_periodo($giorni), $posizioni < 0 ? '%POS%' : milair_nf($posizioni));
     $tag = condividi_tag($c);
@@ -351,15 +362,17 @@ function condividi_dati(SQLite3 $db, string $hex, ?array $foto, ?string $cs = nu
  */
 function condividi_tag(array $c): string {
     $en = milair_en();
-    $base = ['#MilAir', '#MilAirITA', '#ADSB', '#OSINT', '#AvGeek', $en ? '#MilitaryAviation' : '#AviazioneMilitare'];
-    $altri = ['#PlaneSpotting', '#FlightTracking', $en ? '#Italy' : '#Italia', $en ? '#MilitaryAircraft' : '#AereiMilitari'];
+    // i tag militari solo per i militari: un jet privato della watchlist non e' «#AviazioneMilitare»
+    $mil = !empty($c['militare']);
+    $base = ['#MilAir', '#MilAirITA', '#ADSB', '#OSINT', '#AvGeek', $mil ? ($en ? '#MilitaryAviation' : '#AviazioneMilitare') : ($en ? '#Aviation' : '#Aviazione')];
+    $altri = ['#PlaneSpotting', '#FlightTracking', $en ? '#Italy' : '#Italia', $mil ? ($en ? '#MilitaryAircraft' : '#AereiMilitari') : null];
     $natura = [
         'Voli di Stato' => $en ? '#StateFlight' : '#VoloDiStato', 'Intelligence e ISR' => '#ISR', 'Contractor militari' => '#DefenseContractor',
         'Opachi occidentali' => '#ISR', 'Sorveglianza frontiere' => '#Frontex', 'Frontiere USA' => '#BorderPatrol', 'Cargo sorvegliati' => '#AirCargo',
         'ONG ricognizione' => '#SeaRescue', 'Ricerca scientifica' => '#ResearchAircraft', 'Rilievi aerei' => '#AerialSurvey',
-        'Jet VIP' => '#BizJet', 'Grandi patrimoni' => '#PrivateJet', 'Voli in cerchio' => '#ISR',
+        'Jet VIP' => '#BizJet', 'Grandi patrimoni' => '#PrivateJet', 'Voli in cerchio' => null,
     ][$c['lista'] ?? ''] ?? null;
     $rari = in_array($c['rarita'], ['Epic', 'Legendary', 'Mythic'], true) ? ($en ? '#RareAircraft' : '#AereoRaro') : null;
-    $tag = array_merge($base, array_filter([$natura, $rari]), $altri);
+    $tag = array_merge($base, array_filter([$natura, $rari]), array_filter($altri));
     return implode(' ', array_unique($tag));
 }

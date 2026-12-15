@@ -227,8 +227,12 @@ try {
                        . round((float)$s['lat'], 2) . ', ' . round((float)$s['lon'], 2) . $quota
                        . ' — rilevato alle ' . format_date_it($s['rilevato_utc']) . '.';
         }
+        // Un caso probabilmente ordinario (attesa di un aereo di linea, volo scuola): l'avviso
+        // resta, con la nota, ma di un tipo a parte che il canale pubblico non pubblica
+        $nota = trim((string)($s['nota'] ?? ''));
+        if ($nota !== '') $dettaglio .= ' Nota: ' . $nota . '.';
         if (onCooldown($authDb, $hex, $chiave)) continue;
-        create_alert('pattern', $hex, null, $titolo, $dettaglio);
+        create_alert($nota !== '' ? 'pattern_dubbio' : 'pattern', $hex, null, $titolo, $dettaglio);
         touchCooldown($authDb, $hex, $chiave);
     }
 } catch (Exception $e) {

@@ -145,11 +145,17 @@ function post(array $conf, string $hex, ?string $cs = null): ?array {
     return $p ? $p + ['nome' => $d[$prima]['nome'], 'posizioni' => $d[$prima]['posizioni']] : null;
 }
 
-function registra(SQLite3 $db, array $a, ?int $mid, ?string $errore): void {
+/**
+ * $conta: se il tentativo conta per il limite. Un errore di rete o un «aspetta» di Telegram
+ * (429) non dicono nulla del post: prima tre giri cosi' bastavano a perdere il velivolo per
+ * tutto il giorno (15 minuti senza rete bruciavano i post del mattino).
+ */
+function registra(SQLite3 $db, array $a, ?int $mid, ?string $errore, bool $conta = true): void {
     $st = $db->prepare('INSERT INTO pubblicati (hex, giorno, alert_id, tipo, tentativi, inviato, message_id, errore)
-        VALUES (:h, :g, :a, :t, 1, :i, :m, :e)
-        ON CONFLICT (hex, giorno) DO UPDATE SET tentativi = tentativi + 1, inviato = :i, message_id = :m, errore = :e,
+        VALUES (:h, :g, :a, :t, :n, :i, :m, :e)
+        ON CONFLICT (hex, giorno) DO UPDATE SET tentativi = tentativi + :n, inviato = :i, message_id = :m, errore = :e,
             alert_id = :a, tipo = :t');
+    $st->bindValue(':n', $conta ? 1 : 0, SQLITE3_INTEGER);
     $st->bindValue(':h', $a['chiave'] ?? $a['hex']);
     $st->bindValue(':g', $a['giorno']);
     $st->bindValue(':a', (int)$a['id'], SQLITE3_INTEGER);
@@ -227,7 +233,7 @@ try {
             continue;
         }
         [$mid, $err, $attesa] = invia($conf, $p);
-        registra($stato, $a, $mid, $err);
+        registra($stato, $a, $mid, $err, !($attesa > 0 || str_starts_with((string)$err, 'rete:')));
         riga_log($mid ? "pubblicato {$a['chiave']} {$p['nome']} ({$a['alert_type']}, {$p['posizioni']} posizioni), messaggio $mid"
                       : "errore: {$a['chiave']} ({$a['alert_type']}) non pubblicato: $err");
         if ($attesa > 0) break;                       // 429: Telegram chiede di aspettare, si riprova al giro dopo

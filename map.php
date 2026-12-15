@@ -133,13 +133,15 @@ $notamAreasJson = json_script($notamAreas);
 // sorvegliate), che il logger riconosce sulle tracce: uno strato della mappa.
 $schemi = [];
 if ($db->querySingle("SELECT name FROM sqlite_master WHERE type='table' AND name='schemi'")) {
-    $st = $db->prepare("SELECT hex, tipo, rilevato_utc, lat, lon, raggio_nm, minuti, quota_ft, zona, callsign, interest
+    $colNota = colonna_disponibile($db, 'schemi', 'nota') ? 'nota' : 'NULL AS nota';
+    $st = $db->prepare("SELECT hex, tipo, rilevato_utc, lat, lon, raggio_nm, minuti, quota_ft, zona, callsign, interest, $colNota
                         FROM schemi WHERE rilevato_utc >= ? AND lat IS NOT NULL ORDER BY id DESC LIMIT 500");
     $st->bindValue(1, gmdate('Y-m-d H:i:s', time() - 14 * 86400) . ' UTC');
     $rs = $st->execute();
     while ($s = $rs->fetchArray(SQLITE3_ASSOC)) {
         $s['quando'] = formatDateIt($s['rilevato_utc']);
         $s['lista'] = empty($s['interest']) ? null : watchlist_etichetta($s['interest']);
+        $s['nota'] = schema_nota($s['nota']);
         $schemi[] = $s;
     }
 }
@@ -625,7 +627,7 @@ if ($db->querySingle("SELECT name FROM sqlite_master WHERE type='table' AND name
                 ${esc(s.callsign || tr('N/D'))} · <a href="scheda.php?hex=${encodeURIComponent(s.hex)}" target="_blank">${esc(s.hex)}</a>${s.interest ? badgeLista(s.interest, s.lista, false) : ''}<br>
                 ${s.tipo === 'area' ? '' : `${tr('%s min entro %s NM', esc(s.minuti), Math.round(s.raggio_nm))}<br>`}
                 ${s.quota_ft == null ? '' : `${tr('circa %s ft', Number(s.quota_ft).toLocaleString(LOCALE))}<br>`}
-                <small>${esc(s.quando)}</small>`;
+                ${s.nota ? `<small>⚠️ ${esc(s.nota)}</small><br>` : ''}<small>${esc(s.quando)}</small>`;
             const forma = s.tipo === 'area'
                 ? L.circleMarker([s.lat, s.lon], {radius: 6, color: '#5cc8ff', weight: 2, fillColor: '#5cc8ff', fillOpacity: .35})
                 : L.circle([s.lat, s.lon], {radius: Math.max(2, s.raggio_nm) * 1852, color: '#f2a33a', weight: 1.5,

@@ -102,6 +102,15 @@ function sql_velocita_credibile(string $vel = 'gs_kt', string $cat = 'category',
         . " AND ($media IS NULL OR $vel <= MAX(250, 2.2 * $media)))";
 }
 
+/** La nota che il logger mette sugli schemi probabilmente ordinari, nella lingua della pagina. */
+function schema_nota(?string $nota): string {
+    $nota = trim((string)$nota);
+    if ($nota === '') return '';
+    if (str_starts_with($nota, 'probabile attesa')) return t('probabile attesa: aereo di linea o cargo');
+    if (str_starts_with($nota, 'probabile circuito')) return t('probabile circuito di traffico o volo scuola: sotto 2.000 ft');
+    return $nota;
+}
+
 /** Codice nazione di una regola: 2-4 lettere (ISO, NATO, UN); altrimenti '' e la regola si rifiuta. */
 function normalize_country_code($code): string {
     $code = strtoupper(trim(is_scalar($code) ? (string)$code : ''));

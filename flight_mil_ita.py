@@ -288,6 +288,13 @@ HEX_CONDIVISI = {"000000", "000001", "ffffff"}
 HEX_RE = re.compile(r"^[0-9a-f]{6}$")
 
 
+# Squawk d'emergenza: si registra subito, anche dentro il silenzio di 30 minuti per
+# velivolo. Prima un 7700 dichiarato dopo la registrazione restava invisibile fino a
+# mezz'ora (o per sempre, se rientrava prima). Chiave del velivolo -> ultimo squawk registrato.
+SQUAWK_EMERGENZA = {"7500", "7600", "7700"}
+ULTIMO_SQUAWK: Dict[str, str] = {}
+
+
 def chiave_velivolo(hx: str, callsign: Optional[str]) -> str:
     """L'hex; per un indirizzo condiviso, hex/nominativo (due velivoli diversi)."""
     return f"{hx}/{(callsign or '').strip()}" if hx in HEX_CONDIVISI else hx
@@ -426,7 +433,7 @@ SCHEMA = """
         id INTEGER PRIMARY KEY AUTOINCREMENT,
         rilevato_utc TEXT NOT NULL, hex TEXT NOT NULL, tipo TEXT NOT NULL,
         lat REAL, lon REAL, raggio_nm REAL, minuti INTEGER, quota_ft INTEGER,
-        zona TEXT, callsign TEXT, interest TEXT
+        zona TEXT, callsign TEXT, interest TEXT, nota TEXT
     );
     CREATE INDEX IF NOT EXISTS idx_schemi_hex ON schemi(hex);
 """
@@ -449,6 +456,9 @@ def apri_db(path: str) -> sqlite3.Connection:
             conn.execute(f"ALTER TABLE {table} ADD COLUMN interest TEXT")
         if "track" not in cols:
             conn.execute(f"ALTER TABLE {table} ADD COLUMN track REAL")
+    # schemi: la nota dei casi probabilmente ordinari (attese, voli scuola)
+    if "nota" not in [r[1] for r in conn.execute("PRAGMA table_info(schemi)")]:
+        conn.execute("ALTER TABLE schemi ADD COLUMN nota TEXT")
     # profili geografici (li crea geofilter.php): la colonna che li rende aree sorvegliate
     if conn.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='geo_profiles'").fetchone():
         if "alert" not in [r[1] for r in conn.execute("PRAGMA table_info(geo_profiles)")]:
@@ -476,8 +486,9 @@ def aree_sorvegliate(conn: sqlite3.Connection) -> List[Tuple[int, str, list]]:
 
 def registra_schemi(conn: sqlite3.Connection, schemi: List[dict]) -> None:
     with conn:
-        conn.executemany("""INSERT INTO schemi (rilevato_utc, hex, tipo, lat, lon, raggio_nm, minuti, quota_ft, zona, callsign, interest)
-                            VALUES (:quando, :hex, :tipo, :lat, :lon, :raggio, :minuti, :quota, :zona, :callsign, :interest)""", schemi)
+        conn.executemany("""INSERT INTO schemi (rilevato_utc, hex, tipo, lat, lon, raggio_nm, minuti, quota_ft, zona, callsign, interest, nota)
+                            VALUES (:quando, :hex, :tipo, :lat, :lon, :raggio, :minuti, :quota, :zona, :callsign, :interest, :nota)""",
+                         [{"nota": None, **s} for s in schemi])
 
 
 def serie_massima(date: List[str]) -> int:
@@ -670,6 +681,11 @@ CERCHIO_RAGGIO_MAX = 40.0  # NM dal centro
 CERCHIO_STRADA_MIN = 60.0  # NM percorse
 CERCHIO_GIRI = 8.0         # strada >= CERCHIO_GIRI * raggio: piu' di un giro intero
 CERCHIO_QUOTA_MIN = 1500   # ft
+CERCHIO_BUCHI_MAX = 0.1    # quota mancante o velocita' sotto soglia: tollerati fino al 10% dei punti
+# Casi probabilmente ordinari: si riconoscono e si registrano come gli altri (nessun dato
+# si perde), ma con una nota, e il loro avviso non va nel canale pubblico (alert_scan.php)
+CERCHIO_QUOTA_SCUOLA = 2000            # ft: sotto, probabile circuito di traffico o volo scuola
+CERCHIO_CATEGORIE_LINEA = ("A3", "A4", "A5")   # aerei di linea e cargo: in cerchio, probabile attesa
 CERCHIO_QUOTA_SCARTO = 400  # ft dalla mediana, per l'85% dei punti: via alianti, circuiti di scuola, lanci
 CERCHIO_OBLIO = 1200       # secondi senza vederlo, e si dimentica
 
@@ -684,7 +700,13 @@ class Vigilanza:
 
     @staticmethod
     def pettine(punti: List[list]) -> bool:
-        """Almeno quattro tratti dritti, paralleli e alternati, che avanzano di lato."""
+        """Almeno quattro tratti dritti, paralleli e alternati, che avanzano di lato.
+
+        L'asse e' quello dominante dei tratti (prima: la prua del primo tratto, cioe'
+        spesso il transito d'arrivo), e qualche tratto fuori asse (le virate di
+        raccordo, un trasferimento) non annulla il resto: almeno il 60% dei tratti
+        deve stare sull'asse. Prima nessun rilievo veniva mai riconosciuto.
+        """
         tratti: List[List[list]] = []
         for p in punti:
             if p[5] is None:
@@ -696,18 +718,19 @@ class Vigilanza:
         tratti = [t for t in tratti if len(t) >= 3]
         if len(tratti) < 4:
             return False
-        prua = tratti[0][0][5]
-        a, b = math.sin(math.radians(prua)), math.cos(math.radians(prua))
+        scarto = lambda x, y: min(abs(x - y) % 180, 180 - abs(x - y) % 180)     # tra due direzioni, senza verso
+        asse = max(range(0, 180, 5), key=lambda a: sum(1 for t in tratti if scarto(t[0][5] % 180, a) <= 15))
+        paralleli = [t for t in tratti if scarto(t[0][5] % 180, asse) <= 20]
+        if len(paralleli) < 4 or len(paralleli) < 0.6 * len(tratti):
+            return False
+        a, b = math.sin(math.radians(asse)), math.cos(math.radians(asse))
         lati = []
-        for t in tratti:
-            d = abs((t[0][5] - prua + 180) % 360 - 180)
-            if 25 < d < 155:
-                return False                            # non parallelo
+        for t in paralleli:
             la = sum(p[1] for p in t) / len(t)
             lo = sum(p[2] for p in t) / len(t)
-            # scostamento perpendicolare alla prua del primo tratto, in NM
+            # scostamento perpendicolare all'asse, in NM
             lati.append((lo * math.cos(math.radians(la)) * b - la * a) * 60.0)
-        versi = [abs((y[0][5] - x[0][5] + 180) % 360 - 180) > 155 for x, y in zip(tratti, tratti[1:])]
+        versi = [abs((y[0][5] - x[0][5] + 180) % 360 - 180) > 155 for x, y in zip(paralleli, paralleli[1:])]
         passi = [y - x for x, y in zip(lati, lati[1:])]
         avanti = max(sum(1 for d in passi if d > 0.1), sum(1 for d in passi if d < -0.1))
         return sum(versi) >= 0.75 * len(versi) and avanti >= 0.75 * len(passi)
@@ -716,10 +739,13 @@ class Vigilanza:
     def schema(punti: List[list]) -> Optional[dict]:
         if len(punti) < CERCHIO_PUNTI_MIN or punti[-1][0] - punti[0][0] < CERCHIO_DURATA - 120:
             return None
-        if any(p[3] is None or (p[4] is not None and p[4] < SCHEMA_VELOCITA_MIN) for p in punti):
+        # un punto senza quota o lento non azzera l'ora (prima bastava uno solo)
+        buchi = sum(1 for p in punti if p[3] is None or (p[4] is not None and p[4] < SCHEMA_VELOCITA_MIN))
+        if buchi > CERCHIO_BUCHI_MAX * len(punti):
             return None
-        quota = sorted(p[3] for p in punti)[len(punti) // 2]
-        if quota < CERCHIO_QUOTA_MIN or sum(1 for p in punti if abs(p[3] - quota) <= CERCHIO_QUOTA_SCARTO) < 0.85 * len(punti):
+        quote = [p[3] for p in punti if p[3] is not None]
+        quota = sorted(quote)[len(quote) // 2]
+        if quota < CERCHIO_QUOTA_MIN or sum(1 for q in quote if abs(q - quota) <= CERCHIO_QUOTA_SCARTO) < 0.85 * len(quote):
             return None
         lat = sum(p[1] for p in punti) / len(punti)
         lon = sum(p[2] for p in punti) / len(punti)
@@ -758,6 +784,10 @@ class Vigilanza:
             return None
         s = self.schema(punti)
         if s:
+            if (ac.category or "") in CERCHIO_CATEGORIE_LINEA:
+                s["nota"] = "probabile attesa: aereo di linea o cargo (categoria " + ac.category + ")"
+            elif s["quota"] is not None and s["quota"] < CERCHIO_QUOTA_SCUOLA:
+                s["nota"] = "probabile circuito di traffico o volo scuola: sotto 2.000 ft"
             self.segnalati[ac.hex] = s
         return s
 
@@ -780,6 +810,7 @@ class Tracce:
         self.chiuse: List[dict] = []        # voli finiti, da scaricare: {"hex", "i", "int", "p", "c": chiuso alle}
         self.cambiato = False
         self.rilevati: List[dict] = []      # schemi riconosciuti in questo giro, da registrare
+        self.durate: List[tuple] = []       # (hex, rilevato_utc, minuti): durata vera di uno schema, a volo finito
         # Dopo un riavvio del servizio si riparte da dov'eravamo (la RAM resta)
         if self.f_tracce and os.path.isfile(self.f_tracce):
             try:
@@ -792,12 +823,28 @@ class Tracce:
 
     @staticmethod
     def orbita(punti: List[list], militare: bool) -> Optional[dict]:
-        """Orbita o circuito nell'ultimo tratto (SCHEMA_FINESTRA secondi) della traccia?"""
+        """Orbita o circuito nell'ultimo tratto della traccia?
+
+        Si provano finestre da SCHEMA_DURATA_MIN a SCHEMA_FINESTRA secondi, a passi di 5
+        minuti, e vale la piu' corta che regge: prima la finestra era sempre di 45 minuti,
+        e il transito d'arrivo gonfiava il raggio (30 NM invece di 6) o nascondeva tre
+        orbite strette."""
         if len(punti) < SCHEMA_PUNTI_MIN:
             return None
+        recenti = punti[-120:]
         fine = punti[-1][0]
-        finestra = [p for p in punti[-80:] if p[0] >= fine - SCHEMA_FINESTRA]
-        if len(finestra) < SCHEMA_PUNTI_MIN or fine - finestra[0][0] < SCHEMA_DURATA_MIN:
+        for durata in range(SCHEMA_DURATA_MIN, SCHEMA_FINESTRA + 1, 300):
+            o = Tracce._orbita_finestra([p for p in recenti if p[0] >= fine - durata], militare)
+            if o:
+                return o
+        return None
+
+    @staticmethod
+    def _orbita_finestra(finestra: List[list], militare: bool) -> Optional[dict]:
+        if len(finestra) < SCHEMA_PUNTI_MIN:
+            return None
+        fine = finestra[-1][0]
+        if fine - finestra[0][0] < SCHEMA_DURATA_MIN - 60:
             return None
         if any(p[4] is not None and p[4] < SCHEMA_VELOCITA_MIN for p in finestra):
             return None
@@ -818,6 +865,15 @@ class Tracce:
         strada = sum(distanza_nm(a[1], a[2], b[1], b[2]) for a, b in zip(finestra, finestra[1:]))
         if strada < SCHEMA_STRADA_MIN or raggio > SCHEMA_RAGGIO_MAX or strada < SCHEMA_GIRI * raggio:
             return None
+        # Centro e raggio da mostrare: quelli dell'85% dei punti piu' vicini. Le ultime
+        # posizioni del transito d'arrivo spostavano il centro e gonfiavano il raggio
+        # (un'orbita di 5 NM risultava di 12, e quindi «circuito»).
+        distanze = [distanza_nm(lat, lon, p[1], p[2]) for p in finestra]
+        soglia = sorted(distanze)[int(0.85 * (len(distanze) - 1))]
+        nucleo = [p for p, d in zip(finestra, distanze) if d <= soglia]
+        lat = sum(p[1] for p in nucleo) / len(nucleo)
+        lon = sum(p[2] for p in nucleo) / len(nucleo)
+        raggio = max(distanza_nm(lat, lon, p[1], p[2]) for p in nucleo)
         return {"tipo": "orbita" if raggio <= SCHEMA_RAGGIO_ORBITA else "circuito",
                 "lat": round(lat, 4), "lon": round(lon, 4), "raggio": round(raggio, 1),
                 "minuti": int((fine - finestra[0][0]) / 60), "quota": quota, "zona": None}
@@ -829,7 +885,14 @@ class Tracce:
         if "giro" not in fatti:
             o = self.orbita(volo["p"], militare=not ac.interest)
             if o:
+                # Un rilievo a pettine passa anche il test del circuito: si guardano le
+                # ultime due ore del volo (prima i voli in lista non lo provavano mai)
+                fine = volo["p"][-1][0]
+                if Vigilanza.pettine([p for p in volo["p"] if p[0] >= fine - 7200]):
+                    o["tipo"] = "pettine"
                 fatti.append("giro")
+                # per la durata vera, a volo finito (Tracce.durata)
+                volo["g"] = {"q": base["quando"], "lat": o["lat"], "lon": o["lon"], "r": o["raggio"], "m": o["minuti"]}
                 self.rilevati.append({**base, **o})
         for pid, nome, poligoni in aree:
             chiave = f"area{pid}"
@@ -837,6 +900,20 @@ class Tracce:
                 fatti.append(chiave)
                 self.rilevati.append({**base, "tipo": "area", "lat": round(ac.lat, 4), "lon": round(ac.lon, 4),
                                       "raggio": None, "minuti": None, "quota": ac.alt_baro, "zona": nome})
+
+    def durata(self, hx: str, volo: dict) -> None:
+        """A volo finito, quanto e' durato davvero il suo schema: dal primo all'ultimo punto
+        entro il doppio del raggio dal centro (almeno 3 NM in piu'). Prima «minuti» era la
+        finestra al momento del riconoscimento: un'orbita di tre ore risultava di 15 minuti."""
+        g = volo.get("g")
+        if not g or not volo.get("p"):
+            return
+        limite = max(2 * g["r"], g["r"] + 3)
+        dentro = [p[0] for p in volo["p"] if distanza_nm(g["lat"], g["lon"], p[1], p[2]) <= limite]
+        if len(dentro) >= 2:
+            minuti = int((dentro[-1] - dentro[0]) / 60)
+            if minuti > g["m"]:
+                self.durate.append((hx, g["q"], minuti))
 
     def adotta(self, hx: str, punti: List[list], lista: Optional[str]) -> None:
         """Comincia un volo da posizioni gia' raccolte; il suo schema e' gia' riconosciuto."""
@@ -859,6 +936,7 @@ class Tracce:
                 if len(volo["p"]) >= 2:
                     self.chiuse.append({"hex": ac.hex, "i": volo["i"], "int": volo.get("int"), "p": volo["p"],
                                         "c": int(adesso), "cs": volo["cs"]})
+                self.durata(ac.hex, volo)
                 self.cambiato = True
                 volo = None
             if volo is None:
@@ -880,6 +958,7 @@ class Tracce:
                     if len(punti) >= 2:
                         self.chiuse.append({"hex": ac.hex, "i": volo["i"], "int": volo.get("int"), "p": punti, "c": int(adesso),
                                             "cs": volo.get("cs")})
+                    self.durata(ac.hex, volo)
                     self.cambiato = True
                     if ac.hex not in dentro:
                         continue
@@ -907,6 +986,7 @@ class Tracce:
             if len(volo["p"]) >= 2:
                 self.chiuse.append({"hex": hx, "i": volo["i"], "int": volo.get("int"), "p": volo["p"], "c": int(adesso),
                                     "cs": volo.get("cs")})
+            self.durata(hx, volo)
             self.cambiato = True
 
     def salva_ram(self, adesso: float) -> None:
@@ -1097,6 +1177,14 @@ def ciclo(args, conn, polygons, zone, dopo, last_mil_alert, tracce):
                         for s in tracce.rilevati[:8]), flush=True)
                 except sqlite3.Error as e:
                     print(f"[WARN] Schemi non registrati: {e}", file=sys.stderr, flush=True)
+            if tracce.durate:
+                try:
+                    with conn:
+                        conn.executemany("UPDATE schemi SET minuti = ? WHERE hex = ? AND rilevato_utc = ? AND tipo != 'area'",
+                                         [(m, hx, q) for hx, q, m in tracce.durate])
+                    tracce.durate = []
+                except sqlite3.Error as e:
+                    print(f"[WARN] Durata degli schemi non aggiornata: {e}", file=sys.stderr, flush=True)
             tracce.scarica(t0)
             tracce.salva_ram(t0)
         aircraft = [ac for ac in aircraft if ac.hex in dentro]
@@ -1106,7 +1194,9 @@ def ciclo(args, conn, polygons, zone, dopo, last_mil_alert, tracce):
         for ac in aircraft:
             now_ts = time.time()
             chiave = chiave_velivolo(ac.hex, ac.flight)
-            if not ac.hex or now_ts - last_mil_alert.get(chiave, 0) < args.mil_cooldown:
+            squawk = (ac.squawk or "").strip()
+            emergenza_nuova = squawk in SQUAWK_EMERGENZA and ULTIMO_SQUAWK.get(chiave) != squawk
+            if not ac.hex or (now_ts - last_mil_alert.get(chiave, 0) < args.mil_cooldown and not emergenza_nuova):
                 continue
             # None solo per i valori assenti: quota 0 ft e velocita' 0 kt sono validi
             righe.append({
@@ -1122,6 +1212,7 @@ def ciclo(args, conn, polygons, zone, dopo, last_mil_alert, tracce):
                 "track": ac.track,
             })
             last_mil_alert[chiave] = now_ts
+            ULTIMO_SQUAWK[chiave] = squawk
 
         if righe:
             try:
@@ -1136,6 +1227,7 @@ def ciclo(args, conn, polygons, zone, dopo, last_mil_alert, tracce):
                 # non persi: tolti dal silenzio, si ritentano al giro successivo
                 for r in righe:
                     last_mil_alert.pop(chiave_velivolo(r["hex"], r["callsign"]), None)
+                    ULTIMO_SQUAWK.pop(chiave_velivolo(r["hex"], r["callsign"]), None)
                 print(f"[WARN] Scrittura su database fallita, riprovo al prossimo giro: {e}", file=sys.stderr, flush=True)
 
         if schemi_nuovi:
@@ -1145,6 +1237,7 @@ def ciclo(args, conn, polygons, zone, dopo, last_mil_alert, tracce):
         soglia = time.time() - args.mil_cooldown
         for hx in [h for h, t in last_mil_alert.items() if t < soglia]:
             del last_mil_alert[hx]
+            ULTIMO_SQUAWK.pop(hx, None)
 
         time.sleep(max(1, int(round(args.interval - (time.time() - t0)))))
 

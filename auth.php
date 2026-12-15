@@ -739,6 +739,7 @@ function render_alert_bell(): void {
         'custom_rule'       => '🎯',
         'interest'          => '◆',
         'pattern'           => '🌀',
+        'pattern_dubbio'    => '🌀',
     ];
 
     echo '<div class="alert-bell-wrap">';
@@ -943,7 +944,7 @@ function notifica_alert(int $id, string $type, ?string $hex, string $title, ?str
         if (defined('TELEGRAM_TIPI') && is_array(TELEGRAM_TIPI) && TELEGRAM_TIPI && !in_array($type, TELEGRAM_TIPI, true)) return;
 
         $icone = ['watchlist' => '❓', 'new_request' => '📬', 'emergency_squawk' => '🚨',
-                  'rare_contact' => '✨', 'custom_rule' => '🎯', 'interest' => '◆', 'pattern' => '🌀'];
+                  'rare_contact' => '✨', 'custom_rule' => '🎯', 'interest' => '◆', 'pattern' => '🌀', 'pattern_dubbio' => '🌀'];
         $testo = ($icone[$type] ?? '🔔') . ' <b>MilAir</b> · ' . htmlspecialchars($title, ENT_NOQUOTES);
         if ($detail !== null && $detail !== '') $testo .= "\n" . htmlspecialchars($detail, ENT_NOQUOTES);
         $base = defined('TELEGRAM_URL_SITO') ? rtrim((string)TELEGRAM_URL_SITO, '/') : '';

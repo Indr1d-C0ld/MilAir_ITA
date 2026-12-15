@@ -23,7 +23,8 @@ function riepilogo_periodo(string $tipo, ?string $dal = null): ?array {
     }
     if ($tipo === 'settimana') {
         $d = $dal ?? (new DateTime('monday last week', $rome))->format('Y-m-d');
-        if (!diary_valid_day($d)) return null;
+        // da lunedi' a domenica: un altro giorno d'inizio dava «la settimana 2-8 dicembre»
+        if (!diary_valid_day($d) || (new DateTime($d, $rome))->format('N') !== '1') return null;
         $al = (new DateTime($d, $rome))->modify('+6 days')->format('Y-m-d');
         return $al < diary_today() ? [$d, $al, 7] : null;
     }
@@ -58,12 +59,18 @@ function riepilogo_dati(string $tipo, ?string $dal = null): ?array {
     $giorno = fn(string $d, int $n) => (new DateTime($d, $rome))->modify(($n >= 0 ? '+' : '') . $n . ' days')->format('Y-m-d');
     $perGiorno = [];
     if ($giorni === 1) {
+        // Solo un giorno pubblicato nel Diario: ritirato o mai costruito, niente riepilogo
+        // (prima l'anteprima e il post mostravano anche i giorni ritirati a mano)
+        $r = diary_get(riepilogo_db(), $dal);
+        if (!$r || !(int)$r['published']) return null;
         $digest = riepilogo_giorno($dal);
         $prima = [];
         for ($i = 1; $i <= 7; $i++) {
             $r = diary_get(riepilogo_db(), $giorno($dal, -$i));
             $j = $r ? json_decode((string)$r['digest_json'], true) : null;
-            if (is_array($j['totals'] ?? null)) $prima[] = $j['totals'];
+            // un giorno senza contatti e' un buco di raccolta, non un giorno di traffico zero:
+            // fuori dalla media (prima il 22/10 risultava «+70%» su una media con un giorno a zero)
+            if (is_array($j['totals'] ?? null) && (int)($j['totals']['events'] ?? 0) > 0) $prima[] = $j['totals'];
         }
         $confronto = $prima ? ['distinct_hex' => array_sum(array_column($prima, 'distinct_hex')) / count($prima),
                                'events' => array_sum(array_column($prima, 'events')) / count($prima), 'giorni' => count($prima)] : null;

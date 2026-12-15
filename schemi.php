@@ -25,6 +25,7 @@ $db->busyTimeout(5000);
 
 $righe = [];
 $troppi = false;
+$contaTutti = $velivoliTutti = null;
 if ($db->querySingle("SELECT name FROM sqlite_master WHERE type='table' AND name='schemi'")) {
     $dove = ['1=1'];
     $val = [];
@@ -34,7 +35,8 @@ if ($db->querySingle("SELECT name FROM sqlite_master WHERE type='table' AND name
         $dove[] = "(upper(s.hex) LIKE :q OR upper(coalesce(s.callsign,'')) LIKE :q OR upper(coalesce(a.reg,'')) LIKE :q OR upper(coalesce(a.model_t,'')) LIKE :q)";
         $val[':q'] = $cerca . '%';
     }
-    $st = $db->prepare("SELECT s.id, s.rilevato_utc, s.hex, s.tipo, s.lat, s.lon, s.raggio_nm, s.minuti, s.quota_ft, s.zona,
+    $colNota = colonna_disponibile($db, 'schemi', 'nota') ? 's.nota' : 'NULL AS nota';
+    $st = $db->prepare("SELECT s.id, s.rilevato_utc, s.hex, s.tipo, s.lat, s.lon, s.raggio_nm, s.minuti, s.quota_ft, s.zona, $colNota,
                                s.callsign, s.interest, a.reg, a.model_t, a.callsign AS callsign_ora
                         FROM schemi s LEFT JOIN aircraft a ON a.hex = s.hex
                         WHERE " . implode(' AND ', $dove) . " ORDER BY s.id DESC LIMIT " . (SCHEMI_MAX + 1));
@@ -42,6 +44,17 @@ if ($db->querySingle("SELECT name FROM sqlite_master WHERE type='table' AND name
     $res = $st->execute();
     while ($r = $res->fetchArray(SQLITE3_ASSOC)) $righe[] = $r;
     if (count($righe) > SCHEMI_MAX) { $troppi = true; array_pop($righe); }
+    // I contatori su tutti gli schemi del filtro, non sulle righe mostrate: oltre SCHEMI_MAX
+    // erano parziali (con 512 schemi, 87 orbite invece di 112)
+    $st = $db->prepare("SELECT s.tipo, COUNT(*) AS n, COUNT(DISTINCT s.hex) AS v FROM schemi s LEFT JOIN aircraft a ON a.hex = s.hex
+                        WHERE " . implode(' AND ', $dove) . " GROUP BY s.tipo");
+    foreach ($val as $k => $v) $st->bindValue($k, $v);
+    $res = $st->execute();
+    $contaTutti = [];
+    while ($r = $res->fetchArray(SQLITE3_ASSOC)) $contaTutti[$r['tipo']] = (int)$r['n'];
+    $st = $db->prepare("SELECT COUNT(DISTINCT s.hex) FROM schemi s LEFT JOIN aircraft a ON a.hex = s.hex WHERE " . implode(' AND ', $dove));
+    foreach ($val as $k => $v) $st->bindValue($k, $v);
+    $velivoliTutti = (int)($st->execute()->fetchArray(SQLITE3_NUM)[0] ?? 0);
 }
 
 $regoleOperatore = loadOperatorRules($db);
@@ -61,6 +74,7 @@ foreach ($righe as &$r) {
     }
 }
 unset($r);
+if ($contaTutti !== null) $conta = array_merge(['orbita' => 0, 'circuito' => 0, 'pettine' => 0, 'area' => 0], $contaTutti);
 uasort($posti, fn($a, $b) => $b['n'] <=> $a['n']);
 $posti = array_slice(array_filter($posti, fn($p) => $p['n'] >= 2), 0, 6, true);
 
@@ -133,12 +147,12 @@ foreach ($righe as $r) {
     </form>
 
     <div class="schemi-numeri">
-        <div><b><?= milair_nf(count($righe)) ?><?= $troppi ? '+' : '' ?></b><span><?= t('schemi') ?></span></div>
+        <div><b><?= milair_nf(array_sum($conta)) ?></b><span><?= t('schemi') ?></span></div>
         <div><b><?= milair_nf($conta['orbita']) ?></b><span><?= t('orbite') ?></span></div>
         <div><b><?= milair_nf($conta['circuito']) ?></b><span><?= t('circuiti') ?></span></div>
         <div><b><?= milair_nf($conta['pettine']) ?></b><span><?= t('rilievi') ?></span></div>
         <div><b><?= milair_nf($conta['area']) ?></b><span><?= t('ingressi in area') ?></span></div>
-        <div><b><?= milair_nf(count($velivoli)) ?></b><span><?= t('velivoli') ?></span></div>
+        <div><b><?= milair_nf($velivoliTutti ?? count($velivoli)) ?></b><span><?= t('velivoli') ?></span></div>
     </div>
 
 <?php if (!$righe): ?>
@@ -179,7 +193,7 @@ foreach ($righe as $r) {
             <?php foreach ($righe as $r): ?>
                 <tr>
                     <td><?= $e($quando($r['rilevato_utc'])) ?></td>
-                    <td><?= $e($nomi[$r['tipo']] ?? $r['tipo']) ?><?= $r['zona'] ? ' «' . $e($r['zona']) . '»' : '' ?></td>
+                    <td><?= $e($nomi[$r['tipo']] ?? $r['tipo']) ?><?= $r['zona'] ? ' «' . $e($r['zona']) . '»' : '' ?><?php if (($nota = schema_nota($r['nota'] ?? null)) !== ''): ?><br><small class="vuoto-msg" title="<?= t('Riconosciuto e registrato come gli altri; il suo avviso non va nel canale pubblico') ?>">⚠️ <?= $e($nota) ?></small><?php endif; ?></td>
                     <td><a href="scheda.php?hex=<?= $e($r['hex']) ?>" title="<?= t('Scheda del contatto: storico, tracce, nominativi, note') ?>"><?= $e($r['callsign'] ?: ($r['reg'] ?: strtoupper($r['hex']))) ?></a>
                         <span class="vuoto-msg"><?= $e(strtoupper($r['hex'])) ?><?= $r['reg'] && $r['callsign'] && $r['reg'] !== $r['callsign'] ? ' · ' . $e($r['reg']) : '' ?><?= $r['interest'] ? ' · ◆ ' . $e(watchlist_etichetta($r['interest'])) : '' ?></span></td>
                     <td><?php if ($r['operatore']): ?><a href="index.php?<?= http_build_query(['operator' => $r['operatore']]) ?>"><?= $e($r['operatore']) ?></a><?php else: ?>—<?php endif; ?></td>

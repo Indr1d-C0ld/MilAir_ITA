@@ -66,10 +66,15 @@ function riepilogo_testo(array $r, array $stili): string {
     $blocchi = [];
 
     $testa = ['📊 ' . ($giorno ? t('Il diario di %s', riepilogo_titolo_periodo($r)) : t('La settimana %s', riepilogo_titolo_periodo($r)))];
-    $riga = '✈️ ' . t('%s velivoli militari, %s contatti', milair_nf($tot['distinct_hex'] ?? 0), milair_nf($tot['events'] ?? 0));
+    $nv = (int)($tot['distinct_hex'] ?? 0);
+    $nc = (int)($tot['events'] ?? 0);
+    $riga = '✈️ ' . ($nv === 1 ? t('1 velivolo militare') : t('%s velivoli militari', milair_nf($nv))) . ', '
+          . ($nc === 1 ? t('1 contatto') : t('%s contatti', milair_nf($nc)));
     if ($c) {
         $var = riepilogo_variazione($tot['distinct_hex'] ?? 0, $c['distinct_hex']);
-        $riga .= ' (' . ($giorno ? t('media dei 7 giorni prima: %s velivoli', milair_nf(round($c['distinct_hex'])))
+        $mediaDi = (int)($c['giorni'] ?? 7);
+        $riga .= ' (' . ($giorno ? ($mediaDi === 7 ? t('media dei 7 giorni prima: %s velivoli', milair_nf(round($c['distinct_hex'])))
+                                                   : t('media dei %d giorni prima con dati: %s velivoli', $mediaDi, milair_nf(round($c['distinct_hex']))))
                                  : t('la settimana prima: %s velivoli', milair_nf($c['distinct_hex']))) . ($var !== '' ? ', ' . $var : '') . ')';
     }
     $testa[] = $riga;
@@ -113,7 +118,7 @@ function riepilogo_testo(array $r, array $stili): string {
             $per[$w['fascia']][] = watchlist_etichetta($lista) . ' ' . milair_nf($w['int'] + $w['mil']) . ($w['mil'] ? ' (' . ($w['mil'] === 1 ? t('1 militare') : t('%s militari', milair_nf($w['mil']))) . ')' : '');
         }
         krsort($per);
-        $righe = ['◆ ' . t('Watchlist: %s velivoli, dalla fascia più grave', milair_nf($n))];
+        $righe = ['◆ ' . ($n === 1 ? t('Watchlist: 1 velivolo') : t('Watchlist: %s velivoli, dalla fascia più grave', milair_nf($n)))];
         foreach ($per as $f => $voci) $righe[] = (RIEPILOGO_FASCE[$f] ?? '▫️') . ' ' . implode(' · ', $voci);
         $blocchi[] = implode("\n", $righe);
     }

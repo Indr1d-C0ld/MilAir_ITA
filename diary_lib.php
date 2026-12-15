@@ -373,7 +373,7 @@ function diary_interesse(SQLite3 $db, string $a, string $b): array {
 function diary_schemi(SQLite3 $db, string $a, string $b): array {
     if (!$db->querySingle("SELECT 1 FROM main.sqlite_master WHERE type = 'table' AND name = 'schemi'")) return [];
     $st = $db->prepare("SELECT hex, callsign, tipo, zona, raggio_nm, minuti, quota_ft, interest, rilevato_utc
-                        FROM main.schemi WHERE rilevato_utc >= ? AND rilevato_utc < ? ORDER BY id LIMIT 80");
+                        FROM main.schemi WHERE rilevato_utc >= ? AND rilevato_utc < ? ORDER BY id LIMIT 2000");   // prima 80: la settimana ne perdeva
     $st->bindValue(1, $a, SQLITE3_TEXT);
     $st->bindValue(2, $b, SQLITE3_TEXT);
     $res = $st->execute();
