@@ -15,10 +15,11 @@ require_once __DIR__ . '/watchlist_lib.php';
 require_once __DIR__ . '/basi_lib.php';
 require_once __DIR__ . '/anomalie_lib.php';
 require_once __DIR__ . '/stazione_lib.php';
+require_once __DIR__ . '/campo_lib.php';
 require_once __DIR__ . '/diary_lib.php';
 require_once __DIR__ . '/escape_lib.php';
 
-const IA_TIPI = ['scheda', 'giorno', 'schemi', 'anomalie'];
+const IA_TIPI = ['scheda', 'giorno', 'schemi', 'anomalie', 'campo'];
 const IA_PERIODI = [7, 30, 90, 0];           // giorni; 0 = tutto l'archivio
 const IA_MAX_CARATTERI = 30000;              // circa 12.000 token: sta nella finestra di tutti
 const IA_RIGHE = 40;                         // righe per tabella
@@ -380,6 +381,49 @@ function ia_schemi(string $tipo, int $giorni, array $extra, string $cerca = ''):
     return ['titolo' => ia_l('Schemi di volo sull\'Italia', 'Flight patterns over Italy') . ($tipo !== '' ? ': ' . ia_tipo_schema($tipo) : '') . ($cerca !== '' ? ', ' . ia_l('ricerca ', 'search ') . $cerca : ''), 'periodo' => ia_periodo($giorni), 'fatti' => $fatti, 'dati' => $dati, 'manca' => $manca];
 }
 
+/** Il campo osservato: passaggi, manovre, abitudini. $chi: mil (e seguiti), civ, tutti. */
+function ia_campo(string $chi, int $giorni, array $extra): ?array {
+    if (!($campo = campo_conf())) return null;
+    $liste = in_array('liste', $extra, true);
+    $dati = campo_dati($campo, $giorni);
+    $classi = ['civ' => ['civ'], 'tutti' => ['mil', 'int', 'civ']][$chi] ?? ['mil', 'int'];
+    $tutti = array_filter($dati['passaggi'], fn($p) => in_array($p['classe'], $classi, true));
+    $righe = array_values(array_filter($tutti, fn($p) => $liste || !$p['interest']));
+    $tipi = campo_tipi();
+    $manovre = campo_manovre();
+    $perTipo = $perHex = $perGiorno = $quante = $piste = [];
+    $perOra = array_fill(0, 24, 0);
+    foreach ($righe as $p) {
+        $perTipo[$p['tipo']] = ($perTipo[$p['tipo']] ?? 0) + 1;
+        $perHex[$p['hex']] = ($perHex[$p['hex']] ?? 0) + 1;
+        $g = ia_ora((int)$p['vic_t'], 'd/m/Y');
+        $perGiorno[$g] = ($perGiorno[$g] ?? 0) + 1;
+        $perOra[(int)ia_ora((int)$p['vic_t'], 'G')]++;
+        if ($p['pista']) $piste[$p['pista']] = ($piste[$p['pista']] ?? 0) + 1;
+        foreach ($p['manovre'] as $m) $quante[$m['tipo']][$m['certo'] ? 0 : 1] = ($quante[$m['tipo']][$m['certo'] ? 0 : 1] ?? 0) + 1;
+    }
+    arsort($perHex); arsort($perGiorno); arsort($piste);
+    $fatti = [ia_l('Passaggi: ', 'Passes: ') . count($righe) . ia_l('; velivoli diversi: ', '; different aircraft: ') . count($perHex) . ia_l('; giorni con attività: ', '; days with activity: ') . count($perGiorno)];
+    foreach ($perTipo as $k => $n) $fatti[] = ($tipi[$k][1] ?? $k) . ': ' . $n;
+    foreach ($quante as $k => $n) $fatti[] = ($manovre[$k][0] ?? $k) . ': ' . ($n[0] ?? 0) . ia_l(' certe, ', ' certain, ') . ($n[1] ?? 0) . ia_l(' probabili', ' probable');
+    foreach ($piste as $k => $n) $fatti[] = ia_l('Passaggi allineati alla pista ', 'Passes aligned with runway ') . $k . ': ' . $n;
+    if ($perHex) $fatti[] = ia_l('Velivolo con più passaggi: ', 'Aircraft with most passes: ') . '`' . strtoupper((string)array_key_first($perHex)) . '`, ' . reset($perHex);
+    if ($perGiorno) $fatti[] = ia_l('Giorno con più passaggi: ', 'Day with most passes: ') . array_key_first($perGiorno) . ', ' . reset($perGiorno);
+    if ($p = ia_picco($perOra)) $fatti[] = $p;
+    $presenti = array_intersect_key($manovre, $quante);
+    $testo = ia_tabella(ia_l('Come si riconoscono le manovre', 'How manoeuvres are recognised'), [ia_l('Manovra', 'Manoeuvre'), ia_l('Criterio', 'Criterion')], array_values($presenti))
+        . ia_tabella(ia_l('Passaggi, dal più recente (quote sul campo, corrette con la pressione)', 'Passes, most recent first (heights above the field, pressure-corrected)'),
+            [ia_l('Quando', 'When'), ia_l('Velivolo', 'Aircraft'), ia_l('Nominativo', 'Callsign'), ia_l('Modello', 'Type'), ia_l('Che cosa', 'What'), ia_l('Più vicino', 'Closest'), ia_l('Quota minima', 'Lowest'), ia_l('Manovre', 'Manoeuvres'), ia_l('Nota', 'Note')],
+            array_map(fn($p) => [ia_ora((int)$p['vic_t']), strtoupper($p['hex']), $p['callsign'], hex_condiviso($p['hex']) ? '' : $p['model_t'],
+                ($p['certo'] ? '' : ia_l('probabile ', 'probable ')) . ($tipi[$p['tipo']][1] ?? $p['tipo']) . ($p['pista'] ? ', ' . t('pista') . ' ' . $p['pista'] : ''),
+                milair_nf((float)$p['vic_nm'], 1) . ' NM', $p['min_ft'] === null ? '' : max(0, $p['min_ft'] - $campo['quota']) . ' ft',
+                implode('; ', array_map(fn($m) => ($m['certo'] ? '' : ia_l('probabile ', 'probable ')) . campo_manovra_testo($m) . ' ' . ia_ora((int)$m['t'], 'H:i'), $p['manovre'])),
+                $liste && $p['interest'] ? watchlist_etichetta($p['interest']) : ''], $righe));
+    $manca = [ia_l('i voli privati, di cui si tiene solo il numero', 'private flights, of which only the count is kept')];
+    if (count($tutti) > count($righe)) $manca[] = ia_l('i passaggi dei voli d\'interesse non militari: ', 'passes of non-military flights of interest: ') . (count($tutti) - count($righe));
+    return ['titolo' => ia_l('Attività sul campo di ', 'Activity at ') . $campo['nome'] . ' (' . $campo['icao'] . ')', 'periodo' => ia_periodo($giorni), 'fatti' => $fatti, 'dati' => $testo, 'manca' => $manca];
+}
+
 /** Riservate: solo per chi ha un accesso, come la pagina. */
 function ia_anomalie(string $tipo, int $giorni): ?array {
     if (!is_logged_in()) return null;
@@ -479,6 +523,7 @@ function ia_testo(array $r): ?array {
         'giorno' => ia_giorno($r['giorno'], $r['extra']),
         'schemi' => ia_schemi($r['filtro'], $r['giorni'], $r['extra'], $r['cerca']),
         'anomalie' => ia_anomalie($r['filtro'], $r['giorni']),
+        'campo' => ia_campo($r['filtro'], $r['giorni'], $r['extra']),
     };
     if (!$x) return null;
     $testa = '# ' . ia_l('Dati di MilAir ITA', 'MilAir ITA data') . ' — ' . $x['titolo'] . "\n\n"

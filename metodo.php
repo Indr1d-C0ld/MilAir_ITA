@@ -74,6 +74,8 @@ $en = milair_en();
         <dd>Orbita (giri entro 10 NM), circuito (più ampio), rilievo «a pettine» (tratti paralleli e alternati), ingresso in un'area sorvegliata. «Voli in cerchio»: un velivolo qualunque che gira per un'ora sullo stesso posto. I casi probabilmente ordinari (un aereo di linea in attesa, un volo scuola sotto 2.000 ft) restano registrati con una nota.</dd>
         <dt>Interferenze GPS</dt>
         <dd>Gli aerei trasmettono anche la qualità della propria posizione (indici NIC e NACp). MilAir conta, per ora e per celle di un grado, quanti aerei di linea e simili scendono sotto il minimo richiesto (NIC 7, NACp 8) per almeno due rilevamenti di fila. «Probabile disturbo»: almeno due hanno perso la precisione in quella cella; «da valutare»: sono degradati, ma lo erano già arrivando. Si conservano solo i conteggi, mai quali aerei fossero.</dd>
+        <dt>Campo osservato e manovre</dt>
+        <dd>Se chi gestisce la piattaforma sceglie un aeroporto, MilAir ricava dalle tracce chi vi arriva, chi ne parte e che cosa fa: touch and go, giri campo, passaggi bassi, avvicinamenti, stazionari, attese. Sono deduzioni, segnate ≈ quando il contatto con la pista non è dichiarato dal transponder. Le quote sono corrette con la pressione del bollettino meteo (METAR). Dei voli privati si conserva solo il numero per ora; compagnie ed enti civili restano 90 giorni.</dd>
         <dt>Ore</dt>
         <dd>Le pagine mostrano l'ora italiana, salvo dove è scritto Z o UTC (ora universale). Il Diario segue il giorno di calendario italiano.</dd>
     </dl>
@@ -85,7 +87,7 @@ $en = milair_en();
         <li>Foto reali degli esemplari: <a href="https://www.planespotters.net/" rel="noopener">Planespotters.net</a> e <a href="https://www.airport-data.com/" rel="noopener">Airport-Data.com</a>, sempre con il nome del fotografo e il link: non se ne tengono copie.</li>
         <li>Foto dei modelli e disegni tecnici: <a href="https://doc8643.com/" rel="noopener">doc8643.com</a>. Silhouette: <a href="https://www.flightdb.net/" rel="noopener">FlightDB</a>. Loghi degli operatori: Virtual Radar Server OperatorFlags.</li>
         <li>Aeroporti e basi: <a href="https://ourairports.com/data/" rel="noopener">OurAirports</a>, pubblico dominio. Partenze e arrivi li ricava MilAir dalle tracce: sono deduzioni, non piani di volo.</li>
-        <li>NOTAM: <a href="https://notaminfo.com/" rel="noopener">notaminfo.com</a>. Cartografia: Esri, HERE, Garmin, © OpenStreetMap. Immagini satellitari: Copernicus Sentinel-2. Meteo: OpenWeather.</li>
+        <li>NOTAM: <a href="https://notaminfo.com/" rel="noopener">notaminfo.com</a>. Cartografia: Esri, HERE, Garmin, © OpenStreetMap. Immagini satellitari: Copernicus Sentinel-2. Meteo: OpenWeather. METAR: <a href="https://aviationweather.gov/" rel="noopener">aviationweather.gov</a> (NOAA).</li>
         <li>Software: Leaflet, Leaflet.heat, Leaflet.draw, Chart.js, il carattere JetBrains Mono. Il codice di MilAir ITA è libero (GPL-3.0): <a href="https://github.com/Indr1d-C0ld/MilAir_ITA" rel="noopener">github.com/Indr1d-C0ld/MilAir_ITA</a>.</li>
     </ul>
 
@@ -151,6 +153,8 @@ $en = milair_en();
         <dd>Orbit (turns within 10 NM), circuit (wider), «lawnmower» survey (parallel alternating legs), entry into a watched area. «Circling flights»: any aircraft circling over the same place for an hour. Probably ordinary cases (an airliner in a holding, a training flight below 2,000 ft) stay recorded with a note.</dd>
         <dt>GPS interference</dt>
         <dd>Aircraft also broadcast the quality of their own position (the NIC and NACp indicators). For each hour and each one-degree cell, MilAir counts how many airliners and similar aircraft drop below the required minimum (NIC 7, NACp 8) for at least two readings in a row. "Probable interference": at least two lost accuracy in that cell; "to be assessed": they are degraded, but already were on arrival. Only the counts are kept, never which aircraft they were.</dd>
+        <dt>Watched airfield and manoeuvres</dt>
+        <dd>If whoever runs the platform picks an airport, MilAir works out from the tracks who arrives, who leaves and what they do: touch and go, circuits, low passes, approaches, hovers, holds. They are inferences, marked ≈ when the transponder does not report ground contact. Heights are corrected with the pressure from the weather report (METAR). For private flights only an hourly count is kept; airlines and civil agencies stay for 90 days.</dd>
         <dt>Times</dt>
         <dd>Pages show Italian time, except where Z or UTC is written (universal time). The logbook follows the Italian calendar day.</dd>
     </dl>
@@ -162,7 +166,7 @@ $en = milair_en();
         <li>Photos of individual aircraft: <a href="https://www.planespotters.net/" rel="noopener">Planespotters.net</a> and <a href="https://www.airport-data.com/" rel="noopener">Airport-Data.com</a>, always with the photographer's name and link: no copies are kept.</li>
         <li>Model photos and technical drawings: <a href="https://doc8643.com/" rel="noopener">doc8643.com</a>. Silhouettes: <a href="https://www.flightdb.net/" rel="noopener">FlightDB</a>. Operator logos: Virtual Radar Server OperatorFlags.</li>
         <li>Airports and bases: <a href="https://ourairports.com/data/" rel="noopener">OurAirports</a>, public domain. MilAir works out departures and arrivals from the tracks: they are inferences, not flight plans.</li>
-        <li>NOTAMs: <a href="https://notaminfo.com/" rel="noopener">notaminfo.com</a>. Maps: Esri, HERE, Garmin, © OpenStreetMap. Satellite imagery: Copernicus Sentinel-2. Weather: OpenWeather.</li>
+        <li>NOTAMs: <a href="https://notaminfo.com/" rel="noopener">notaminfo.com</a>. Maps: Esri, HERE, Garmin, © OpenStreetMap. Satellite imagery: Copernicus Sentinel-2. Weather: OpenWeather. METARs: <a href="https://aviationweather.gov/" rel="noopener">aviationweather.gov</a> (NOAA).</li>
         <li>Software: Leaflet, Leaflet.heat, Leaflet.draw, Chart.js, the JetBrains Mono typeface. MilAir ITA's code is free software (GPL-3.0): <a href="https://github.com/Indr1d-C0ld/MilAir_ITA" rel="noopener">github.com/Indr1d-C0ld/MilAir_ITA</a>.</li>
     </ul>
 

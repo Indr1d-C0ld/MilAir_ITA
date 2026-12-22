@@ -94,6 +94,19 @@ $tr->exec("INSERT INTO gps VALUES ($h, 44, -2, 12, 5, 4), ($h, 36, 20, 10, 3, 0)
 $tr->exec("CREATE TABLE voli (hex TEXT, inizio INTEGER, fine INTEGER, interest TEXT, da TEXT, da_certo INTEGER, a TEXT, a_certo INTEGER, volato INTEGER, PRIMARY KEY (hex, inizio))");
 $t1 = strtotime($quando) - 60;
 $tr->exec("INSERT INTO voli VALUES ('33ffea', $t1, " . ($t1 + 3000) . ", NULL, 'LIRE', 1, 'LIRP', 0, 1), ('33fffb', $t1, " . ($t1 + 300) . ", NULL, NULL, NULL, NULL, NULL, 0)");
+// --- campo osservato: un militare che fa un touch and go, un volo seguito, una compagnia, tre privati
+file_put_contents("$tmp/dati/campo.json", '{"icao": "LIRP", "piste": [{"nome": "04/22", "a": [43.67, 10.38], "b": [43.69, 10.40]}]}');
+exec('cd ' . escapeshellarg($radice) . ' && python3 -B -c ' . escapeshellarg("import sqlite3, flight_mil_ita as f; c = sqlite3.connect('$tmp/dati/tracce.db'); [c.execute(q) for q in f.CAMPO_SCHEMA]; c.commit()"), $o3, $rc); prova('il logger crea le tabelle del campo', $rc, 0);
+$man = '[{"t":' . ($t1 + 100) . ',"pista":"04","ft":0,"tipo":"touch_and_go","certo":1}]';
+$cp = $tr->prepare('INSERT INTO campo_passaggi (icao, hex, inizio, fine, tipo, certo, classe, interest, callsign, reg, model_t, vic_t, vic_nm, vic_ft, min_ft, gs, pista, qnh, manovre, dati) VALUES (\'LIRP\', :h, :i, :f, :t, 1, :c, :n, :cs, NULL, NULL, :v, 0.1, 0, 20, 90, :p, 1013, :m, :d)');
+foreach ([['33ffea', 'toccata', 'mil', null, null, '04', $man], ['300002', 'arrivo', 'int', 'RISERVATA', 'SEGUITO1', null, null], ['300001', 'partenza', 'civ', null, 'RYR<b>1', null, null]] as [$hx, $tp, $cl, $in, $cs2, $pi, $mm2]) {
+    foreach ([':h' => $hx, ':i' => $t1, ':f' => $t1 + 300, ':t' => $tp, ':c' => $cl, ':n' => $in, ':cs' => $cs2, ':v' => $t1 + 100, ':p' => $pi, ':m' => $mm2] as $kk => $vv) $cp->bindValue($kk, $vv);
+    $cp->bindValue(':d', gzcompress(json_encode([[$t1, 43.6, 10.3, 1500, 120, 30], [$t1 + 100, 43.68, 10.39, null, 90, 40], [$t1 + 300, 43.8, 10.5, 1500, 120, 30]])), SQLITE3_BLOB); $cp->execute(); $cp->reset();
+}
+$tr->exec('INSERT INTO campo_ore VALUES (\'LIRP\', ' . intdiv($t1, 3600) . ", 'gen', 'locale', 3), ('LIRP', " . intdiv($t1, 3600) . ", 'mil', 'toccata', 1)");
+$tr->exec("INSERT INTO campo_stato VALUES ('LIRP', $t1, $t1)");
+file_put_contents("$tmp/ram/campo-vivo.json", json_encode(['agg' => time(), 'icao' => 'LIRP', 'meteo' => [time(), 1023.0, null, 4], 'attesa' => [],
+    'vivi' => ['300abc' => ['hex' => '300abc', 'u' => time(), 'classe' => 'gen', 'p' => [[time(), 43.68, 10.39, 900, 90, 30]]], '33ffea' => ['hex' => '33ffea', 'callsign' => 'IAM77', 'u' => time(), 'classe' => 'mil', 'p' => [[time(), 43.68, 10.39, 1000, 90, 30]]]]]));
 $tr->close();
 
 // --- anomalie: funzioni pure
@@ -224,6 +237,14 @@ $coda = function (string $arg, string $in = '') use ($radice): array {
 };
 $gettone = function (string $jar): string { preg_match('/"csrf":"([0-9a-f]+)"/', http('schemi.php', $jar)[1], $m); return $m[1] ?? ''; };
 $chiedi = fn(string $jar, array $p) => http('analisi.php', $jar, $p + ['azione' => 'chiedi', 'ajax' => '1', 'csrf_token' => $GLOBALS['gettone']($jar)]);
+[$rc, $b] = http('campo.php?giorni=7');
+prova('campo: touch and go, pista, nominativo preso dai contatti', [$rc, str_contains($b, 'IAM2'), str_contains($b, 'Touch and go · pista 04'), str_contains($b, '>Pisa')], [200, true, true, true]);
+prova('campo: chi c\'e\' adesso, con la quota corretta; i privati no', [str_contains($b, 'IAM77'), str_contains($b, '1.260 ft') || str_contains($b, '1.261 ft') || str_contains($b, '1.262 ft'), stripos($b, '300abc')], [true, true, false]);
+$b = http('campo.php?giorni=7&chi=tutti')[1]; prova('campo: civili e conto dei privati, senza HTML dai nominativi', [str_contains($b, 'RYR&lt;b&gt;1'), str_contains($b, 'RYR<b>'), str_contains($b, '<b>3</b><span>passaggi di privati')], [true, false, true]);
+prova('campo: filtro per manovra e parametri rotti', [http('campo.php?fa=touch_and_go')[0], http('campo.php?fa[]=1&chi[]=2&giorni[]=3')[0]], [200, 200]);
+$x = ia_testo(ia_richiesta(['tipo' => 'campo', 'filtro' => 'mil', 'giorni' => '7']))['testo'];
+prova('campo per IA: conteggi pronti, il volo seguito solo se richiesto', [str_contains($x, 'Touch and go: 1 certe, 0 probabili'), str_contains($x, 'SEGUITO1'), str_contains($x, 'non militari: 1')], [true, false, true]);
+rename("$tmp/dati/campo.json", "$tmp/dati/c.json"); prova('senza campo.json la pagina non c\'e\'', [http('campo.php')[0], str_contains(http('index.php')[1], 'campo.php')], [404, false]); rename("$tmp/dati/c.json", "$tmp/dati/campo.json");
 prova('analisi: solo dopo il login, e con il gettone', [http('analisi.php')[0], http('analisi.php', "$tmp/c", ['azione' => 'chiedi', 'tipo' => 'schemi', 'ajax' => '1'])[0]], [302, 403]);
 $j = json_decode($chiedi("$tmp/c", ['tipo' => 'scheda', 'hex' => '33ffea', 'extra' => 'note'])[1], true); $id = $j['id'] ?? 0;
 prova('analisi messa in coda, una volta sola', [$j['ok'] ?? null, json_decode($chiedi("$tmp/c", ['tipo' => 'scheda', 'hex' => '33ffea', 'extra' => 'note'])[1], true)['id'] ?? null], [true, $id]);

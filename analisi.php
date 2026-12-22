@@ -68,8 +68,8 @@ if (($_SERVER['REQUEST_METHOD'] ?? '') === 'POST') {
 }
 
 $nomiStato = ['attesa' => t('In coda'), 'corso' => t('In lavorazione'), 'bozza' => t('Bozza da rileggere'), 'approvata' => t('Approvata'), 'errore' => t('Non riuscita')];
-$nomiTipo = ['scheda' => t('Contatto'), 'giorno' => t('Diario'), 'schemi' => t('Schemi di volo'), 'anomalie' => t('Anomalie')];
-$pagina = fn(array $l) => match ($l['tipo']) { 'scheda' => 'scheda.php?hex=' . urlencode($l['oggetto']), 'giorno' => 'diary.php?day=' . urlencode($l['oggetto']), 'schemi' => 'schemi.php', default => 'anomalie.php' };
+$nomiTipo = ['scheda' => t('Contatto'), 'giorno' => t('Diario'), 'schemi' => t('Schemi di volo'), 'anomalie' => t('Anomalie'), 'campo' => t('Campo osservato')];
+$pagina = fn(array $l) => match ($l['tipo']) { 'scheda' => 'scheda.php?hex=' . urlencode($l['oggetto']), 'giorno' => 'diary.php?day=' . urlencode($l['oggetto']), 'schemi' => 'schemi.php', 'campo' => 'campo.php', default => 'anomalie.php' };
 $analista = ia_analista();
 $uno = null;
 $righe = [];

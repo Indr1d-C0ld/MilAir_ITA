@@ -9,15 +9,18 @@ degli schemi di volo (orbite, circuiti, rilievi a pettine, voli in cerchio).
 import json
 import math
 import os
+import shutil
 import sys
 import sqlite3
 import tempfile
 import unittest
+import zlib
 
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), ".."))
 import flight_mil_ita as f  # noqa: E402
 
 L0, O0 = 42.0, 12.0
+T0 = 1797900000
 
 
 def nm(dx, dy, lat0=L0, lon0=O0):
@@ -389,6 +392,173 @@ class StazioneDiCasa(unittest.TestCase):
             self.giro(s, 2)
             self.assertEqual(f.RACCOLTA["fonti"]["stazione"]["falliti"], 2)
             self.assertEqual((s.giri, s.risposte), (3, 1))
+
+
+class CampoOsservato(unittest.TestCase):
+    """Un campo inventato a livello del mare, pista 18/36 lunga 1,6 NM centrata su 42 N, 12 E."""
+    AP = ["LXXX", "Prova", "", "IT", 42.0, 12.0, 0, "M"]
+    PISTE = [{"nome": "18/36", "a": [42.0 + 0.8 / 60, 12.0], "b": [42.0 - 0.8 / 60, 12.0]}]
+
+    def setUp(self):
+        self.d = tempfile.mkdtemp()
+        self.addCleanup(shutil.rmtree, self.d, True)
+        self.db, self.conf = os.path.join(self.d, "tracce.db"), os.path.join(self.d, "campo.json")
+        with open(self.conf, "w") as fh:
+            json.dump({"icao": "LXXX", "piste": self.PISTE}, fh)
+
+    def campo(self, qnh=1013.25):
+        c = f.Campo(self.db, self.conf, f.Aeroporti([self.AP]), self.d)
+        c.metar = lambda ore: [(T0, qnh, 180, 5)]
+        return c
+
+    @staticmethod
+    def punto(t, nord, est, ft, kt, prua):
+        """Un punto a tante miglia dal campo."""
+        return [T0 + t, 42.0 + nord / 60, 12.0 + est / 60 / math.cos(math.radians(42)), ft, kt, prua]
+
+    def giro(self, t, minimo, passo=10):
+        """Un circuito a sinistra sulla 18, con il punto basso a t + 100 secondi: finale, pista, controbase."""
+        rotta = [(0, 5, 0, 1500, 180), (100, 0, 0, minimo, 180), (130, -1.2, 0, 600, 180), (150, -1.6, .8, 900, 90),
+                 (200, 0, 1.4, 1000, 0), (260, 3, 1.4, 1000, 0), (290, 4, .6, 1000, 270), (300, 4, 0, 1000, 180)]
+        o = []
+        for (a, b) in zip(rotta, rotta[1:]):
+            for x in range(a[0], b[0], passo):
+                q = (x - a[0]) / (b[0] - a[0])
+                o.append(self.punto(t + x, *(a[i] + q * (b[i] - a[i]) for i in (1, 2)), int(a[3] + q * (b[3] - a[3])), 120, b[4]))
+        return o
+
+    def via(self, t):
+        """Se ne va verso nord: senza, l'ultimo punto sarebbe in finale, cioe' un arrivo probabile."""
+        return [self.punto(t + i * 30, 5 + i, 0, 1500, 120, 0) for i in range(1, 5)]
+
+    def ac(self, p, hx="33ff01", cs="IAM1", reg="MM1", **altro):
+        return {"hex": hx, "flight": cs, "r": reg, "t": "C130", "lat": p[1], "lon": p[2], "alt_baro": "ground" if p[3] is None else p[3],
+                "gs": p[4], "track": p[5], "seen_pos": 0, **altro}
+
+    def vola(self, c, punti, militari=("33ff01",), interessi=None, **altro):
+        for p in punti:
+            c.osserva(p[0], [self.ac(p, **altro)], set(militari), interessi or {})
+        c.osserva(punti[-1][0] + 400, [], set(), {})
+        c.scarica(punti[-1][0] + 400, True)
+
+    def tutto(self, q):
+        conn = sqlite3.connect(self.db)
+        try:
+            return conn.execute(q).fetchall()
+        finally:
+            conn.close()
+
+    def test_senza_configurazione_non_fa_niente(self):
+        os.remove(self.conf)
+        c = self.campo()
+        c.osserva(T0, [self.ac(self.punto(0, 1, 0, 500, 120, 180))], {"33ff01"}, {})
+        self.assertFalse(c.occupato(T0))
+        self.assertFalse(os.path.exists(self.db))
+
+    def test_touch_and_go_probabile_certo_e_giri(self):
+        man = f.Manovre(self.AP, self.PISTE)
+        P = self.giro(0, 40) + self.giro(300, 40) + self.giro(600, 40)
+        pista, m = man.trova(P)
+        self.assertEqual(pista, "18")
+        self.assertEqual([(x["tipo"], x["certo"]) for x in m if x["tipo"] == "touch_and_go"], [("touch_and_go", 0)] * 3)
+        self.assertEqual([x["n"] for x in m if x["tipo"] == "giri_campo"], [2])
+        for p in P:
+            if p[3] < 60:
+                p[3] = None                 # il transponder dichiara di essere a terra
+        self.assertEqual([x["certo"] for x in man.trova(P)[1] if x["tipo"] == "touch_and_go"], [1] * 3)
+
+    def test_passaggio_basso_non_e_un_contatto(self):
+        m = f.Manovre(self.AP, self.PISTE).trova(self.giro(0, 300))[1]
+        self.assertIn(("passaggio_basso", 1), [(x["tipo"], x["certo"]) for x in m])
+        self.assertNotIn("touch_and_go", [x["tipo"] for x in m])
+
+    def test_avvicinamento_diretto_e_atterraggio(self):
+        P = [self.punto(i * 10, 8 - i * .33, 0, int((8 - i * .33) * 318), 120, 180) for i in range(24)] + [self.punto(250, 0, 0, None, 70, 180), self.punto(260, -.3, 0, None, 40, 180)]
+        m = f.Manovre(self.AP, self.PISTE).trova(P)[1]
+        self.assertEqual([(x["tipo"], x["pista"]) for x in m], [("avvicinamento", "18")])
+
+    def test_stazionario_e_scalo_di_un_elicottero(self):
+        P = [self.punto(0, 6, 0, 1000, 110, 180), self.punto(60, 5, 0, 1000, 20, 180)] + [self.punto(60 + i * 45, 5, 0, 1000, 3, 180) for i in range(1, 7)]
+        P += [self.punto(420, 3, 0, 800, 110, 180), self.punto(500, .5, 0, 60, 25, 180), self.punto(520, .5, 0, None, 5, 180), self.punto(600, 1.5, 0, 700, 90, 0), self.punto(660, 4, 0, 900, 110, 0)]
+        m = {x["tipo"]: x for x in f.Manovre(self.AP, self.PISTE).trova(P)[1]}
+        self.assertEqual(set(m), {"stazionario", "scalo"})
+        self.assertEqual((m["stazionario"]["s"], m["stazionario"]["nm"]), (270, 5.0))
+
+    def test_piste_parallele(self):
+        est = lambda m: 12.0 + m / 60 / math.cos(math.radians(42))
+        due = self.PISTE + [{"nome": "18L/36R", "a": [42.0 + 0.8 / 60, est(.2)], "b": [42.0 - 0.8 / 60, est(.2)]}]
+        man = f.Manovre(self.AP, due)
+        self.assertEqual([man.pista(self.punto(0, 1, x, 300, 120, 180))[0] for x in (0.02, .18)], ["18", "18L"])
+        self.assertEqual(man.pista(self.punto(0, -1, .19, 300, 120, 0))[0], "36R")
+
+    def test_attesa_in_quota(self):
+        P = [self.punto(i * 10, 4 + 1.5 * math.cos(i * .2), 1.5 * math.sin(i * .2), 2500, 110, (90 + math.degrees(i * .2)) % 360) for i in range(70)]
+        self.assertEqual([(x["tipo"], x["n"]) for x in f.Manovre(self.AP, self.PISTE).trova(P)[1]], [("attesa", 2)])
+
+    def test_pressione_corretta(self):
+        """Con 1033 hPa la quota trasmessa e' 540 piedi troppo bassa: un passaggio a 600 sembrava un contatto."""
+        c = self.campo(1033)
+        self.vola(c, self.giro(0, 60) + self.via(300))
+        tipo, minimo, qnh, m = self.tutto("SELECT tipo, min_ft, qnh, manovre FROM campo_passaggi")[0]
+        self.assertEqual((tipo, qnh), ("basso", 1033))
+        self.assertGreater(minimo, 550)
+        self.assertNotIn("touch_and_go", m or "")
+
+    def test_dei_privati_resta_solo_il_conto(self):
+        c = self.campo()
+        P = self.giro(0, 40) + self.via(300)
+        for cs, reg, altro in (("IABCD", "I-ABCD", {}), ("", "", {}), ("DEABC", "D-EABC", {}), ("ABC12", "N1", {"dbFlags": 8})):
+            self.vola(c, P, militari=(), hx="300abc", cs=cs, reg=reg, **altro)
+        self.assertEqual(self.tutto("SELECT * FROM campo_passaggi"), [])
+        self.assertEqual(self.tutto("SELECT classe, tipo, n FROM campo_ore"), [("gen", "toccata", 4)])
+        with open(self.db, "rb") as fh:
+            self.assertNotIn(b"300abc", fh.read())
+        # finche' e' in volo, in RAM non ci sono ne' marche ne' nominativo
+        c.osserva(T0 + 5000, [self.ac(self.punto(0, 1, 0, 500, 90, 180), hx="300abc", cs="IABCD", reg="I-ABCD")], set(), {})
+        with open(os.path.join(self.d, "campo-vivo.json")) as fh:
+            self.assertNotIn("ABCD", fh.read())
+
+    def test_compagnie_militari_e_seguiti(self):
+        c = self.campo()
+        for hx, mil, interessi, atteso in (("300001", (), {}, "civ"), ("33ff01", ("33ff01",), {}, "mil"), ("300002", (), {"300002": "Ricerca"}, "int")):
+            self.vola(c, self.giro(0, 40), militari=mil, interessi=interessi, hx=hx, cs="RYR12", reg="EI-X")
+            self.assertEqual(self.tutto(f"SELECT classe, callsign FROM campo_passaggi WHERE hex = '{hx}'"), [(atteso, "RYR12")])
+
+    def test_arrivo_partenza_transito(self):
+        c = self.campo()
+        arrivo = [self.punto(i * 30, 7 - i, 0, 2100 - i * 300, 120, 180) for i in range(8)]
+        self.vola(c, arrivo, hx="33ff01")
+        self.vola(c, [self.punto(i * 30, -i, 0, 100 + i * 400, 120, 180) for i in range(8)], militari=("33ff02",), hx="33ff02")
+        self.vola(c, [self.punto(i * 60, 3, -9 + i * 3, 2500, 180, 90) for i in range(7)], militari=("33ff03",), hx="33ff03")
+        self.vola(c, [self.punto(i * 60, 3, -9 + i * 3, 9000, 180, 90) for i in range(7)], militari=("33ff04",), hx="33ff04")
+        self.assertEqual(self.tutto("SELECT hex, tipo, vic_nm FROM campo_passaggi ORDER BY hex")[0][:2], ("33ff01", "arrivo"))
+        self.assertEqual([(r[0], r[1]) for r in self.tutto("SELECT hex, tipo FROM campo_passaggi ORDER BY hex")],
+                         [("33ff01", "arrivo"), ("33ff02", "partenza"), ("33ff03", "transito")])
+        self.assertEqual(self.tutto("SELECT vic_nm FROM campo_passaggi WHERE hex = '33ff03'"), [(3.0,)])
+
+    def test_lettura_fitta_solo_quando_serve(self):
+        c = self.campo()
+        c.osserva(T0, [self.ac(self.punto(0, 5, 0, 1500, 120, 180))], {"33ff01"}, {})
+        self.assertTrue(c.occupato(T0 + 10))
+        self.assertFalse(c.occupato(T0 + 200))                  # non si vede piu'
+        os.remove(os.path.join(self.d, "campo-vivo.json"))
+        c = self.campo()
+        c.osserva(T0, [self.ac(self.punto(0, 5, 0, 1500, 120, 180), cs="IABCD", reg="I-ABCD")], set(), {})
+        self.assertFalse(c.occupato(T0 + 10))                   # per un privato niente richieste in piu'
+
+    def test_riavvio_e_recupero_dall_archivio(self):
+        conn = sqlite3.connect(self.db)
+        conn.execute("CREATE TABLE tracce (hex TEXT, inizio INTEGER, fine INTEGER, punti INTEGER, interest TEXT, dati BLOB)")
+        P = self.giro(0, 40) + self.via(300)
+        conn.execute("INSERT INTO tracce VALUES ('33ff09',?,?,?,NULL,?)", (T0, P[-1][0], len(P), zlib.compress(json.dumps(P).encode())))
+        conn.commit(), conn.close()
+        c = self.campo()
+        c.osserva(T0 + 9000, [self.ac(self.punto(0, 5, 0, 1500, 120, 180))], {"33ff01"}, {})
+        self.assertEqual(self.tutto("SELECT hex, tipo FROM campo_passaggi"), [("33ff09", "toccata")])
+        d = self.campo()                                        # un altro avvio: riprende, e non recupera due volte
+        d.osserva(T0 + 9010, [], set(), {})
+        self.assertEqual(list(d.vivi), ["33ff01"])
+        self.assertEqual(self.tutto("SELECT COUNT(*) FROM campo_passaggi"), [(1,)])
 
 
 if __name__ == "__main__":

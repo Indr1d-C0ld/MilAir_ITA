@@ -1283,6 +1283,542 @@ class QualitaGps:
             self.scrivi()
 
 
+# --- Manovre attorno al campo -------------------------------------------------
+# Indizi ricavati dalla sola traccia, mai certezze: senza il contatto con la pista
+# dichiarato dal transponder («ground») un touch and go resta «probabile».
+MAN_CONTATTO_FT, MAN_BASSO_FT, MAN_RIPRESA_FT = 100, 500, 300
+MAN_FITTO = 40                      # secondi: oltre, il punto piu' basso puo' essere sfuggito
+MAN_LENTO_KT, MAN_LENTO_S = 35, 60  # sotto questa velocita', in aria, vola solo un elicottero
+
+
+def scarto_prua(a: float, b: float) -> float:
+    return (a - b + 180) % 360 - 180
+
+
+class Manovre:
+    """Punti [epoch, lat, lon, alt_ft, gs_kt, prua] con la quota gia' corretta per la pressione;
+    alt None = a terra. piste = [{"nome": "03/21", "a": [lat, lon], "b": [lat, lon]}], a = soglia del primo numero."""
+
+    def __init__(self, ap: list, piste: List[dict]):
+        self.ap, self.piste, self.k = ap, [], math.cos(math.radians(ap[4]))
+        for p in piste:
+            a, b = self.xy(*p["a"]), self.xy(*p["b"])
+            nomi, prua = p["nome"].split("/"), math.degrees(math.atan2(b[0] - a[0], b[1] - a[1])) % 360
+            self.piste += [(nomi[0], a, prua, math.dist(a, b)), (nomi[-1], b, (prua + 180) % 360, math.dist(a, b))]
+
+    def xy(self, lat: float, lon: float) -> Tuple[float, float]:
+        return (lon - self.ap[5]) * 60 * self.k, (lat - self.ap[4]) * 60      # NM
+
+    def alto(self, p: list) -> int:
+        return 0 if p[3] is None else p[3] - self.ap[6]
+
+    def dista(self, p: list) -> float:
+        return math.hypot(*self.xy(p[1], p[2]))
+
+    def pista(self, p: list, tolleranza: float = 20, fianco: float = 0.35) -> Optional[tuple]:
+        """La pista su cui e' allineato, con la distanza dalla soglia (negativa se gia' oltre)."""
+        if p[5] is None or (p[4] or 0) < 40:
+            return None
+        x, y = self.xy(p[1], p[2])
+        o = []
+        for nome, (sx, sy), prua, lunga in self.piste:
+            u = (math.sin(math.radians(prua)), math.cos(math.radians(prua)))
+            avanti, lato = (x - sx) * u[0] + (y - sy) * u[1], (x - sx) * u[1] - (y - sy) * u[0]
+            if abs(scarto_prua(p[5], prua)) <= tolleranza and abs(lato) <= fianco and avanti <= lunga + 0.5:
+                o.append((abs(lato), nome, -avanti))
+        return min(o)[1:] if o else None                        # fra piste parallele, la piu' in asse
+
+    def trova(self, P: List[list]) -> Tuple[Optional[str], List[dict]]:
+        """(pista usata, manovre) di un passaggio."""
+        m = self.lente(P)
+        bassi = self.tratti_bassi(P)
+        pista = None
+        for n, (i, j) in enumerate(bassi):
+            su = next((x[0] for x in map(self.pista, P[max(0, i - 2):j + 2]) if x), None)
+            pista = su or pista
+            prima = any(self.alto(p) > MAN_BASSO_FT for p in P[:i]) or (i > 0 and self.dista(P[0]) > 2)
+            dopo = P[j + 1:]
+            if not prima:
+                continue
+            m += self.allineato(P, i)
+            if not dopo or not any(self.alto(p) >= MAN_RIPRESA_FT for p in dopo[:12]):
+                continue                                    # e' un atterraggio: lo dice gia' il tipo
+            tratto = P[i:j + 1]
+            terra = [p for p in tratto if p[3] is None]
+            fermo = self.sosta(P, i, j)
+            # piano fino a terra, o perso di vista a lungo vicino al suolo: si e' fermato
+            piano = min((p[4] for p in tratto if p[4] is not None), default=99) <= 30
+            buco = P[j + 1][0] - P[j][0] if P[j][3] is None or self.alto(P[j]) <= 150 else 0
+            fitto = all(b[0] - a[0] <= MAN_FITTO for a, b in zip(P[max(0, i - 1):j + 1], P[max(0, i - 1) + 1:j + 2]))
+            minimo = min(tratto, key=self.alto)
+            r = {"t": minimo[0], "pista": su, "ft": max(0, self.alto(minimo))}
+            if fermo >= 30 or piano or buco > 150:
+                m.append({**r, "tipo": "scalo", "certo": int(bool(terra))})
+            elif terra:
+                m.append({**r, "tipo": "touch_and_go", "certo": 1})
+            elif self.alto(minimo) <= MAN_CONTATTO_FT:
+                m.append({**r, "tipo": "touch_and_go", "certo": 0})
+            else:
+                m.append({**r, "tipo": "passaggio_basso", "certo": int(fitto)})
+        giri = [(a, b) for a, b in zip(bassi, bassi[1:]) if 90 <= P[b[0]][0] - P[a[1]][0] <= 900
+                and any(self.alto(p) >= MAN_RIPRESA_FT for p in P[a[1]:b[0]])
+                and max(self.dista(p) for p in P[a[1]:b[0] + 1]) <= 6]
+        if giri:
+            m.append({"t": P[giri[0][0][0]][0], "tipo": "giri_campo", "certo": 1, "n": len(giri), "pista": pista})
+        m += self.attese(P, bassi)
+        return pista, sorted(m, key=lambda x: x["t"])
+
+    def tratti_bassi(self, P: List[list]) -> List[Tuple[int, int]]:
+        """I tratti in cui e' sceso sul campo: vicino e sotto MAN_BASSO_FT."""
+        t, i = [], None
+        for n, p in enumerate(P + [None]):
+            giu = p is not None and self.dista(p) <= 1.5 and self.alto(p) <= MAN_BASSO_FT
+            if giu and i is None:
+                i = n
+            elif not giu and i is not None:
+                t.append((i, n - 1))
+                i = None
+        return t
+
+    def sosta(self, P: List[list], i: int, j: int) -> int:
+        """Secondi passati fermo, o quasi, vicino al suolo."""
+        s = 0
+        for a, b in zip(P[i:j + 1], P[i + 1:j + 1]):
+            d = distanza_nm(a[1], a[2], b[1], b[2]) / max(1, b[0] - a[0]) * 3600
+            if d <= 15 and self.alto(a) <= 200 and self.alto(b) <= 200:
+                s += b[0] - a[0]
+        return s
+
+    def lente(self, P: List[list]) -> List[dict]:
+        """Volo stazionario o lentissimo: solo un elicottero ci riesce. Non conta la fine di un atterraggio."""
+        o, i = [], None
+        for n in range(len(P)):
+            a, b = P[n], P[n + 1] if n + 1 < len(P) else None
+            piano = False
+            if b is not None and a[3] is not None and b[3] is not None and 0 < b[0] - a[0] <= 600:
+                v = distanza_nm(a[1], a[2], b[1], b[2]) / (b[0] - a[0]) * 3600
+                piano = (v <= MAN_LENTO_KT and min(a[4] if a[4] is not None else 99, b[4] if b[4] is not None else 99) <= MAN_LENTO_KT
+                         and min(self.alto(a), self.alto(b)) >= 50 and not any(self.dista(p) <= 1.3 and self.alto(p) <= 400 for p in (a, b)))
+            if piano and i is None:
+                i = n
+            elif not piano and i is not None:
+                s = P[n][0] - P[i][0]
+                if s >= MAN_LENTO_S:
+                    q = [self.alto(p) for p in P[i:n + 1]]
+                    c = P[(i + n) // 2]
+                    if o and P[i][0] - o[-1]["t"] - o[-1]["s"] <= 300:      # riprese vicine: la stessa esercitazione
+                        o[-1].update(s=P[n][0] - o[-1]["t"], volte=o[-1]["volte"] + 1)
+                    else:
+                        o.append({"t": P[i][0], "tipo": "stazionario", "certo": 1, "s": s, "volte": 1,
+                                  "ft": int(sum(q) / len(q)), "nm": round(self.dista(c), 1)})
+                i = None
+        return o
+
+    def allineato(self, P: List[list], i: int) -> List[dict]:
+        """Avvicinamento diretto: allineato alla pista da almeno 4 NM, scendendo con regolarita'."""
+        fila, nome = [], None
+        for p in reversed(P[:i + 1]):
+            x = self.pista(p, 15, 0.5)
+            if not x or (nome and x[0] != nome):
+                if fila or P[i][0] - p[0] > 60:
+                    break
+                continue
+            nome = x[0]
+            fila.append((x[1], self.alto(p), p[0]))
+        if len(fila) < 4 or fila[-1][0] < 4 or fila[-1][0] - fila[0][0] < 3:
+            return []
+        pendenza = (fila[-1][1] - fila[0][1]) / (fila[-1][0] - fila[0][0])
+        if not 150 <= pendenza <= 600 or any(b[1] < a[1] - 200 for a, b in zip(fila, fila[1:])):
+            return []
+        return [{"t": fila[-1][2], "tipo": "avvicinamento", "certo": 1, "pista": nome, "nm": round(fila[-1][0], 1)}]
+
+    def attese(self, P: List[list], bassi: List[Tuple[int, int]]) -> List[dict]:
+        """Orbite vicino al campo: almeno un giro e mezzo dalla stessa parte senza scendere in pista."""
+        occupati = {n for i, j in bassi for n in range(i, j + 1)}
+        o, giro, i, prec = [], 0.0, None, None
+        for n, p in enumerate(P + [None]):
+            ok = p is not None and n not in occupati and p[5] is not None and (p[4] or 0) >= 50 and self.dista(p) <= 10
+            passo = scarto_prua(p[5], prec[5]) if ok and prec is not None and p[0] - prec[0] <= 90 else None
+            # un giro si misura solo con punti fitti; una virata dall'altra parte lo chiude
+            if passo is not None and abs(passo) < 120 and (abs(passo) <= 12 or giro * passo >= 0):
+                giro, i = giro + passo, n - 1 if i is None else i
+            else:
+                if i is not None and abs(giro) >= 540:
+                    z = P[i:n]
+                    o.append({"t": z[0][0], "tipo": "attesa", "certo": 1, "s": z[-1][0] - z[0][0], "n": int(abs(giro) // 360),
+                              "ft": int(sum(map(self.alto, z)) / len(z)), "nm": round(sum(map(self.dista, z)) / len(z), 1)})
+                giro, i = 0.0, None
+            prec = p if ok else None
+        return o
+
+
+# --- Il campo osservato: chi passa basso attorno a un aeroporto ----------------
+# campo.json in MILAIR_DATI, facoltativo:
+#   {"icao": "LIPZ", "piste": [{"nome": "04/22", "a": [lat, lon], "b": [lat, lon]}]}
+# ("piste", facoltativo, con la soglia del primo numero e quella opposta). L'idea e' di AboveTustin
+# (github.com/kevinabrandon/AboveTustin, licenza MIT): una zona attorno a un punto, e di chi
+# la attraversa si tiene il momento in cui e' passato piu' vicino. Il traffico e' quello che
+# il giro ha gia' scaricato; soltanto mentre un militare o un velivolo seguito e' vicino e
+# basso si chiede in piu', ogni CAMPO_FITTO secondi, la sola zona del campo: con un punto al
+# minuto un touch and go passa inosservato. La pressione per correggere le quote viene dal METAR.
+#
+# Dei privati (aerei leggeri, chi vola con le marche, chi ha chiesto riservatezza) si tiene
+# solo il conto: ne' hex, ne' marche, ne' orario preciso arrivano mai sul disco.
+CAMPO_RAGGIO_NM, CAMPO_QUOTA_FT = 5.0, 3000        # la zona; la quota e' sopra quella del campo
+CAMPO_CONTESTO_NM, CAMPO_CONTESTO_FT = 15.0, 10000 # quanto si guarda prima e dopo, per capire arrivi e partenze
+CAMPO_PAUSA = 300                                  # secondi senza un punto nuovo: il passaggio e' finito
+CAMPO_BUCO = 180                                   # oltre, fra due punti non si interpola
+CAMPO_FITTO = 10                                   # secondi fra due letture quando c'e' qualcuno da seguire
+CAMPO_METAR = "https://aviationweather.gov/api/data/metar?ids={icao}&format=json&hours={ore}"
+CAMPO_GIORNI_CIVILI = 90                           # poi dei civili restano solo i conteggi
+CAMPO_SCHEMA = (
+    """CREATE TABLE IF NOT EXISTS campo_passaggi (
+        icao TEXT NOT NULL, hex TEXT NOT NULL, inizio INTEGER NOT NULL, fine INTEGER NOT NULL,
+        tipo TEXT NOT NULL, certo INTEGER NOT NULL, classe TEXT NOT NULL, interest TEXT,
+        callsign TEXT, reg TEXT, model_t TEXT,
+        vic_t INTEGER NOT NULL, vic_nm REAL NOT NULL, vic_ft INTEGER, min_ft INTEGER, gs INTEGER,
+        pista TEXT, qnh INTEGER, manovre TEXT, dati BLOB, PRIMARY KEY (icao, hex, inizio)) WITHOUT ROWID""",
+    """CREATE TABLE IF NOT EXISTS campo_ore (
+        icao TEXT NOT NULL, ora INTEGER NOT NULL, classe TEXT NOT NULL, tipo TEXT NOT NULL,
+        n INTEGER NOT NULL, PRIMARY KEY (icao, ora, classe, tipo)) WITHOUT ROWID""",
+    "CREATE TABLE IF NOT EXISTS campo_stato (icao TEXT PRIMARY KEY, dal INTEGER, civili_dal INTEGER)",
+)
+# Un volo con il nominativo di una compagnia (tre lettere e un numero), non con le marche.
+CAMPO_COMPAGNIA = re.compile(r"^[A-Z]{3}\d[A-Z0-9]{0,4}$")
+
+
+class Campo:
+    def __init__(self, db_path: str, conf_path: str, aeroporti: "Aeroporti", ram: Optional[str], scarico: int = 3600):
+        self.db_path, self.conf_path, self.aeroporti, self.scarico = db_path, conf_path, aeroporti, scarico
+        self.f_vivo = os.path.join(ram, "campo-vivo.json") if ram else None
+        self.letta: Optional[float] = None
+        self.ap: Optional[list] = None              # la riga di aeroporti.json
+        self.vivi: Dict[str, dict] = {}
+        self.attesa: List[dict] = []                # passaggi finiti, da scrivere
+        self.man: Optional[Manovre] = None
+        self.meteo: List[tuple] = []                # [(epoch, qnh, vento da, nodi)], dal piu' vecchio
+        self.prossimo_metar = 0.0
+        self.recupero: Optional[float] = None       # quando (ri)provare a leggere l'archivio; None = fatto
+        self.ultimi: tuple = (set(), {})            # militari e liste d'interesse dell'ultimo giro
+
+    def configura(self, adesso: float) -> bool:
+        """Rilegge campo.json se e' cambiato: nessun riavvio per accendere, spegnere o cambiare campo."""
+        try:
+            m = os.path.getmtime(self.conf_path)
+        except OSError:
+            if self.ap:
+                self.scarica(adesso, True)
+            self.letta = self.ap = None
+            self.vivi = {}
+            return False
+        if m != self.letta:
+            if self.ap:
+                self.scarica(adesso, True)
+            self.letta, self.ap, self.vivi = m, None, {}
+            try:
+                with open(self.conf_path, encoding="utf-8") as f:
+                    conf = json.load(f)
+                icao = str(conf.get("icao") or "").strip().upper()
+                self.ap = next((a for q in self.aeroporti.griglia.values() for a in q if a[0] == icao), None)
+                if not self.ap:
+                    print(f"[WARN] campo.json: aeroporto {icao!r} sconosciuto", file=sys.stderr, flush=True)
+                else:
+                    self.man = Manovre(self.ap, conf.get("piste") or [])
+            except (OSError, ValueError, AttributeError, KeyError, TypeError) as e:
+                self.ap = None
+                print(f"[WARN] campo.json non leggibile: {e}", file=sys.stderr, flush=True)
+            if self.ap:
+                self.meteo, self.prossimo_metar = [], 0.0
+                self.riprendi()
+                self.recupero = adesso
+        return self.ap is not None
+
+    def riprendi(self) -> None:
+        """Dopo un riavvio del servizio: i passaggi in corso e quelli non ancora scritti."""
+        try:
+            with open(self.f_vivo or "", encoding="utf-8") as f:
+                s = json.load(f)
+            if s.get("icao") == self.ap[0]:
+                self.vivi, self.attesa = dict(s.get("vivi") or {}), list(s.get("attesa") or [])
+        except (OSError, ValueError, AttributeError):
+            pass
+
+    # -- pressione: la quota trasmessa e' riferita a 1013 hPa, e di un campo puo' sbagliare centinaia di piedi --
+    def metar(self, ore: int) -> List[tuple]:
+        try:
+            r = requests.get(CAMPO_METAR.format(icao=self.ap[0], ore=ore), timeout=(3, 8 if ore < 24 else 40))
+            r.raise_for_status()
+            righe = [(safe_int(m.get("obsTime")), safe_float(m.get("altim")), safe_int(m.get("wdir")), safe_int(m.get("wspd"))) for m in r.json()]
+            return sorted(x for x in righe if x[0] and x[1] and 900 < x[1] < 1080)
+        except Exception as e:
+            print(f"[WARN] METAR non letto: {e}", file=sys.stderr, flush=True)
+            return []
+
+    def aggiorna_meteo(self, adesso: float) -> None:
+        if adesso < self.prossimo_metar:
+            return
+        nuovi = self.metar(3)
+        self.prossimo_metar = adesso + (1800 if nuovi else 600)
+        if nuovi:
+            self.meteo = [x for x in self.meteo if adesso - 86400 < x[0] < nuovi[0][0]] + nuovi
+
+    def qnh(self, t: float) -> Optional[int]:
+        x = min(self.meteo, key=lambda m: abs(m[0] - t), default=None)
+        return int(round(x[1])) if x and abs(x[0] - t) <= 7200 else None
+
+    def corretti(self, punti: List[list]) -> Tuple[List[list], Optional[int]]:
+        q = self.qnh(punti[0][0])
+        piu = 0 if q is None else int(round((q - 1013.25) * 27.3))
+        return [[*p[:3], None if p[3] is None else p[3] + piu, *p[4:]] for p in punti], q
+
+    # -- geometria --
+    def sopra(self, alt: Optional[int]) -> int:
+        """Quota sopra il campo, da quella barometrica; senza quota e' a terra (come nelle tracce)."""
+        return 0 if alt is None else max(0, alt - self.ap[6])
+
+    def dista(self, p: list) -> float:
+        return distanza_nm(p[1], p[2], self.ap[4], self.ap[5])
+
+    def vicino(self, a: list, b: list) -> list:
+        """Il punto del tratto a-b piu' vicino al campo: una posizione al minuto salterebbe il momento buono."""
+        k = math.cos(math.radians(self.ap[4]))
+        ax, ay = (a[2] - self.ap[5]) * k, a[1] - self.ap[4]
+        dx, dy = (b[2] - a[2]) * k, b[1] - a[1]
+        q = dx * dx + dy * dy
+        f = 0.0 if q == 0 else max(0.0, min(1.0, -(ax * dx + ay * dy) / q))
+        alt = a[3] if b[3] is None else b[3] if a[3] is None else int(round(a[3] + f * (b[3] - a[3])))
+        return [int(round(a[0] + f * (b[0] - a[0]))), a[1] + f * (b[1] - a[1]), a[2] + f * (b[2] - a[2]), alt,
+                (a if f < 0.5 else b)[4], None]
+
+    def passaggio(self, punti: List[list]) -> Optional[dict]:
+        """Che cosa ha fatto attorno al campo, o None se non e' passato nella zona (o non ha volato)."""
+        punti, qnh = self.corretti(punti)
+        if not any(p[3] is not None and (p[4] or 0) >= 40 for p in punti):
+            return None
+        tutti = list(punti) + [self.vicino(a, b) for a, b in zip(punti, punti[1:])
+                               if b[0] - a[0] <= CAMPO_BUCO and a[3] is not None and b[3] is not None]
+        zona = [(self.dista(p), p) for p in tutti]
+        zona = [(d, p) for d, p in zona if d <= CAMPO_RAGGIO_NM and self.sopra(p[3]) <= CAMPO_QUOTA_FT]
+        if not zona:
+            return None
+        icao = self.ap[0]
+        basso = lambda p: self.dista(p) <= BASE_CERTA_NM and self.sopra(p[3]) <= BASE_CERTA_FT
+        (da, da_c), (a, a_c) = self.aeroporti.trova(punti[0], False), self.aeroporti.trova(punti[-1], True)
+        terra = any(p[3] is None and d <= BASE_CERTA_NM for d, p in zona)
+        fuori = any(not basso(p) for p in punti)
+        pista, manovre = self.man.trova(punti)
+        certo = 1
+        if da == icao and a == icao and (fuori or terra):
+            tipo, certo = "locale", int(bool(da_c and a_c))
+        elif da == icao and a != icao and fuori:
+            tipo, certo = "partenza", int(bool(da_c))
+        elif a == icao and da != icao and fuori:
+            tipo, certo = "arrivo", int(bool(a_c))
+        elif terra or any(x["tipo"] == "touch_and_go" for x in manovre):
+            tipo, certo = "toccata", int(terra)
+        elif any(d <= BASE_CERTA_NM and self.sopra(p[3]) <= BASE_CERTA_FT for d, p in zona):
+            tipo = "basso"
+        else:
+            tipo = "transito"
+        d, p = min(zona, key=lambda x: x[0])
+        volo = [x[3] for _, x in zona if x[3] is not None]
+        return {"tipo": tipo, "certo": certo, "vic_t": p[0], "vic_nm": round(d, 1), "vic_ft": p[3],
+                "min_ft": min(volo) if volo else None, "gs": p[4], "pista": pista, "qnh": qnh, "manovre": manovre}
+
+    # -- a ogni giro --
+    @staticmethod
+    def classe(ac: "Aircraft", militare: bool, interest: Optional[str], flags: int) -> str:
+        """mil, int (watchlist e regole), civ (compagnie ed elicotteri di enti), gen: privati, solo contati."""
+        if militare or flags & 1:
+            return "mil"
+        if interest:
+            return "int"
+        cs, reg = re.sub(r"[^A-Z0-9]", "", ac.flight.upper()), re.sub(r"[^A-Z0-9]", "", (ac.reg or "").upper())
+        if flags & (DB_PIA | DB_LADD) or not cs or not reg or cs == reg:
+            return "gen"
+        if CAMPO_COMPAGNIA.match(cs) or (ac.category == "A7" and re.search(r"\d", cs) and not reg.endswith(cs)):
+            return "civ"
+        return "gen"
+
+    def osserva(self, adesso: float, grezzi: Iterable[dict], militari: set, interessi: Dict[str, str]) -> None:
+        if not self.configura(adesso):
+            RACCOLTA.pop("campo", None)
+            return
+        if self.recupero is not None and adesso >= self.recupero:
+            self.recupero = None if self.recupera(adesso) is not None else adesso + 900
+        self.aggiorna_meteo(adesso)
+        self.ultimi = (militari, interessi)
+        visti = set()
+        for g in grezzi:
+            lat, lon = safe_float(g.get("lat")), safe_float(g.get("lon"))
+            if lat is None or lon is None or abs(lat - self.ap[4]) > 0.3 or distanza_nm(lat, lon, self.ap[4], self.ap[5]) > CAMPO_CONTESTO_NM:
+                continue
+            try:
+                ac = da_adsb(g, False)
+            except Exception:
+                continue
+            chiave = chiave_velivolo(ac.hex, ac.flight)
+            if chiave in visti or (ac.alt_baro is None and not ac.ground) or (ac.seen_pos or 0) > TRACCIA_POS_VECCHIA:
+                continue
+            if self.sopra(ac.alt_baro) > CAMPO_CONTESTO_FT:
+                continue
+            visti.add(chiave)
+            self.uno(adesso, chiave, ac, self.classe(ac, ac.hex in militari, interessi.get(ac.hex), safe_int(g.get("dbFlags")) or 0),
+                     interessi.get(ac.hex))
+        for k in [k for k, v in self.vivi.items() if adesso - v["u"] > CAMPO_PAUSA]:
+            self.chiudi(k, adesso)
+        RACCOLTA["campo"] = {"icao": self.ap[0], "vivi": len(self.vivi)}
+        self.scarica(adesso)
+        self.salva_ram(adesso)
+
+    def occupato(self, adesso: float) -> bool:
+        """C'e' un militare o un velivolo seguito in volo, vicino e basso?"""
+        if not self.ap:
+            return False
+        for v in self.vivi.values():
+            p = v["p"][-1]
+            if (v["classe"] in ("mil", "int") and adesso - v["u"] <= 90 and p[3] is not None
+                    and self.dista(p) <= 10 and self.sopra(p[3]) <= 5000):
+                return True
+        return False
+
+    def giro_fitto(self, adesso: float) -> None:
+        """La sola zona del campo, fra un giro e l'altro. Se va male pazienza: c'e' il giro normale."""
+        try:
+            api_rate_guard()
+            r = requests.get(API_ZONA.format(lat=round(self.ap[4], 2), lon=round(self.ap[5], 2), nm=int(CAMPO_CONTESTO_NM)), timeout=(3, 5))
+            r.raise_for_status()
+            j = r.json()
+            self.osserva(adesso, [a for a in (j.get("ac") or j.get("aircraft") or []) if isinstance(a, dict)], *self.ultimi)
+        except Exception as e:
+            print(f"[WARN] Campo, lettura fitta: {e}", file=sys.stderr, flush=True)
+
+    def uno(self, adesso: float, chiave: str, ac: "Aircraft", classe: str, interest: Optional[str]) -> None:
+        punto = [int(adesso - (ac.seen_pos or 0)), round(ac.lat, 5), round(ac.lon, 5), None if ac.ground else ac.alt_baro,
+                 None if ac.gs is None else int(round(ac.gs)), None if ac.track is None else int(round(ac.track)) % 360]
+        v = self.vivi.get(chiave)
+        if v:
+            u = v["p"][-1]
+            dt = punto[0] - u[0]
+            if dt <= 0:
+                return
+            passo = distanza_nm(u[1], u[2], punto[1], punto[2])
+            if dt >= 10 and passo / (dt / 3600.0) > SCHEMA_SALTO_MAX:       # un altro velivolo con lo stesso indirizzo
+                self.chiudi(chiave, adesso)
+                v = None
+            elif passo < TRACCIA_PASSO_NM and abs((punto[3] or 0) - (u[3] or 0)) < 300 and (punto[3] is None or dt < 45):
+                if punto[3] is not None:
+                    v["u"] = int(adesso)                                    # in stazionario: un punto al minuto basta
+                return                                                      # fermo a terra: se dura, il passaggio e' finito
+        if not v:
+            v = self.vivi[chiave] = {"hex": ac.hex, "u": 0, "classe": "gen", "p": []}
+        v["p"].append(punto)
+        v["u"] = int(adesso)
+        # la classe puo' solo migliorare: il nominativo a volte arriva dopo la posizione
+        if "gen civ int mil".index(classe) >= "gen civ int mil".index(v["classe"]):
+            v["classe"] = classe
+        if v["classe"] != "gen":
+            v.update({k: x for k, x in (("callsign", ac.flight), ("reg", ac.reg), ("model_t", ac.model_t), ("int", interest)) if x})
+
+    def chiudi(self, chiave: str, adesso: float) -> None:
+        v = self.vivi.pop(chiave)
+        r = self.passaggio(v["p"])
+        if not r:
+            return
+        r.update({"classe": v["classe"], "c": int(adesso)})
+        if v["classe"] == "gen":
+            r = {"classe": "gen", "tipo": r["tipo"], "vic_t": r["vic_t"] // 3600 * 3600, "c": r["c"]}   # niente che dica chi era
+        else:
+            r.update({k: v.get(k) for k in ("hex", "callsign", "reg", "model_t", "int", "p")})
+        self.attesa.append(r)
+
+    # -- su disco --
+    def righe(self, conn, passaggi: List[dict]) -> None:
+        for r in passaggi:
+            if r["classe"] != "gen":
+                conn.execute("INSERT OR REPLACE INTO campo_passaggi VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)", (
+                    self.ap[0], r["hex"], r["p"][0][0], r["p"][-1][0], r["tipo"], r["certo"], r["classe"], r.get("int"),
+                    r.get("callsign"), r.get("reg"), r.get("model_t"), r["vic_t"], r["vic_nm"], r["vic_ft"], r["min_ft"], r["gs"],
+                    r["pista"], r["qnh"], json.dumps(r["manovre"], separators=(",", ":")) if r["manovre"] else None,
+                    zlib.compress(json.dumps(r["p"], separators=(",", ":")).encode(), 9)))
+            conn.execute("""INSERT INTO campo_ore VALUES (?,?,?,?,1) ON CONFLICT (icao, ora, classe, tipo) DO UPDATE SET n = n + 1""",
+                         (self.ap[0], r["vic_t"] // 3600, r["classe"], r["tipo"]))
+
+    def scarica(self, adesso: float, subito: bool = False) -> None:
+        """In una transazione, quando il piu' vecchio aspetta da un'ora: pochi scritti sul disco."""
+        if not self.attesa or not (subito or adesso - self.attesa[0]["c"] >= self.scarico):
+            return
+        try:
+            conn = sqlite3.connect(self.db_path, timeout=30)
+            try:
+                with conn:
+                    for q in CAMPO_SCHEMA:
+                        conn.execute(q)
+                    self.righe(conn, self.attesa)
+                    conn.execute("DELETE FROM campo_passaggi WHERE classe = 'civ' AND fine < ?", (int(adesso) - CAMPO_GIORNI_CIVILI * 86400,))
+            finally:
+                conn.close()
+            self.attesa = []
+        except sqlite3.Error as e:
+            print(f"[WARN] Passaggi sul campo non scritti, riprovo: {e}", file=sys.stderr, flush=True)
+
+    def recupera(self, adesso: float) -> Optional[int]:
+        """La prima volta per questo campo: i passaggi dei voli gia' in archivio (militari e d'interesse).
+        None = da riprovare: senza le pressioni passate le quote sarebbero sbagliate per sempre."""
+        if not os.path.isfile(self.db_path):
+            return 0
+        try:
+            conn = sqlite3.connect(self.db_path, timeout=30)
+            try:
+                with conn:
+                    for q in CAMPO_SCHEMA:
+                        conn.execute(q)
+                    if conn.execute("SELECT 1 FROM campo_stato WHERE icao = ?", (self.ap[0],)).fetchone():
+                        return 0
+                    trovati, dal = [], None
+                    if conn.execute("SELECT 1 FROM sqlite_master WHERE name = 'tracce'").fetchone():
+                        dal = conn.execute("SELECT MIN(inizio) FROM tracce").fetchone()[0]
+                        if dal and dal > adesso - 15 * 86400:
+                            self.meteo = self.metar(400)    # la fonte tiene circa due settimane
+                            if not self.meteo:
+                                return None
+                        for hx, interest, dati in conn.execute("SELECT hex, interest, dati FROM tracce"):
+                            tratto: List[list] = []
+                            for p in json.loads(zlib.decompress(dati)) + [None]:
+                                dentro = p is not None and self.dista(p) <= CAMPO_CONTESTO_NM and self.sopra(p[3]) <= CAMPO_CONTESTO_FT
+                                if tratto and (not dentro or p[0] - tratto[-1][0] > 2 * CAMPO_PAUSA):
+                                    r = self.passaggio(tratto)
+                                    if r:
+                                        trovati.append({**r, "hex": hx, "classe": "int" if interest else "mil", "int": interest, "p": tratto})
+                                    tratto = []
+                                if dentro:
+                                    tratto.append(p)
+                    self.righe(conn, trovati)
+                    conn.execute("INSERT INTO campo_stato VALUES (?,?,?)", (self.ap[0], dal or int(adesso), int(adesso)))
+                print(f"Campo {self.ap[0]}: {len(trovati)} passaggi dall'archivio", flush=True)
+                return len(trovati)
+            finally:
+                conn.close()
+        except (sqlite3.Error, ValueError, zlib.error) as e:
+            print(f"[WARN] Passaggi in archivio non ricavati: {e}", file=sys.stderr, flush=True)
+            return None
+
+    def salva_ram(self, adesso: float) -> None:
+        if not self.f_vivo or not self.ap:
+            return
+        try:
+            with open(self.f_vivo + ".tmp", "w", encoding="utf-8") as f:
+                json.dump({"agg": int(adesso), "icao": self.ap[0], "meteo": self.meteo[-1] if self.meteo else None, "vivi": self.vivi, "attesa": self.attesa}, f, separators=(",", ":"))
+            os.replace(self.f_vivo + ".tmp", self.f_vivo)
+        except OSError as e:
+            print(f"[WARN] campo non scritto in RAM: {e}", file=sys.stderr, flush=True)
+
+    def ferma(self) -> None:
+        if self.ap:
+            self.scarica(time.time(), True)
+            self.salva_ram(time.time())
+
+
 # --- La stazione di casa: un ricevitore ADS-B nostro (readsb/tar1090) ---------
 # Un ausilio, non una fonte: quel che riceve arriva gia' ad adsb.fi, e qui serve a dire a
 # quali voli abbiamo contribuito e come sta la stazione. Facoltativa: c'e' solo se esiste
@@ -1300,14 +1836,17 @@ STAZIONE_SCHEMA = (
     """CREATE TABLE IF NOT EXISTS stazione_celle (
         giorno INTEGER NOT NULL, lat INTEGER NOT NULL, lon INTEGER NOT NULL,
         passaggi INTEGER NOT NULL, quota_min INTEGER, PRIMARY KEY (giorno, lat, lon)) WITHOUT ROWID""",
+    """CREATE TABLE IF NOT EXISTS stazione_campo (
+        ora INTEGER NOT NULL, icao TEXT NOT NULL, velivoli INTEGER NOT NULL, quota_min INTEGER,
+        PRIMARY KEY (ora, icao)) WITHOUT ROWID""",
 )
 STAZIONE_VISTO = 60                        # secondi: oltre, il ricevitore non lo sente piu'
 STAZIONE_STATISTICHE = 900                 # ogni quanto leggere stats.json (che riassume 15 minuti)
 
 
 class Stazione:
-    def __init__(self, db_path: str, conf_path: str):
-        self.db_path, self.conf_path = db_path, conf_path
+    def __init__(self, db_path: str, conf_path: str, campo: Optional[Campo] = None):
+        self.db_path, self.conf_path, self.campo = db_path, conf_path, campo
         self.letta: Optional[float] = None
         self.url: Optional[str] = None
         self.voli: Dict[Tuple[str, int], list] = {}     # (hex, inizio del volo) -> [primo, ultimo, giri, con_pos, rssi]
@@ -1321,6 +1860,7 @@ class Stazione:
         self.hex, self.pos, self.mil, self.seg = set(), set(), set(), set()
         self.celle: Dict[Tuple[int, int], list] = {}    # mezzo grado -> [velivoli, quota minima]
         self.stat: List[dict] = []
+        self.bassi: List = [set(), None]                # velivoli nella zona del campo, quota minima
 
     def configura(self) -> bool:
         """Rilegge stazione.json se e' cambiato: nessun riavvio per accenderla o spegnerla."""
@@ -1405,6 +1945,10 @@ class Stazione:
                 q = 0
             if q is not None:
                 c[1] = q if c[1] is None else min(c[1], q)
+                ap = self.campo.ap if self.campo else None
+                if ap and q - ap[6] <= CAMPO_QUOTA_FT and distanza_nm(lat, lon, ap[4], ap[5]) <= CAMPO_RAGGIO_NM:
+                    self.bassi[0].add(hx)
+                    self.bassi[1] = q if self.bassi[1] is None else min(self.bassi[1], q)
         volo = vivi.get(hx)
         if volo is None:
             return
@@ -1435,7 +1979,8 @@ class Stazione:
                 somma(lambda s: s.get("messages_valid", s.get("messages"))), somma(lambda s: s.get("position_count_total")),
                 somma(lambda s: locale(s, "strong_signals")), media(lambda s: locale(s, "signal")), media(lambda s: locale(s, "noise")))
         self.attesa.append((riga, [(self.ora // 24, la, lo, len(v), q) for (la, lo), (v, q) in self.celle.items()],
-                            [(h, i, *v) for (h, i), v in self.voli.items()]))
+                            [(h, i, *v) for (h, i), v in self.voli.items()],
+                            [(self.ora, self.campo.ap[0], len(self.bassi[0]), self.bassi[1])] if self.bassi[0] and self.campo.ap else []))
         self.voli = {}
         self.azzera(None)
 
@@ -1446,7 +1991,7 @@ class Stazione:
                 with conn:
                     for q in STAZIONE_SCHEMA:
                         conn.execute(q)
-                    for riga, celle, voli in self.attesa:
+                    for riga, celle, voli, bassi in self.attesa:
                         # la stessa ora due volte (riavvio): i giri si sommano, i velivoli no
                         conn.execute("""INSERT INTO stazione_ore VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?) ON CONFLICT (ora) DO UPDATE SET
                             giri = giri + excluded.giri, risposte = risposte + excluded.risposte,
@@ -1463,6 +2008,8 @@ class Stazione:
                         conn.executemany("""INSERT INTO stazione_voli VALUES (?,?,?,?,?,?,?) ON CONFLICT (hex, inizio) DO UPDATE SET
                             ultimo = excluded.ultimo, giri = giri + excluded.giri, con_pos = con_pos + excluded.con_pos,
                             rssi = MAX(COALESCE(rssi, excluded.rssi), COALESCE(excluded.rssi, rssi))""", voli)
+                        conn.executemany("""INSERT INTO stazione_campo VALUES (?,?,?,?) ON CONFLICT (ora, icao) DO UPDATE SET
+                            velivoli = MAX(velivoli, excluded.velivoli), quota_min = MIN(quota_min, excluded.quota_min)""", bassi)
             finally:
                 conn.close()
             self.attesa = []
@@ -1539,10 +2086,13 @@ def main():
     signal.signal(signal.SIGTERM, ferma)
 
     gps = None if args.no_tracce else QualitaGps(args.tracce_db)
-    stazione = None if args.no_tracce else Stazione(args.tracce_db, percorso_dati("stazione.json"))
+    campo = Campo(args.tracce_db, percorso_dati("campo.json"), tracce.aeroporti, percorso_ram()) if tracce else None
+    stazione = None if args.no_tracce else Stazione(args.tracce_db, percorso_dati("stazione.json"), campo)
     try:
-        ciclo(args, conn, polygons, zone, dopo, last_mil_alert, tracce, gps, stazione)
+        ciclo(args, conn, polygons, zone, dopo, last_mil_alert, tracce, gps, stazione, campo)
     finally:
+        if campo:
+            campo.ferma()
         if stazione:
             stazione.ferma()
         if gps:
@@ -1552,7 +2102,7 @@ def main():
             tracce.salva_ram(time.time())
 
 
-def ciclo(args, conn, polygons, zone, dopo, last_mil_alert, tracce, gps=None, stazione=None):
+def ciclo(args, conn, polygons, zone, dopo, last_mil_alert, tracce, gps=None, stazione=None, campo=None):
     giro = 0
     ram = percorso_ram()
     RACCOLTA["avvio"] = int(time.time())
@@ -1577,6 +2127,7 @@ def ciclo(args, conn, polygons, zone, dopo, last_mil_alert, tracce, gps=None, st
         regole = [] if senza_zone else regole_interesse(conn)
         if not senza_zone:
             watchlist.rileggi(conn)
+        generale: List[dict] = []
         in_cerchio: Dict[str, dict] = {}        # voli riconosciuti in questo giro dalla Vigilanza
         if (regole or watchlist.gruppi) and not senza_zone and giro % max(1, args.interesse_ogni) == 0:
             generale = fetch_zone(zone)
@@ -1640,6 +2191,11 @@ def ciclo(args, conn, polygons, zone, dopo, last_mil_alert, tracce, gps=None, st
                     print(f"[WARN] Durata degli schemi non aggiornata: {e}", file=sys.stderr, flush=True)
             tracce.scarica(t0)
             tracce.salva_ram(t0)
+            if campo:
+                try:
+                    campo.osserva(t0, merged + generale, militari, {a.hex: a.interest for a in aircraft if a.interest})
+                except Exception as e:      # come sopra
+                    print(f"[WARN] Campo: {e}", file=sys.stderr, flush=True)
             if stazione:
                 try:
                     stazione.osserva(time.time(), militari, tracce.vivi)
@@ -1700,7 +2256,18 @@ def ciclo(args, conn, polygons, zone, dopo, last_mil_alert, tracce, gps=None, st
             ULTIMO_SQUAWK.pop(hx, None)
 
         salva_raccolta(ram)
-        time.sleep(max(1, int(round(args.interval - (time.time() - t0)))))
+        attendi(campo, t0 + args.interval)
+
+
+def attendi(campo: Optional[Campo], fino: float) -> None:
+    """Il sonno fra un giro e l'altro; a passi brevi se sul campo c'e' qualcuno da seguire."""
+    time.sleep(min(1, max(0.0, fino - time.time())) or 1)
+    while (resto := fino - time.time()) > 0:
+        if campo and resto > CAMPO_FITTO + 5 and campo.occupato(time.time()):
+            time.sleep(CAMPO_FITTO)
+            campo.giro_fitto(time.time())
+        else:
+            time.sleep(resto)
 
 
 if __name__ == "__main__":

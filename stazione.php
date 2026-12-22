@@ -6,6 +6,7 @@ require_once __DIR__ . '/auth.php';
 require_once __DIR__ . '/table_lib.php';
 require_once __DIR__ . '/watchlist_lib.php';
 require_once __DIR__ . '/stazione_lib.php';
+require_once __DIR__ . '/campo_lib.php';
 auth_bootstrap();
 if (!stazione_visibile()) {
     // a chi non puo' vederla non si dice nemmeno se c'e'
@@ -22,6 +23,7 @@ $conf = stazione_conf();
 [$viva, $adesso, $ultima] = stazione_adesso();
 $tot = $ore = $celle = $voli = [];
 $numVoli = $seguiti = 0;
+$bassi = null;
 if ($db = stazione_db()) {
     $da = time() - $giorni * 86400;
     $daOra = intdiv($da, 3600);
@@ -33,6 +35,8 @@ if ($db = stazione_db()) {
     while ($x = $r->fetchArray(SQLITE3_NUM)) $ore[] = $x;
     $r = $db->query('SELECT lat, lon, SUM(passaggi), MIN(quota_min) FROM stazione_celle WHERE giorno >= ' . intdiv($da, 86400) . ' GROUP BY lat, lon');
     while ($x = $r->fetchArray(SQLITE3_NUM)) $celle[] = $x;
+    if (($campo = campo_conf()) && $db->querySingle("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'stazione_campo'"))
+        $bassi = $db->querySingle("SELECT COUNT(*) AS ore, MIN(quota_min) AS quota FROM stazione_campo WHERE ora >= $daOra AND icao = '{$campo['icao']}' AND quota_min IS NOT NULL", true) ?: null;
     $numVoli = (int)$db->querySingle("SELECT COUNT(*) FROM stazione_voli WHERE ultimo >= $da");
     if ($db->querySingle("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'tracce'")) {
         // i voli finiti da quando la stazione raccoglie: il confronto con quelli di prima non vorrebbe dire niente
@@ -119,6 +123,7 @@ $nome = $conf['nome'] !== '' ? $conf['nome'] : t('La nostra stazione');
     <div class="riquadro">
         <h3><?= t('Copertura') ?></h3><div id="mappaStazione"></div>
         <p class="vuoto-msg" style="margin:10px 0 0"><?= t('Celle di mezzo grado in cui abbiamo ricevuto almeno una posizione direttamente dall\'aereo. Più è chiara, più passaggi; toccandola compare la quota più bassa ricevuta.') ?></p>
+        <?php if ($bassi && $bassi['ore']): ?><p class="vuoto-msg" style="margin:10px 0 0"><?= t('Sul campo di %s la stazione vede fino a %s piedi di quota: %d ore con almeno un velivolo basso negli ultimi %d giorni.', $e($campo['nome']), milair_nf(max(0, (int)$bassi['quota'])), (int)$bassi['ore'], $giorni) ?></p><?php endif; ?>
     </div>
 <?php endif; ?>
 <?php if ($voli): ?>

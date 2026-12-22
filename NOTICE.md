@@ -27,6 +27,11 @@ Il sito li scarica e li mostra con il credito della fonte. Le condizioni d'uso v
 - **Loghi degli operatori**: Virtual Radar Server OperatorFlags (`download_opflags.php`).
 - **Aeroporti e basi**: [OurAirports](https://ourairports.com/data/), pubblico dominio; `aeroporti.json` è un estratto (Europa, Mediterraneo e dintorni) del 22 dicembre 2026.
 - **NOTAM**: notaminfo.com (`fetch_notams.php`).
+- **METAR** del campo osservato: [aviationweather.gov](https://aviationweather.gov/) (NOAA/NWS), letti ogni 30 minuti solo se un campo è configurato.
 - **Mappe**: Esri World Dark Gray, con dati HERE, Garmin e © OpenStreetMap contributors. **Immagini satellitari**: Copernicus Sentinel-2. **Meteo**: OpenWeather.
 
 Gli script di scaricamento si presentano con il nome del progetto (`MILAIR_USER_AGENT` in `percorsi.php`) e fanno una pausa tra una richiesta e l'altra.
+
+## Idee
+
+La pagina del campo osservato (`campo.php`) prende da [AboveTustin](https://github.com/kevinabrandon/AboveTustin) (MIT, © Kevin Brandon) l'idea di sorvegliare una zona attorno a un punto e di fissare il passaggio più vicino. Il codice è scritto da capo: nessun file viene da quel progetto.
