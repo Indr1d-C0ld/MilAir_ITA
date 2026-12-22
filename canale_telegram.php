@@ -92,7 +92,8 @@ if (defined('MILAIR_LINGUA_FORZATA')) {
 function candidati(array $conf, SQLite3 $stato, int $dal): array {
     $auth = new SQLite3(AUTH_DB_PATH, SQLITE3_OPEN_READONLY);
     $auth->busyTimeout(5000);
-    $tipi = array_values(array_filter($conf['tipi'], fn($t) => is_string($t) && preg_match('/^[a-z_]+$/', $t)));
+    // le anomalie sono indizi da valutare: nel canale pubblico mai, qualunque cosa dica la configurazione
+    $tipi = array_values(array_filter($conf['tipi'], fn($t) => is_string($t) && $t !== 'anomalia' && preg_match('/^[a-z_]+$/', $t)));
     if (!$tipi) return [];
     $segnaposto = implode(',', array_map(fn($i) => ":t$i", array_keys($tipi)));
     $st = $auth->prepare("SELECT id, created_at, alert_type, hex FROM alerts

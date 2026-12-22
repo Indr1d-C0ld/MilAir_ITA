@@ -32,6 +32,7 @@ if ($runLock === false) {
 
 require_once __DIR__ . '/geo_lib.php';
 require_once __DIR__ . '/watchlist_lib.php';
+require_once __DIR__ . '/anomalie_lib.php';
 require_once __DIR__ . '/auth.php'; // solo per get_auth_db()/create_alert(): NON chiama auth_bootstrap() (nessuna sessione in CLI)
 
 const ALERT_COOLDOWN_MINUTES = 60;
@@ -127,8 +128,10 @@ $maxUtc = $ultimoUtc;
 $maxRowid = 0;
 $newCount = 0;
 
+$perAnomalie = [];
 while ($row = $res->fetchArray(SQLITE3_ASSOC)) {
     $newCount++;
+    $perAnomalie[] = $row;
     $maxUtc = max($maxUtc, (string)$row['first_seen_utc']);
     $maxRowid = max($maxRowid, (int)$row['rowid']);
     $hex = $row['hex'];
@@ -253,6 +256,23 @@ try {
 }
 if ($maxSchema > $ultimoSchema) {
     $authDb->exec("UPDATE alert_schemi_checkpoint SET last_schema_id = " . (int)$maxSchema . " WHERE id = 1");
+}
+
+// --- 1c. Anomalie: contatti diversi dalle abitudini del velivolo (anomalie_lib.php) ---
+// Un tipo di alert a parte: campanella e bot privato, mai il canale pubblico, che pubblica
+// solo i tipi elencati nella sua configurazione. Un errore qui non ferma gli altri avvisi.
+try {
+    if (!anomalie_disponibili($authDb)) {
+        $n = anomalie_storico($eventsDb, $authDb, $ultimoUtc);
+        echo "Anomalie: $n negli ultimi " . ANOMALIE_STORICO . " giorni, registrate senza avvisi.\n";
+    }
+    foreach (anomalie_esamina($eventsDb, $authDb, $perAnomalie) as $an) {
+        create_alert('anomalia', $an['hex'], null,
+            'Comportamento insolito: ' . ($an['hex'] ? hexLabel($eventsDb, $an['hex']) : 'operatore ' . $an['operatore']),
+            ucfirst(implode('; inoltre ', $an['motivi'])) . ' — rilevato alle ' . format_date_it($an['quando']) . '.');
+    }
+} catch (Throwable $e) {
+    fwrite(STDERR, '[WARN] anomalie: ' . $e->getMessage() . "\n");
 }
 
 // --- 2. Rivaluta le prime apparizioni in attesa di classificazione rarità ---

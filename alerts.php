@@ -49,7 +49,7 @@ $baseParams = array_intersect_key($_GET, array_flip(['type', 'read', 'date_from'
 // Le richieste di accesso portano nome e messaggio di chi scrive: solo per l'admin
 $where = is_admin_corrente() ? [] : ["a.alert_type != 'new_request'"];
 $params = [];
-if (in_array($typeFilter, ['watchlist', 'new_request', 'emergency_squawk', 'rare_contact', 'custom_rule', 'interest', 'pattern', 'pattern_dubbio'], true)) {
+if (in_array($typeFilter, ['watchlist', 'new_request', 'emergency_squawk', 'rare_contact', 'custom_rule', 'interest', 'pattern', 'pattern_dubbio', 'anomalia'], true)) {
     $where[] = 'alert_type = :type';
     $params[':type'] = $typeFilter;
 }
@@ -104,6 +104,7 @@ $typeLabels = [
     'custom_rule'      => '🎯 Regola personalizzata',
     'interest'         => "◆ Volo d'interesse",
     'pattern'          => '🌀 Schema di volo',
+    'anomalia'         => '🔎 Comportamento insolito',
     'pattern_dubbio'   => '🌀 Schema probabilmente ordinario (attesa, volo scuola)',
 ];
 

@@ -13,6 +13,7 @@ require_once __DIR__ . '/watchlist_lib.php';
 require_once __DIR__ . '/ps_lib.php';
 require_once __DIR__ . '/condividi_lib.php';
 require_once __DIR__ . '/basi_lib.php';
+require_once __DIR__ . '/anomalie_lib.php';
 auth_bootstrap();
 
 const SCHEDA_TZ = 'Europe/Rome';
@@ -196,7 +197,14 @@ if ($a) {
     }
     // etichette e titoli degli alert restano in italiano: e' una sezione riservata
     $tipiAlert = ['watchlist' => '❓ Watchlist', 'emergency_squawk' => '🚨 Squawk emergenza', 'rare_contact' => '✨ Contatto raro',
-                  'custom_rule' => '🎯 Regola', 'interest' => "◆ Volo d'interesse", 'pattern' => '🌀 Schema di volo'];
+                  'custom_rule' => '🎯 Regola', 'interest' => "◆ Volo d'interesse", 'pattern' => '🌀 Schema di volo', 'anomalia' => '🔎 Comportamento insolito'];
+    $anomalie = [];
+    if (is_logged_in() && anomalie_disponibili(get_auth_db())) {
+        $st = get_auth_db()->prepare('SELECT rilevata_utc, tipo, motivo FROM anomalie WHERE hex = :hex ORDER BY rilevata_utc DESC LIMIT 10');
+        $st->bindValue(':hex', $hex);
+        $r = $st->execute();
+        while ($riga = $r->fetchArray(SQLITE3_ASSOC)) $anomalie[] = $riga;
+    }
 
     $primo = scheda_epoch($a['first_seen_utc']);
     $ultimo = max(scheda_epoch($a['last_seen_utc']), $inVolo['t'] ?? 0);
@@ -541,6 +549,13 @@ $e = fn($s) => htmlspecialchars((string)$s);
             </table></div>
             <?php endif; ?>
         </div>
+
+        <?php if ($anomalie): ?>
+        <div class="riquadro">
+            <h3>🔎 Comportamenti insoliti</h3>
+            <?php foreach ($anomalie as $x): ?><p style="margin:0 0 8px"><strong><?= $e(ANOMALIE_TIPI[$x['tipo']] ?? $x['tipo']) ?></strong> <span class="vuoto-msg">· <?= $e(scheda_data(scheda_epoch($x['rilevata_utc']))) ?></span><br><?= $e($x['motivo']) ?></p><?php endforeach; ?>
+        </div>
+        <?php endif; ?>
 
         <?php if (is_logged_in()): ?>
         <div class="riquadro">

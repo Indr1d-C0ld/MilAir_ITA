@@ -32,7 +32,7 @@ $ev = function (string $hex, string $t, ?string $cs, string $reg = 'MM1', string
 };
 $ev('33ffea', "$ieri 09:00:00 UTC", 'IAM1'); $ev('33ffea', $quando, 'IAM2'); $ev('33fffb', $quando, 'TIGER1', 'SBAGLIATA', 'P180');
 
-require "$radice/percorsi.php"; require "$radice/escape_lib.php"; require "$radice/table_lib.php"; require "$radice/diary_lib.php"; require "$radice/immagine_lib.php"; require_once "$radice/auth.php";
+require "$radice/percorsi.php"; require "$radice/escape_lib.php"; require "$radice/table_lib.php"; require "$radice/diary_lib.php"; require "$radice/immagine_lib.php"; require_once "$radice/auth.php"; require_once "$radice/anomalie_lib.php";
 
 // --- funzioni
 prova('un campo vuoto non sta in un intervallo', patternMatch('', '0 - 9'), false);
@@ -93,6 +93,31 @@ $t1 = strtotime($quando) - 60;
 $tr->exec("INSERT INTO voli VALUES ('33ffea', $t1, " . ($t1 + 3000) . ", NULL, 'LIRE', 1, 'LIRP', 0, 1), ('33fffb', $t1, " . ($t1 + 300) . ", NULL, NULL, NULL, NULL, NULL, 0)");
 $tr->close();
 
+// --- anomalie: funzioni pure
+$gg = []; for ($i = 0; $i < 100; $i++) $gg[gmdate('Y-m-d', 1780000000 + $i * 86400)] = $i;
+$t0 = strtotime(array_key_first($gg) . ' 09:00:00 UTC');
+$st = []; for ($i = 0; $i < 40; $i++) $st[] = anomalie_voce($t0 + $i * 86400, 'FLTCK' . $i);
+$dopo = fn(int $g, int $ore = 0) => $t0 + $g * 86400 + $ore * 3600;
+prova('contatto abituale: nessuna anomalia', anomalie_contatto($st, $dopo(40), 'FLTCK9', $gg), []);
+prova('prefisso mai usato', array_keys(anomalie_contatto($st, $dopo(40), 'IAM1482', $gg)), ['nominativo']);
+prova('nominativo non ancora ricevuto: niente', anomalie_contatto($st, $dopo(40), '', $gg), []);
+$mm = array_merge($st, [anomalie_voce($dopo(40), '')]);
+prova('senza nominativo due volte di fila', array_keys(anomalie_contatto($mm, $dopo(40) + 1800, '', $gg)), ['muto']);
+prova('... ma non se era gia\' successo', anomalie_contatto(array_merge($mm, [anomalie_voce($dopo(40) + 1800, ''), anomalie_voce($dopo(41), '')]), $dopo(41) + 1800, '', $gg), []);
+prova('ritorno dopo 20 giorni', array_keys(anomalie_contatto($st, $dopo(59), 'FLTCK9', $gg)), ['assenza']);
+prova('orario mai visto', array_keys(anomalie_contatto($st, $dopo(40, 12), 'FLTCK9', $gg)), ['orario']);
+prova('poca storia: nessun giudizio', anomalie_contatto(array_slice($st, 0, 6), $dopo(60, 12), 'IAM1', $gg), []);
+prova('un buco di raccolta non e\' un\'assenza', anomalie_contatto($st, $dopo(59), 'FLTCK9', array_flip(array_merge(array_slice(array_keys($gg), 0, 40), array_slice(array_keys($gg), 59)))), []);
+prova('picco di un operatore', [anomalie_picco(5, array_fill(0, 28, 1)) !== null, anomalie_picco(5, array_fill(0, 28, 4)), anomalie_picco(9, [1, 1])], [true, null, null]);
+
+// ... e dal vivo: un velivolo abitudinario cambia nominativo, 000001 no
+for ($i = 25; $i > 0; $i--) foreach (['33aaaa', '000001'] as $h)
+    $db->exec("INSERT INTO events (first_seen_utc, hex, callsign) VALUES ('" . gmdate('Y-m-d H:i:s', time() - $i * 3600 - 86400) . " UTC', '$h', 'SOLITO$i')");
+$auth->exec("UPDATE alert_scan_checkpoint SET ultimo_utc = '" . gmdate('Y-m-d H:i:s', time() - 2) . " UTC'");
+foreach (['33aaaa', '000001'] as $h) $db->exec("INSERT INTO events (first_seen_utc, hex, callsign) VALUES ('" . gmdate('Y-m-d H:i:s', time() + 1) . " UTC', '$h', 'NUOVO1')");
+$scan(); $scan();
+prova('un solo avviso, con il motivo', $auth->querySingle("SELECT COUNT(*) || '|' || MAX(hex) || '|' || MAX(detail LIKE 'Usa NUOVO1; di solito SOLITO (25 volte su 25)%') FROM alerts WHERE alert_type = 'anomalia'"), '1|33aaaa|1');
+
 // --- pagine, via HTTP
 $porta = random_int(20000, 40000);
 file_put_contents("$tmp/dati/base_url", 'https://esempio.test/milair/');
@@ -121,7 +146,10 @@ $b = http('condividi.php/it/30/33ffea', '', null, ['Host: sito-falso.example'])[
 prova('l\'Host del visitatore non entra nei link', !str_contains($b, 'sito-falso') && str_contains($b, 'https://esempio.test/milair/condividi.php'));
 prova('immagine di un periodo inesistente: 404', http('diario_immagine.php/it/2031-01-01.png')[0], 404);
 entra('capo', 'prova-prova-1', "$tmp/a"); entra('collab', 'prova-prova-2', "$tmp/c");
-foreach (["alerts.php?date_from=$ieri", "alerts.php?date_from=$ieri&date_to=$ieri&sort=hex", 'alerts.php?search=%25', 'alerts.php?type[]=x', 'rules.php'] as $u) prova("$u risponde", http($u, "$tmp/a")[0], 200);
+foreach (["alerts.php?date_from=$ieri", "alerts.php?date_from=$ieri&date_to=$ieri&sort=hex", 'alerts.php?search=%25', 'alerts.php?type[]=x', 'rules.php', 'anomalie.php', 'anomalie.php?tipo=nominativo&giorni=0', 'anomalie.php?tipo[]=x', 'scheda.php?hex=33ffea'] as $u) prova("$u risponde", http($u, "$tmp/a")[0], 200);
+prova('anomalie: solo dopo il login', http('anomalie.php')[0], 302);
+prova('anomalie: la pagina dice il motivo', str_contains(http('anomalie.php', "$tmp/a")[1], 'di solito SOLITO'));
+prova('... e la scheda no, a chi non ha l\'accesso', str_contains(http('scheda.php?hex=33aaaa')[1], 'Comportamenti insoliti'), false);
 prova('l\'admin vede le richieste di accesso', str_contains(http('alerts.php', "$tmp/a")[1], 'Segreto di chi scrive'));
 prova('il collaboratore no', str_contains(http('alerts.php', "$tmp/c")[1] . http('index.php', "$tmp/c")[1], 'Segreto di chi scrive'), false);
 prova('nessun rimando a news_article.php', (bool)preg_match('/news_article/', file_get_contents("$radice/alerts.php")), false);

@@ -585,6 +585,7 @@ const ICONE_MENU = [
     'diario'     => '<path d="M5 4h11a3 3 0 0 1 3 3v13H8a3 3 0 0 1-3-3V4z"/><path d="M5 17a3 3 0 0 1 3-3h11M9 8h6"/>',
     'schemi'     => '<circle cx="12" cy="12" r="8" stroke-dasharray="5 3"/><circle cx="12" cy="12" r="3"/>',
     'basi'       => '<path d="M12 2.5c.8 0 1.3 1 1.3 2.4v4.3l7.2 4.6v2l-7.2-2.3v4.3l2.2 1.7v1.6L12 20l-3.5 1.1v-1.6l2.2-1.7v-4.3l-7.2 2.3v-2l7.2-4.6V4.9c0-1.4.5-2.4 1.3-2.4z"/>',
+    'anomalie'   => '<circle cx="12" cy="12" r="9"/><path d="m15.5 8.5-2 5-5 2 2-5z"/>',
     'favoriti'   => '<path d="m12 3.5 2.6 5.3 5.9.9-4.3 4.1 1 5.8L12 16.8l-5.2 2.8 1-5.8-4.3-4.1 5.9-.9z"/>',
     'richieste'  => '<rect x="3" y="5" width="18" height="14" rx="1.5"/><path d="m3.5 6.5 8.5 6 8.5-6"/>',
     'regole'     => '<path d="M4 6h9M17 6h3M4 12h3M11 12h9M4 18h11M19 18h1"/><circle cx="15" cy="6" r="2"/><circle cx="9" cy="12" r="2"/><circle cx="17" cy="18" r="2"/>',
@@ -650,6 +651,7 @@ function render_nav(string $current = ''): void {
         'metodo.php'    => ['metodo', t('Metodo')],
     ];
     if ($user) {
+        $links['anomalie.php']  = ['anomalie', t('Anomalie')];
         $links['rules.php']     = ['regole', t('Regole')];
         $links['geofilter.php'] = ['geofiltro', t('Filtro geografico')];
     } else {
@@ -767,6 +769,7 @@ function render_alert_bell(): void {
         'interest'          => '◆',
         'pattern'           => '🌀',
         'pattern_dubbio'    => '🌀',
+        'anomalia'          => '🔎',
     ];
 
     echo '<div class="alert-bell-wrap">';
@@ -971,7 +974,7 @@ function notifica_alert(int $id, string $type, ?string $hex, string $title, ?str
         if (defined('TELEGRAM_TIPI') && is_array(TELEGRAM_TIPI) && TELEGRAM_TIPI && !in_array($type, TELEGRAM_TIPI, true)) return;
 
         $icone = ['watchlist' => '❓', 'new_request' => '📬', 'emergency_squawk' => '🚨',
-                  'rare_contact' => '✨', 'custom_rule' => '🎯', 'interest' => '◆', 'pattern' => '🌀', 'pattern_dubbio' => '🌀'];
+                  'rare_contact' => '✨', 'custom_rule' => '🎯', 'interest' => '◆', 'pattern' => '🌀', 'pattern_dubbio' => '🌀', 'anomalia' => '🔎'];
         $testo = ($icone[$type] ?? '🔔') . ' <b>MilAir</b> · ' . htmlspecialchars($title, ENT_NOQUOTES);
         if ($detail !== null && $detail !== '') $testo .= "\n" . htmlspecialchars($detail, ENT_NOQUOTES);
         $base = defined('TELEGRAM_URL_SITO') ? rtrim((string)TELEGRAM_URL_SITO, '/') : '';

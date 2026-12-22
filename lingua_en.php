@@ -686,4 +686,5 @@ return [
     'voli' => 'flights',
     'voli locali' => 'local flights',
     'voli seguiti' => 'tracked flights',
+    'Anomalie' => 'Anomalies',
 ];
