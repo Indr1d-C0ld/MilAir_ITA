@@ -34,6 +34,10 @@ $ev('33ffea', "$ieri 09:00:00 UTC", 'IAM1'); $ev('33ffea', $quando, 'IAM2'); $ev
 
 require "$radice/percorsi.php"; require "$radice/escape_lib.php"; require "$radice/table_lib.php"; require "$radice/diary_lib.php"; require "$radice/immagine_lib.php"; require_once "$radice/auth.php"; require_once "$radice/anomalie_lib.php"; require_once "$radice/ia_lib.php"; require_once "$radice/ia_coda_lib.php";
 
+// chi usa le costanti di percorsi.php deve caricarlo, da se' o con una libreria (che lo riceve da chi la chiama): i loghi settimanali si erano fermati cosi'
+$orfani = array_filter(glob("$radice/*.php"), fn($f) => basename($f) !== 'percorsi.php' && !str_ends_with($f, '_lib.php') && preg_match('/\\b(MILAIR_(DATI|RAM|USER_AGENT)|[A-Z]+_DB_PATH)\\b/', $x = file_get_contents($f)) && !preg_match('/^\\s*(require|include)(_once)?\\b.*(percorsi|auth|_lib)\\.php/m', $x));
+prova('ogni script carica i percorsi che usa', array_values(array_map('basename', $orfani)), []);
+
 // --- funzioni
 prova('un campo vuoto non sta in un intervallo', patternMatch('', '0 - 9'), false);
 prova('un valore dentro l\'intervallo si\'', patternMatch('0123', '0000 - 0777'));

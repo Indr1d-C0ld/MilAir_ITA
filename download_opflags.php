@@ -1,6 +1,7 @@
 #!/usr/bin/env php
 <?php
 if (php_sapi_name() !== 'cli') { http_response_code(403); exit; }
+require_once __DIR__ . '/percorsi.php';
 
 /**
  * Scarica/aggiorna i loghi compagnia/forza aerea (VRS OperatorFlags,
