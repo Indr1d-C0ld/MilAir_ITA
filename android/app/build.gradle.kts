@@ -1,7 +1,15 @@
+import java.util.Properties
+
 plugins {
   alias(libs.plugins.android.application)
   alias(libs.plugins.compose.compiler)
 }
+
+// La chiave di rilascio sta fuori dal repository: ~/.android/milair-firma.properties, o il file
+// indicato da MILAIR_FIRMA (storeFile, storePassword, keyAlias, keyPassword). Senza, la release
+// si firma con la chiave di debug: si installa, ma non aggiorna l'app pubblicata.
+val firma = file(System.getenv("MILAIR_FIRMA") ?: "${System.getProperty("user.home")}/.android/milair-firma.properties")
+  .takeIf { it.isFile }?.let { f -> Properties().apply { f.inputStream().use { load(it) } } }
 
 android {
   namespace = "it.milairita.app"
@@ -10,8 +18,19 @@ android {
     applicationId = "it.milairita.app"
     minSdk = 29
     targetSdk = 37
-    versionCode = 7
-    versionName = "1.6"
+    versionCode = 8
+    versionName = "1.7"
+  }
+
+  signingConfigs {
+    firma?.let { p ->
+      create("rilascio") {
+        storeFile = file(p.getProperty("storeFile"))
+        storePassword = p.getProperty("storePassword")
+        keyAlias = p.getProperty("keyAlias")
+        keyPassword = p.getProperty("keyPassword")
+      }
+    }
   }
 
   buildTypes {
@@ -19,9 +38,7 @@ android {
       isMinifyEnabled = true
       isShrinkResources = true
       proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")
-      // Firma di debug: APK installabile subito via adb/sideload. Per una firma
-      // propria vedi README (keystore + signingConfigs).
-      signingConfig = signingConfigs.getByName("debug")
+      signingConfig = signingConfigs.findByName("rilascio") ?: signingConfigs.getByName("debug")
     }
   }
   compileOptions {

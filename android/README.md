@@ -4,10 +4,10 @@ App per telefono e tablet Android (10 o successivo) che rende più comodo usare 
 È un client nativo "ibrido": le pagine restano quelle del server, l'app aggiunge navigazione nativa, doppio
 pannello sui tablet, notifiche degli alert e le comodità che il browser non dà. **Non richiede modifiche al server**; dalla 1.2 dà il meglio con una piattaforma che abbia la barra dei controlli della mappa (`mappa_ui.js`) e la scheda del contatto (`scheda.php`).
 
-**Download:** [`MilAir_ITA-Android-1.6.apk`](MilAir_ITA-Android-1.6.apk) · 3,4 MB · versione 1.6 (12/12/2026)
+**Download:** [`MilAir_ITA-Android-1.7.apk`](MilAir_ITA-Android-1.7.apk) · 3,4 MB · versione 1.7 (22/12/2026)
 
 <p><img src="../docs/app-condividi.jpg" alt="La condivisione della scheda nell'app: il pannello di Android con l'immagine e il testo" width="300"></p>
-· SHA-256 `b8038d5bb5a74047d18b14a28fdc371f96e5ff921b217ed99d98b41172793dce`
+· SHA-256 `348559e77256188f6c67da6d600ae66f58991cf55958ff7ce1002ea446a3ca2b`
 
 I **sorgenti** (Kotlin, Jetpack Compose) sono in questa stessa cartella: vedi [Compilare](#compilare).
 
@@ -16,6 +16,8 @@ I **sorgenti** (Kotlin, Jetpack Compose) sono in questa stessa cartella: vedi [C
 ![Telefono: tabella, ricerca rapida, mappa](screenshot-telefono.jpg)
 
 <p><img src="../docs/app-mappa.jpg" alt="La mappa a tutto riquadro, con le sagome orientate secondo la prua" width="300"> &nbsp; <img src="../docs/app-scheda.jpg" alt="La scheda del contatto aperta dalla ricerca di un hex" width="300"></p>
+
+![Telefono: il menu con le pagine nuove, Basi e rotte, Interferenze GPS](../docs/app-pagine-nuove.jpg)
 
 ## Cosa fa
 
@@ -37,9 +39,12 @@ I **sorgenti** (Kotlin, Jetpack Compose) sono in questa stessa cartella: vedi [C
 2. Al primo avvio inserisci l'indirizzo della cartella di MilAir ITA, ad esempio `https://server.esempio.it/milair_ita/`. L'app verifica che `login.php` risponda.
 3. Per gli alert accedi con un account collaboratore o admin e consenti le notifiche.
 
-Da computer, con il debug USB o wireless attivo: `adb install -r MilAir_ITA-Android-1.6.apk`.
+Da computer, con il debug USB o wireless attivo: `adb install -r MilAir_ITA-Android-1.7.apk`.
 
-L'APK è firmato con una chiave di sviluppo: per aggiornarlo basta installare sopra la versione nuova pubblicata qui.
+**Chi ha la 1.6 o una versione precedente** deve disinstallarla prima di mettere la 1.7, poi reinserire l'indirizzo e rifare l'accesso: fino alla 1.6 l'APK era firmato con una chiave di sviluppo, e Android non accetta un aggiornamento con una chiave diversa. Succede una volta sola: dalla 1.7 la chiave è quella definitiva e le versioni nuove si installano sopra.
+
+Impronta SHA-256 del certificato, per controllare che un APK venga da qui (`apksigner verify --print-certs`):
+`f8d43f7f0da1902a9808dc0d884b43614d95160b464de5fbce5b1acd7ec6fcdb`
 
 ## Compilare
 
@@ -51,7 +56,7 @@ cd android
 ./gradlew --stop
 ```
 
-La release è firmata con la chiave di debug locale, quindi è installabile subito ma non aggiorna un APK firmato con un'altra chiave. Per una firma propria: crea un keystore con `keytool` e aggiungi un `signingConfigs` in [`app/build.gradle.kts`](app/build.gradle.kts).
+Senza altro, la release si firma con la chiave di debug locale: si installa subito ma non aggiorna l'APK pubblicato qui, che ha una chiave sua, fuori dal repository. Per una firma propria crea un keystore con `keytool` e un file `~/.android/milair-firma.properties` (o un altro, indicato dalla variabile `MILAIR_FIRMA`) con `storeFile`, `storePassword`, `keyAlias` e `keyPassword`: [`app/build.gradle.kts`](app/build.gradle.kts) lo legge da solo.
 
 La build **debug** permette HTTP in chiaro solo verso `localhost` (`app/src/debug/res/xml/network_security_config.xml`), per provare l'app contro un server locale con `adb reverse tcp:PORTA tcp:PORTA`; la release accetta solo HTTPS.
 
@@ -67,6 +72,7 @@ Dove sta cosa, in `app/src/main/kotlin/it/milairita/app/`:
 
 ## Versioni
 
+- **1.7** (22/12/2026): voci proprie per Basi, GPS, Metodo e, con l'accesso, Anomalie. Corretta una debolezza: un'altra app installata poteva far aprire una pagina qualsiasi del sito con la sessione aperta, per esempio l'uscita; ora si accettano solo le destinazioni delle scorciatoie e della notifica. Chiave di firma definitiva.
 - **1.6** (12/12/2026): condividere la scheda di un velivolo. «Condividi…» apre il pannello di condivisione di Android con l'immagine allegata, «Copia immagine» la mette negli appunti, «Scarica immagine» la salva in Download. Pagina e app parlano su un canale aperto solo per l'indirizzo del sito configurato.
 - **1.5** (11/12/2026): la pagina «Schemi» (orbite, circuiti, ingressi in area) ha una voce propria nel menu, con icona e traduzione. Serve la piattaforma con `schemi.php`.
 - **1.4** (08/12/2026): interfaccia in italiano e in inglese, con la lingua scelta nelle impostazioni e passata al sito.
