@@ -10,6 +10,8 @@ data class Page(
   val needsLogin: Boolean = false,
   val adminOnly: Boolean = false,
   val guestOnly: Boolean = false,
+  /** C'è solo se chi gestisce il sito l'ha configurata: si mostra solo quando il menu del sito la elenca. */
+  val optional: Boolean = false,
 )
 
 /** Stato dell'utente ricavato dall'ultima pagina caricata (menu del sito). */
@@ -33,6 +35,10 @@ object Pages {
   val GPS = Page("gps.php", "GPS", "📡")
   val METODO = Page("metodo.php", "Metodo", "ℹ️")
   val ANOMALIE = Page("anomalie.php", "Anomalie", "🔎", needsLogin = true)
+  /** L'aeroporto osservato: il nome lo decide il sito, vedi [title]. */
+  val CAMPO = Page("campo.php", "Aeroporto", "🛩️", optional = true)
+  val STAZIONE = Page("stazione.php", "Stazione", "📶", optional = true)
+  val ANALISI = Page("analisi.php", "Analisi", "🧠", needsLogin = true)
   val FAVORITI = Page("favorites.php", "Favoriti", "⭐")
   val NOTIZIE = Page("news.php", "Notizie", "📰")
   val ALERT = Page("alerts.php", "Alert", "🔔", needsLogin = true)
@@ -49,8 +55,8 @@ object Pages {
   val SCHEDA = Page("scheda.php", "Scheda del contatto", "🪪")
 
   val ALL = listOf(
-    TABELLA, MAPPA, HEATMAP, STATS, DIARIO, SCHEMI, BASI, GPS, FAVORITI, METODO, NOTIZIE, ALERT,
-    ANOMALIE, REGOLE, GEOFILTRO, RICHIESTE,
+    TABELLA, MAPPA, HEATMAP, STATS, DIARIO, SCHEMI, BASI, CAMPO, GPS, FAVORITI, METODO, NOTIZIE, ALERT,
+    ANOMALIE, ANALISI, STAZIONE, REGOLE, GEOFILTRO, RICHIESTE,
     ADMIN_UTENTI, ADMIN_LOG, ADMIN_STATS, ADMIN_RICHIESTE, ADMIN_FEED,
   )
 
@@ -65,11 +71,16 @@ object Pages {
   fun visible(p: Page, s: SiteState): Boolean = when {
     p == ALERT -> s.loggedIn
     s.navLinks.isNotEmpty() -> s.navLinks.any { it.first == p.path }
+    p.optional -> false
     p.adminOnly -> s.admin
     p.needsLogin -> s.loggedIn
     p.guestOnly -> !s.loggedIn
     else -> true
   }
+
+  /** Il nome da mostrare: quello dell'app, tradotto; per l'aeroporto osservato quello che gli dà il sito. */
+  fun title(p: Page, s: SiteState): String =
+    s.navLinks.takeIf { p == CAMPO }?.firstOrNull { it.first == p.path }?.second?.ifBlank { null } ?: t(p.label)
 
   /** Voci del menu del sito che l'app non conosce: compaiono in "Altro". */
   fun extras(s: SiteState): List<Page> =

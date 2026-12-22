@@ -137,7 +137,7 @@ fun MainScreen(c: AppController) {
               selected = current == p,
               onClick = { c.openPath(p.path) },
               icon = { PageIcon(p, c) },
-              label = { Text(t(p.label), maxLines = 1, fontSize = 11.sp) },
+              label = { Text(Pages.title(p, c.site), maxLines = 1, fontSize = 11.sp) },
             )
           }
           NavigationRailItem(
@@ -176,7 +176,7 @@ fun MainScreen(c: AppController) {
               selected = current == p,
               onClick = { c.openPath(p.path) },
               icon = { PageIcon(p, c) },
-              label = { Text(t(p.label), maxLines = 1, overflow = TextOverflow.Ellipsis, fontSize = 11.sp) },
+              label = { Text(Pages.title(p, c.site), maxLines = 1, overflow = TextOverflow.Ellipsis, fontSize = 11.sp) },
             )
           }
           NavigationBarItem(
@@ -219,7 +219,7 @@ private fun PageIcon(p: Page, c: AppController) {
 @Composable
 private fun TopBar(c: AppController, current: Page?, canSplit: Boolean) {
   var menu by remember { mutableStateOf(false) }
-  val title = current?.let { "${it.emoji} ${t(it.label)}" } ?: c.primary.title.ifBlank { "MilAir ITA" }
+  val title = current?.let { "${it.emoji} ${Pages.title(it, c.site)}" } ?: c.primary.title.ifBlank { "MilAir ITA" }
   TopAppBar(
     windowInsets = WindowInsets(0),
     colors = TopAppBarDefaults.topAppBarColors(
@@ -321,7 +321,7 @@ private fun SecondaryHeader(c: AppController) {
       Pages.SECONDARY.filter { Pages.visible(it, c.site) }.forEach { p ->
         TextButton(onClick = { c.prefs.secondaryPage = p.path; c.secondary.load(c.url(p.path)) }) {
           Text(
-            "${p.emoji} ${t(p.label)}",
+            "${p.emoji} ${Pages.title(p, c.site)}",
             fontWeight = if (p == current) FontWeight.Bold else FontWeight.Normal,
             fontSize = 13.sp,
           )
@@ -393,7 +393,7 @@ private fun MoreSheet(c: AppController, navPages: List<Page>, current: Page?, on
 @Composable
 private fun SheetItem(p: Page, selected: Boolean, c: AppController, onClick: () -> Unit) {
   ListItem(
-    headlineContent = { Text(t(p.label), fontWeight = if (selected) FontWeight.Bold else FontWeight.Normal) },
+    headlineContent = { Text(Pages.title(p, c.site), fontWeight = if (selected) FontWeight.Bold else FontWeight.Normal) },
     leadingContent = { PageIcon(p, c) },
     modifier = Modifier.clickableRow(onClick),
   )

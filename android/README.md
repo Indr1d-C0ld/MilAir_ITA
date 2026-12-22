@@ -4,10 +4,10 @@ App per telefono e tablet Android (10 o successivo) che rende più comodo usare 
 È un client nativo "ibrido": le pagine restano quelle del server, l'app aggiunge navigazione nativa, doppio
 pannello sui tablet, notifiche degli alert e le comodità che il browser non dà. **Non richiede modifiche al server**; dalla 1.2 dà il meglio con una piattaforma che abbia la barra dei controlli della mappa (`mappa_ui.js`) e la scheda del contatto (`scheda.php`).
 
-**Download:** [`MilAir_ITA-Android-1.7.apk`](MilAir_ITA-Android-1.7.apk) · 3,4 MB · versione 1.7 (22/12/2026)
+**Download:** [`MilAir_ITA-Android-1.8.apk`](MilAir_ITA-Android-1.8.apk) · 3,4 MB · versione 1.8 (23/12/2026)
 
 <p><img src="../docs/app-condividi.jpg" alt="La condivisione della scheda nell'app: il pannello di Android con l'immagine e il testo" width="300"></p>
-· SHA-256 `348559e77256188f6c67da6d600ae66f58991cf55958ff7ce1002ea446a3ca2b`
+· SHA-256 `7c5e8f170dff9c12f9951360c26a2286c7b3610c4a4ee7927a74d0a36ee9ec9f`
 
 I **sorgenti** (Kotlin, Jetpack Compose) sono in questa stessa cartella: vedi [Compilare](#compilare).
 
@@ -17,11 +17,13 @@ I **sorgenti** (Kotlin, Jetpack Compose) sono in questa stessa cartella: vedi [C
 
 <p><img src="../docs/app-mappa.jpg" alt="La mappa a tutto riquadro, con le sagome orientate secondo la prua" width="300"> &nbsp; <img src="../docs/app-scheda.jpg" alt="La scheda del contatto aperta dalla ricerca di un hex" width="300"></p>
 
-![Telefono: il menu con le pagine nuove, Basi e rotte, Interferenze GPS](../docs/app-pagine-nuove.jpg)
+![Telefono: il menu con le pagine dell'aeroporto osservato, delle analisi e della stazione; la pagina di un aeroporto e le sue tracce](../docs/app-campo.jpg)
+
+![Telefono: il menu, Basi e rotte, Interferenze GPS](../docs/app-pagine-nuove.jpg)
 
 ## Cosa fa
 
-- **Navigazione nativa**: barra in basso sul telefono, barra laterale sul tablet. Le voci si leggono dal menu del sito, quindi l'app segue da sola le pagine disponibili e il ruolo dell'utente (pubblico, collaboratore, admin).
+- **Navigazione nativa**: barra in basso sul telefono, barra laterale sul tablet. Le voci si leggono dal menu del sito, quindi l'app segue da sola le pagine disponibili e il ruolo dell'utente (pubblico, collaboratore, admin). L'aeroporto osservato e la stazione compaiono solo se la piattaforma li ha configurati, e l'aeroporto porta il nome che gli dà il sito.
 - **Doppio pannello sui tablet**: tabella a sinistra, mappa/heatmap/statistiche/alert a destra, con divisore trascinabile. 🗺️ e 🔥 dalla tabella aprono a destra; i link della mappa verso la tabella aprono a sinistra.
 - **Modalità monitor**: schermo intero e sempre acceso, per tenere la mappa aperta su un tablet.
 - **Notifiche degli alert** in background (ogni 15, 30 o 60 minuti) tramite `alerts_count.php`, con il numero sul tab Alert. Servono un account collaboratore o admin.
@@ -39,9 +41,9 @@ I **sorgenti** (Kotlin, Jetpack Compose) sono in questa stessa cartella: vedi [C
 2. Al primo avvio inserisci l'indirizzo della cartella di MilAir ITA, ad esempio `https://server.esempio.it/milair_ita/`. L'app verifica che `login.php` risponda.
 3. Per gli alert accedi con un account collaboratore o admin e consenti le notifiche.
 
-Da computer, con il debug USB o wireless attivo: `adb install -r MilAir_ITA-Android-1.7.apk`.
+Da computer, con il debug USB o wireless attivo: `adb install -r MilAir_ITA-Android-1.8.apk`.
 
-**Chi ha la 1.6 o una versione precedente** deve disinstallarla prima di mettere la 1.7, poi reinserire l'indirizzo e rifare l'accesso: fino alla 1.6 l'APK era firmato con una chiave di sviluppo, e Android non accetta un aggiornamento con una chiave diversa. Succede una volta sola: dalla 1.7 la chiave è quella definitiva e le versioni nuove si installano sopra.
+**Chi ha la 1.6 o una versione precedente** deve disinstallarla prima di mettere la 1.8, poi reinserire l'indirizzo e rifare l'accesso: fino alla 1.6 l'APK era firmato con una chiave di sviluppo, e Android non accetta un aggiornamento con una chiave diversa. Succede una volta sola: dalla 1.7 la chiave è quella definitiva e le versioni nuove si installano sopra.
 
 Impronta SHA-256 del certificato, per controllare che un APK venga da qui (`apksigner verify --print-certs`):
 `f8d43f7f0da1902a9808dc0d884b43614d95160b464de5fbce5b1acd7ec6fcdb`
@@ -72,6 +74,7 @@ Dove sta cosa, in `app/src/main/kotlin/it/milairita/app/`:
 
 ## Versioni
 
+- **1.8** (23/12/2026): voci proprie per l'aeroporto osservato (`campo.php`), le analisi (`analisi.php`) e la stazione (`stazione.php`). Nella 1.7 si aprivano già, ma stavano in fondo al menu, senza icona. Si installa sopra la 1.7.
 - **1.7** (22/12/2026): voci proprie per Basi, GPS, Metodo e, con l'accesso, Anomalie. Corretta una debolezza: un'altra app installata poteva far aprire una pagina qualsiasi del sito con la sessione aperta, per esempio l'uscita; ora si accettano solo le destinazioni delle scorciatoie e della notifica. Chiave di firma definitiva.
 - **1.6** (12/12/2026): condividere la scheda di un velivolo. «Condividi…» apre il pannello di condivisione di Android con l'immagine allegata, «Copia immagine» la mette negli appunti, «Scarica immagine» la salva in Download. Pagina e app parlano su un canale aperto solo per l'indirizzo del sito configurato.
 - **1.5** (11/12/2026): la pagina «Schemi» (orbite, circuiti, ingressi in area) ha una voce propria nel menu, con icona e traduzione. Serve la piattaforma con `schemi.php`.
