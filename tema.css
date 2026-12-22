@@ -176,14 +176,24 @@ body.pagina-mappa .nav-links { margin: 0; }
 body.pagina-mappa #map { height: calc(100vh - var(--altezza-testata, 120px)); }
 
 /* ------------------------------------------------------- cassetto alert ---- */
-.alert-dropdown { background: var(--pannello-2); border: 1px solid var(--bordo-forte); box-shadow: 0 12px 32px rgba(0,0,0,.55); color: var(--testo); text-transform: none; letter-spacing: 0; font-weight: 400; }
-.alert-dropdown-header { background: var(--pannello); border-bottom: 1px solid var(--bordo); color: var(--titolo); }
+/* Sta dentro .nav-links: colore, spaziatura e disposizione dei link vanno ridetti qui, o
+   valgono quelli del menu (titoli scuri su fondo scuro, e tagliati a destra). */
+.alert-dropdown { width: 380px; max-height: min(70vh, 560px); background: var(--pannello-2); border: 1px solid var(--bordo-forte); box-shadow: 0 12px 32px rgba(0,0,0,.55); color: var(--testo); font: 400 13px/1.45 var(--sans); text-transform: none; letter-spacing: 0; white-space: normal; }
+.alert-dropdown-header { position: sticky; top: 0; z-index: 1; background: var(--pannello); border-bottom: 1px solid var(--bordo); color: var(--titolo); }
 .alert-dropdown-header button { background: transparent; color: var(--tenue); border: 1px solid var(--bordo-forte); }
-.alert-item { border-bottom: 1px solid var(--bordo); }
-.alert-item.unread { background: var(--ambra-velo); }
-.alert-item .alert-meta, .alert-empty { color: var(--tenue); }
-.alert-item .alert-actions button { background: transparent; color: var(--ciano); border: 1px solid var(--bordo-forte); }
-.alert-dropdown-footer { border-top: 1px solid var(--bordo); }
+.alert-dropdown-header button:hover { background: transparent; border-color: var(--ambra); }
+.alert-item { padding: 10px 14px; border-bottom: 1px solid var(--bordo); border-left: 3px solid transparent; font-size: 13px; }
+.alert-item.unread { background: transparent; border-left-color: var(--ambra); }
+.alert-item .alert-title { color: var(--testo); font-weight: 400; margin-bottom: 4px; overflow-wrap: anywhere; }
+.alert-item.unread .alert-title { color: var(--titolo); font-weight: 600; }
+.nav-links .alert-item .alert-title a { display: block; padding: 0; border: 0; color: inherit; font: inherit; letter-spacing: 0; white-space: normal; }
+.nav-links .alert-item .alert-title a:hover { background: transparent; color: var(--ciano); }
+.alert-item .alert-meta, .alert-empty { color: var(--tenue); font-size: 12px; }
+.alert-item .alert-actions { margin-top: 6px; }
+.alert-item .alert-actions button { background: transparent; color: var(--ciano); border: 1px solid var(--bordo-forte); border-radius: 4px; padding: 4px 8px; font: 500 12px/1.2 var(--sans); }
+.alert-item .alert-actions button:hover { border-color: var(--ciano); }
+.alert-dropdown-footer { position: sticky; bottom: 0; background: var(--pannello); border-top: 1px solid var(--bordo); padding: 0; }
+.nav-links .alert-dropdown-footer a { display: block; padding: 10px 12px; border: 0; color: var(--ciano); font-size: 13px; letter-spacing: 0; }
 
 /* ------------------------------------------------- pannelli e moduli ---- */
 .filter-bar, .rarity-legend, .stats-card, .stat-card, .record-card, .stats-summary,
