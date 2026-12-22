@@ -538,7 +538,7 @@ try {
             </tr>
         </thead>
         <tbody>
-        <?php $stiliListe = watchlist_stili($db); foreach ($rowsPage as $row): ?>
+        <?php $stiliListe = watchlist_stili($db); $daNoi = stazione_ricevuti(array_column($rowsPage, 'hex')); foreach ($rowsPage as $row): ?>
             <?php
                 $countryCode = $row['country'];
                 $flagFile = 'flags/' . strtoupper($countryCode) . '.svg';
@@ -586,6 +586,9 @@ try {
                         <?= watchlist_badge($row['interest'], watchlist_stile($stiliListe, $row['interest']), false, '?' . http_build_query(['tipo' => 'lista:' . $row['interest']]), t("Volo d'interesse (non militare per adsb.fi), lista «%s»", watchlist_etichetta($row['interest']))) ?>
                     <?php elseif ($row['watch']): ?>
                         <?= watchlist_distintivo($row['watch']) ?>
+                    <?php endif; ?>
+                    <?php if (isset($daNoi[strtolower($row['hex'])])): ?>
+                        <span title="<?= t('Ricevuto anche dalla nostra stazione, l\'ultima volta il %s', (new DateTime('@' . $daNoi[strtolower($row['hex'])]))->setTimezone(new DateTimeZone('Europe/Rome'))->format('d/m/Y H:i')) ?>">📶</span>
                     <?php endif; ?>
                     <?php if ($canEdit): ?>
                     <a href="#" onclick="openIdentityEditor(event, this); return false;"

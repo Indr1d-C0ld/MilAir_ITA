@@ -180,8 +180,44 @@ def in_any_polygon(lat, lon, polygons):
     pt = (lat, lon)
     return any(point_in_polygon(pt, poly) for poly in polygons)
 
+# Stato della raccolta, per chi la sorveglia da fuori (raccolta.json in RAM). Per ogni
+# fonte: "ok" = ultima risposta con dentro dei velivoli, "falliti" = risposte mancate o
+# vuote di fila. Una risposta vuota non e' un successo: l'elenco militare e' mondiale e
+# non e' mai vuoto, e senza questa distinzione un guasto sembra un cielo tranquillo.
+RACCOLTA: dict = {"avvio": 0, "fonti": {}, "db_errore": None}
+
+
+def segna_fonte(cosa: str, contatti: Optional[List[dict]]) -> None:
+    f = RACCOLTA["fonti"].setdefault(cosa, {"ok": None, "falliti": 0, "n": 0})
+    f["n"] = len(contatti or [])
+    if contatti:
+        f["ok"], f["falliti"] = int(time.time()), 0
+    else:
+        f["falliti"] += 1
+
+
+def salva_raccolta(ram: Optional[str]) -> None:
+    """A fine giro: se il ciclo si blocca, "agg" invecchia e si vede."""
+    if not ram:
+        return
+    percorso = os.path.join(ram, "raccolta.json")
+    try:
+        with open(percorso + ".tmp", "w", encoding="utf-8") as f:
+            json.dump({"agg": int(time.time()), **RACCOLTA}, f, separators=(",", ":"))
+        os.replace(percorso + ".tmp", percorso)
+    except OSError as e:
+        print(f"[WARN] stato della raccolta non scritto: {e}", file=sys.stderr, flush=True)
+
+
 def fetch_adsb(url: str, cosa: str) -> Optional[List[dict]]:
-    """Una richiesta ad adsb.fi (una al secondo al massimo, con ritentativi).
+    """Una richiesta ad adsb.fi, con l'esito segnato nello stato della raccolta."""
+    contatti = _fetch_adsb(url, cosa)
+    segna_fonte(cosa, contatti)
+    return contatti
+
+
+def _fetch_adsb(url: str, cosa: str) -> Optional[List[dict]]:
+    """La richiesta (una al secondo al massimo, con ritentativi).
     Ritorna la lista dei contatti, o None se la richiesta e' fallita."""
     api_rate_guard()
     last_exc = None
@@ -1247,6 +1283,198 @@ class QualitaGps:
             self.scrivi()
 
 
+# --- La stazione di casa: un ricevitore ADS-B nostro (readsb/tar1090) ---------
+# Un ausilio, non una fonte: quel che riceve arriva gia' ad adsb.fi, e qui serve a dire a
+# quali voli abbiamo contribuito e come sta la stazione. Facoltativa: c'e' solo se esiste
+# MILAIR_DATI/stazione.json, che non sta nel repo ({"url": "http://IP/tar1090", ...}).
+# Attenzione: le celle ricevute raccontano dove sta l'antenna. Le pagine le mostrano solo
+# a chi dice "visibile" (stazione_lib.php; di base gli amministratori).
+STAZIONE_SCHEMA = (
+    """CREATE TABLE IF NOT EXISTS stazione_voli (
+        hex TEXT NOT NULL, inizio INTEGER NOT NULL, primo INTEGER NOT NULL, ultimo INTEGER NOT NULL,
+        giri INTEGER NOT NULL, con_pos INTEGER NOT NULL, rssi REAL, PRIMARY KEY (hex, inizio)) WITHOUT ROWID""",
+    """CREATE TABLE IF NOT EXISTS stazione_ore (
+        ora INTEGER PRIMARY KEY, giri INTEGER NOT NULL, risposte INTEGER NOT NULL, velivoli INTEGER NOT NULL,
+        con_pos INTEGER NOT NULL, insieme INTEGER NOT NULL, militari INTEGER NOT NULL, seguiti INTEGER NOT NULL,
+        messaggi INTEGER, posizioni INTEGER, forti INTEGER, segnale REAL, rumore REAL)""",
+    """CREATE TABLE IF NOT EXISTS stazione_celle (
+        giorno INTEGER NOT NULL, lat INTEGER NOT NULL, lon INTEGER NOT NULL,
+        passaggi INTEGER NOT NULL, quota_min INTEGER, PRIMARY KEY (giorno, lat, lon)) WITHOUT ROWID""",
+)
+STAZIONE_VISTO = 60                        # secondi: oltre, il ricevitore non lo sente piu'
+STAZIONE_STATISTICHE = 900                 # ogni quanto leggere stats.json (che riassume 15 minuti)
+
+
+class Stazione:
+    def __init__(self, db_path: str, conf_path: str):
+        self.db_path, self.conf_path = db_path, conf_path
+        self.letta: Optional[float] = None
+        self.url: Optional[str] = None
+        self.voli: Dict[Tuple[str, int], list] = {}     # (hex, inizio del volo) -> [primo, ultimo, giri, con_pos, rssi]
+        self.ultima_stat = 0.0
+        self.attesa: List[tuple] = []                   # [(ora, riga dell'ora, celle, voli)] da scrivere
+        self.azzera(None)
+
+    def azzera(self, ora: Optional[int]) -> None:
+        self.ora = ora
+        self.giri = self.risposte = self.insieme = 0
+        self.hex, self.pos, self.mil, self.seg = set(), set(), set(), set()
+        self.celle: Dict[Tuple[int, int], list] = {}    # mezzo grado -> [velivoli, quota minima]
+        self.stat: List[dict] = []
+
+    def configura(self) -> bool:
+        """Rilegge stazione.json se e' cambiato: nessun riavvio per accenderla o spegnerla."""
+        try:
+            m = os.path.getmtime(self.conf_path)
+        except OSError:
+            self.letta = self.url = None
+            return False
+        if m != self.letta:
+            self.letta, self.url = m, None
+            try:
+                with open(self.conf_path, encoding="utf-8") as f:
+                    url = str(json.load(f).get("url") or "").rstrip("/")
+                if url.startswith(("http://", "https://")):
+                    self.url = url
+            except (OSError, ValueError, AttributeError) as e:
+                print(f"[WARN] stazione.json non leggibile: {e}", file=sys.stderr, flush=True)
+        return self.url is not None
+
+    def leggi(self, nome: str) -> Optional[dict]:
+        try:
+            r = requests.get(f"{self.url}/data/{nome}", timeout=(2, 4), allow_redirects=False)
+            r.raise_for_status()
+            j = r.json()
+            return j if isinstance(j, dict) else None
+        except Exception:
+            return None                                 # si vede da "falliti" in raccolta.json
+
+    def osserva(self, adesso: float, militari: set, vivi: Dict[str, dict]) -> None:
+        ora = int(adesso // 3600)
+        if self.ora is not None and ora != self.ora:
+            self.chiudi()
+        if self.attesa:
+            self.scrivi()
+        if not self.configura():
+            RACCOLTA["fonti"].pop("stazione", None)
+            return
+        self.ora = ora
+        self.giri += 1
+        j = self.leggi("aircraft.json")
+        elenco = j.get("aircraft") if j else None
+        # un file fermo (readsb morto, il web server no) non e' una risposta
+        if not isinstance(elenco, list) or abs(adesso - (safe_float(j.get("now")) or 0)) > 300:
+            segna_fonte("stazione", None)
+            return
+        # a differenza dell'elenco militare, un cielo vuoto qui e' una risposta buona
+        segna_fonte("stazione", elenco or [{}])
+        RACCOLTA["fonti"]["stazione"]["n"] = len(elenco)
+        self.risposte += 1
+        sentiti = 0
+        for a in elenco:
+            try:
+                hx, visto = str(a.get("hex") or "").lower(), safe_float(a.get("seen"))
+                if not hx or visto is None or visto > STAZIONE_VISTO:
+                    continue
+                self.uno(adesso, hx, a, militari, vivi)
+                sentiti += 1
+            except Exception:
+                continue
+        self.insieme = max(self.insieme, sentiti)
+        if adesso - self.ultima_stat >= STAZIONE_STATISTICHE:
+            s = (self.leggi("stats.json") or {}).get("last15min")
+            if isinstance(s, dict):
+                self.ultima_stat = adesso
+                self.stat.append(s)
+
+    def uno(self, adesso: float, hx: str, a: dict, militari: set, vivi: Dict[str, dict]) -> None:
+        self.hex.add(hx)
+        if hx in militari:
+            self.mil.add(hx)
+        lat, lon = safe_float(a.get("lat")), safe_float(a.get("lon"))
+        sp = safe_float(a.get("seen_pos"))
+        # le posizioni calcolate dalla rete (MLAT) o ritrasmesse non le abbiamo ricevute noi
+        con_pos = (lat is not None and lon is not None and sp is not None and sp <= STAZIONE_VISTO
+                   and str(a.get("type") or "").startswith("adsb") and "lat" not in (a.get("mlat") or []))
+        if con_pos:
+            self.pos.add(hx)
+            c = self.celle.setdefault((math.floor(lat * 2), math.floor(lon * 2)), [set(), None])
+            c[0].add(hx)
+            q = safe_int(a.get("alt_baro"))
+            if a.get("alt_baro") == "ground":
+                q = 0
+            if q is not None:
+                c[1] = q if c[1] is None else min(c[1], q)
+        volo = vivi.get(hx)
+        if volo is None:
+            return
+        # indirizzo condiviso (000001...): vale solo se e' lo stesso velivolo
+        if hx in HEX_CONDIVISI and str(a.get("flight") or "").strip().upper() != str(volo.get("cs") or "").upper():
+            return
+        self.seg.add(hx)
+        t, rssi = int(adesso), safe_float(a.get("rssi"))
+        v = self.voli.setdefault((hx, volo["i"]), [t, t, 0, 0, None])
+        v[1] = t
+        v[2] += 1
+        v[3] += 1 if con_pos else 0
+        if rssi is not None:
+            v[4] = rssi if v[4] is None else max(v[4], rssi)
+
+    def chiudi(self) -> None:
+        """L'ora e' finita: i conteggi vanno su disco, tutti insieme."""
+        if self.ora is None or not self.giri:
+            return
+        def somma(leggi):
+            x = [v for v in (safe_int(leggi(s)) for s in self.stat) if v is not None]
+            return sum(x) if x else None
+        def media(leggi):
+            x = [v for v in (safe_float(leggi(s)) for s in self.stat) if v is not None]
+            return round(sum(x) / len(x), 1) if x else None
+        locale = lambda s, k: (s.get("local") or {}).get(k)
+        riga = (self.ora, self.giri, self.risposte, len(self.hex), len(self.pos), self.insieme, len(self.mil), len(self.seg),
+                somma(lambda s: s.get("messages_valid", s.get("messages"))), somma(lambda s: s.get("position_count_total")),
+                somma(lambda s: locale(s, "strong_signals")), media(lambda s: locale(s, "signal")), media(lambda s: locale(s, "noise")))
+        self.attesa.append((riga, [(self.ora // 24, la, lo, len(v), q) for (la, lo), (v, q) in self.celle.items()],
+                            [(h, i, *v) for (h, i), v in self.voli.items()]))
+        self.voli = {}
+        self.azzera(None)
+
+    def scrivi(self) -> None:
+        try:
+            conn = sqlite3.connect(self.db_path, timeout=30)
+            try:
+                with conn:
+                    for q in STAZIONE_SCHEMA:
+                        conn.execute(q)
+                    for riga, celle, voli in self.attesa:
+                        # la stessa ora due volte (riavvio): i giri si sommano, i velivoli no
+                        conn.execute("""INSERT INTO stazione_ore VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?) ON CONFLICT (ora) DO UPDATE SET
+                            giri = giri + excluded.giri, risposte = risposte + excluded.risposte,
+                            velivoli = MAX(velivoli, excluded.velivoli), con_pos = MAX(con_pos, excluded.con_pos),
+                            insieme = MAX(insieme, excluded.insieme), militari = MAX(militari, excluded.militari),
+                            seguiti = MAX(seguiti, excluded.seguiti),
+                            messaggi = COALESCE(messaggi + excluded.messaggi, messaggi, excluded.messaggi),
+                            posizioni = COALESCE(posizioni + excluded.posizioni, posizioni, excluded.posizioni),
+                            forti = COALESCE(forti + excluded.forti, forti, excluded.forti),
+                            segnale = COALESCE(excluded.segnale, segnale), rumore = COALESCE(excluded.rumore, rumore)""", riga)
+                        conn.executemany("""INSERT INTO stazione_celle VALUES (?,?,?,?,?) ON CONFLICT (giorno, lat, lon) DO UPDATE SET
+                            passaggi = passaggi + excluded.passaggi,
+                            quota_min = MIN(COALESCE(quota_min, excluded.quota_min), COALESCE(excluded.quota_min, quota_min))""", celle)
+                        conn.executemany("""INSERT INTO stazione_voli VALUES (?,?,?,?,?,?,?) ON CONFLICT (hex, inizio) DO UPDATE SET
+                            ultimo = excluded.ultimo, giri = giri + excluded.giri, con_pos = con_pos + excluded.con_pos,
+                            rssi = MAX(COALESCE(rssi, excluded.rssi), COALESCE(excluded.rssi, rssi))""", voli)
+            finally:
+                conn.close()
+            self.attesa = []
+        except sqlite3.Error as e:
+            print(f"[WARN] Dati della stazione non scritti, riprovo: {e}", file=sys.stderr, flush=True)
+
+    def ferma(self) -> None:
+        self.chiudi()
+        if self.attesa:
+            self.scrivi()
+
+
 def lancia_dopo(script: List[str]) -> None:
     """Gli script da eseguire dopo una registrazione, in ordine: la rarita'
     (update_rarity.php) e poi gli avvisi (alert_scan.php, incrementale con un
@@ -1311,9 +1539,12 @@ def main():
     signal.signal(signal.SIGTERM, ferma)
 
     gps = None if args.no_tracce else QualitaGps(args.tracce_db)
+    stazione = None if args.no_tracce else Stazione(args.tracce_db, percorso_dati("stazione.json"))
     try:
-        ciclo(args, conn, polygons, zone, dopo, last_mil_alert, tracce, gps)
+        ciclo(args, conn, polygons, zone, dopo, last_mil_alert, tracce, gps, stazione)
     finally:
+        if stazione:
+            stazione.ferma()
         if gps:
             gps.ferma()
         if tracce:
@@ -1321,8 +1552,10 @@ def main():
             tracce.salva_ram(time.time())
 
 
-def ciclo(args, conn, polygons, zone, dopo, last_mil_alert, tracce, gps=None):
+def ciclo(args, conn, polygons, zone, dopo, last_mil_alert, tracce, gps=None, stazione=None):
     giro = 0
+    ram = percorso_ram()
+    RACCOLTA["avvio"] = int(time.time())
     watchlist = Watchlist()
     vigilanza = Vigilanza()
     while True:
@@ -1407,6 +1640,11 @@ def ciclo(args, conn, polygons, zone, dopo, last_mil_alert, tracce, gps=None):
                     print(f"[WARN] Durata degli schemi non aggiornata: {e}", file=sys.stderr, flush=True)
             tracce.scarica(t0)
             tracce.salva_ram(t0)
+            if stazione:
+                try:
+                    stazione.osserva(time.time(), militari, tracce.vivi)
+                except Exception as e:      # un ausilio non deve fermare la raccolta
+                    print(f"[WARN] Stazione: {e}", file=sys.stderr, flush=True)
         aircraft = [ac for ac in aircraft if ac.hex in dentro]
 
         now_str = now_utc_str()
@@ -1437,6 +1675,7 @@ def ciclo(args, conn, polygons, zone, dopo, last_mil_alert, tracce, gps=None):
         if righe:
             try:
                 nuovi = registra(conn, righe)
+                RACCOLTA["db_errore"] = None
                 if nuovi:
                     print(f"{nuovi} contatti registrati: " + ", ".join(f"{r['hex']} {r['callsign'] or '-'}" + (f" [{r['interest']}]" if r.get("interest") else "") for r in righe[:8])
                           + (" …" if len(righe) > 8 else ""), flush=True)
@@ -1444,6 +1683,7 @@ def ciclo(args, conn, polygons, zone, dopo, last_mil_alert, tracce, gps=None):
                     schemi_nuovi = False        # gli avvisi li ha gia' guardati questo lancio
             except sqlite3.Error as e:
                 conn.rollback()
+                RACCOLTA["db_errore"] = RACCOLTA["db_errore"] or int(time.time())
                 # non persi: tolti dal silenzio, si ritentano al giro successivo
                 for r in righe:
                     last_mil_alert.pop(chiave_velivolo(r["hex"], r["callsign"]), None)
@@ -1459,6 +1699,7 @@ def ciclo(args, conn, polygons, zone, dopo, last_mil_alert, tracce, gps=None):
             del last_mil_alert[hx]
             ULTIMO_SQUAWK.pop(hx, None)
 
+        salva_raccolta(ram)
         time.sleep(max(1, int(round(args.interval - (time.time() - t0)))))
 
 

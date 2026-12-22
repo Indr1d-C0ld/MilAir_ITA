@@ -41,3 +41,6 @@ __pycache__/
 # === OS / editor ===
 .DS_Store
 *.swp
+
+# === La nostra stazione ADS-B: indirizzo e visibilita' (stazione_lib.php) ===
+stazione.json

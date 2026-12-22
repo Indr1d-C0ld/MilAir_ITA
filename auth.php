@@ -2,6 +2,7 @@
 require_once __DIR__ . '/percorsi.php';
 require_once __DIR__ . '/lingua_lib.php'; // t(): italiano e inglese nelle pagine pubbliche
 require_once __DIR__ . '/escape_lib.php'; // h(), h_js(), json_script()
+require_once __DIR__ . '/stazione_lib.php'; // stazione_visibile(): la voce di menu della nostra stazione
 /**
  * Nucleo condiviso di autenticazione, autorizzazione e CSRF
  * per l'intera piattaforma MILAIR ITA.
@@ -585,6 +586,7 @@ const ICONE_MENU = [
     'diario'     => '<path d="M5 4h11a3 3 0 0 1 3 3v13H8a3 3 0 0 1-3-3V4z"/><path d="M5 17a3 3 0 0 1 3-3h11M9 8h6"/>',
     'schemi'     => '<circle cx="12" cy="12" r="8" stroke-dasharray="5 3"/><circle cx="12" cy="12" r="3"/>',
     'basi'       => '<path d="M12 2.5c.8 0 1.3 1 1.3 2.4v4.3l7.2 4.6v2l-7.2-2.3v4.3l2.2 1.7v1.6L12 20l-3.5 1.1v-1.6l2.2-1.7v-4.3l-7.2 2.3v-2l7.2-4.6V4.9c0-1.4.5-2.4 1.3-2.4z"/>',
+    'stazione'   => '<path d="M12 10v11M8 21h8M12 10 7 3M12 10l5-7M7 3h10"/><path d="M4 8.5a9 9 0 0 1 0-5M20 8.5a9 9 0 0 0 0-5"/>',
     'gps'        => '<circle cx="12" cy="12" r="2"/><path d="M8.5 15.5a5 5 0 0 1 0-7M15.5 8.5a5 5 0 0 1 0 7M5.5 18.5a9.2 9.2 0 0 1 0-13M18.5 5.5a9.2 9.2 0 0 1 0 13"/>',
     'anomalie'   => '<circle cx="12" cy="12" r="9"/><path d="m15.5 8.5-2 5-5 2 2-5z"/>',
     'favoriti'   => '<path d="m12 3.5 2.6 5.3 5.9.9-4.3 4.1 1 5.8L12 16.8l-5.2 2.8 1-5.8-4.3-4.1 5.9-.9z"/>',
@@ -659,6 +661,7 @@ function render_nav(string $current = ''): void {
     } else {
         $links['richieste.php'] = ['richieste', t('Richieste')];
     }
+    if (stazione_visibile()) $links['stazione.php'] = ['stazione', t('Stazione')];
     if ($user && $user['role'] === 'admin') {
         $links['admin_users.php']     = ['utenti', t('Utenti')];
         $links['admin_richieste.php'] = ['posta', t('Richieste')];

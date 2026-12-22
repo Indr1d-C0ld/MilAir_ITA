@@ -174,6 +174,8 @@ if ($a) {
         }
     }
 
+    $daNoi = stazione_voli_di($hex);        // vuoto se la stazione non c'e' o chi guarda non puo' vederla
+
     // Schemi di volo riconosciuti dal logger (orbite, circuiti, ingressi nelle aree sorvegliate)
     $schemi = scheda_righe($db, "SELECT tipo, rilevato_utc, lat, lon, raggio_nm, minuti, quota_ft, zona
             FROM schemi WHERE hex = :hex ORDER BY id DESC LIMIT 30", $hex);
@@ -501,10 +503,10 @@ $e = fn($s) => htmlspecialchars((string)$s);
                                              : t('Ancora nessuno: le tracce fitte (una posizione al minuto) arrivano in archivio a volo finito.') ?></p>
             <?php else: ?>
             <div class="scorri"><table>
-                <thead><tr><th><?= t('Inizio') ?></th><th><?= t('Durata') ?></th><th><?= t('Partenza') ?></th><th><?= t('Arrivo') ?></th><th><?= t('Punti') ?></th></tr></thead>
+                <thead><tr><th><?= t('Inizio') ?></th><th><?= t('Durata') ?></th><th><?= t('Partenza') ?></th><th><?= t('Arrivo') ?></th><th><?= t('Punti') ?></th><?php if ($daNoi): ?><th title="<?= t('Ricevuto anche dalla nostra stazione') ?>">📶 <?= t('Stazione') ?></th><?php endif; ?></tr></thead>
                 <tbody>
                 <?php foreach ($voli as $v): ?>
-                    <tr><td><?= $e(scheda_data((int)$v['inizio'])) ?></td><td><?= $e(scheda_durata((int)$v['fine'] - (int)$v['inizio'])) ?></td><td><?= base_html($v['da'] ?? null, $v['da_certo'] ?? null) ?></td><td><?= base_html($v['a'] ?? null, $v['a_certo'] ?? null) ?></td><td><?= (int)$v['punti'] ?></td></tr>
+                    <tr><td><?= $e(scheda_data((int)$v['inizio'])) ?></td><td><?= $e(scheda_durata((int)$v['fine'] - (int)$v['inizio'])) ?></td><td><?= base_html($v['da'] ?? null, $v['da_certo'] ?? null) ?></td><td><?= base_html($v['a'] ?? null, $v['a_certo'] ?? null) ?></td><td><?= (int)$v['punti'] ?></td><?php if ($daNoi): ?><td><?= isset($daNoi[(int)$v['inizio']]) ? t('%d min', $daNoi[(int)$v['inizio']]) : '—' ?></td><?php endif; ?></tr>
                 <?php endforeach; ?>
                 </tbody>
             </table></div>

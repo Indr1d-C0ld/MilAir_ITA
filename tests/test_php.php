@@ -159,6 +159,41 @@ prova('l\'admin vede le richieste di accesso', str_contains(http('alerts.php', "
 prova('il collaboratore no', str_contains(http('alerts.php', "$tmp/c")[1] . http('index.php', "$tmp/c")[1], 'Segreto di chi scrive'), false);
 prova('nessun rimando a news_article.php', (bool)preg_match('/news_article/', file_get_contents("$radice/alerts.php")), false);
 prova('Metodo e fonti non cita piu\' jsDelivr', str_contains(http('metodo.php')[1], 'jsDelivr'), false);
+// --- la nostra stazione: chi la vede, e che non se ne dica niente agli altri
+$st = fn(?string $chi) => $chi === null ? @unlink("$tmp/dati/stazione.json") : file_put_contents("$tmp/dati/stazione.json", json_encode(['url' => 'http://127.0.0.1:9/tar1090', 'nome' => 'Nodo <b>uno</b>', 'visibile' => $chi]));
+prova('stazione non configurata: 404 anche all\'admin, niente menu', [http('stazione.php', "$tmp/a")[0], str_contains(http('index.php', "$tmp/a")[1], 'stazione.php')], [404, false]);
+$st('admin');
+prova('configurata ma senza dati: risponde', http('stazione.php', "$tmp/a")[0], 200);
+$py = "import flight_mil_ita as f, time, json, sqlite3, zlib
+t = time.time() // 3600 * 3600 - 7200 + 60
+s = f.Stazione('$tmp/dati/tracce.db', '$tmp/dati/stazione.json')
+s.leggi = lambda n: {'now': adesso, 'aircraft': [{'hex': '33ffea', 'type': 'adsb_icao', 'seen': 1, 'seen_pos': 1, 'lat': 42.2, 'lon': 12.2, 'alt_baro': 3000, 'rssi': -9.5}]} if n == 'aircraft.json' else {'last15min': {'messages_valid': 5000, 'local': {'signal': -7, 'noise': -23}}}
+for m in range(10):
+    adesso = t + m * 60
+    s.osserva(adesso, {'33ffea'}, {'33ffea': {'i': int(t)}})
+s.ferma()
+c = sqlite3.connect('$tmp/dati/tracce.db')
+with c:
+    c.execute('CREATE TABLE IF NOT EXISTS tracce (hex TEXT NOT NULL, inizio INTEGER NOT NULL, fine INTEGER NOT NULL, punti INTEGER NOT NULL, interest TEXT, dati BLOB NOT NULL, PRIMARY KEY (hex, inizio)) WITHOUT ROWID')
+    c.execute('INSERT OR REPLACE INTO tracce VALUES (?,?,?,?,?,?)', ('33ffea', int(t), int(t) + 19 * 60, 2, None, zlib.compress(json.dumps([[int(t), 42.2, 12.2, 3000, 200, 90], [int(t) + 1140, 42.4, 12.6, 3000, 200, 90]]).encode())))
+c.close()";
+$o = []; exec('cd ' . escapeshellarg($radice) . ' && python3 -B -c ' . escapeshellarg($py) . ' 2>&1', $o, $rc);
+prova('il logger scrive i dati della stazione', [$rc, $o], [0, []]);
+$b = http('stazione.php?giorni=1', "$tmp/a")[1];
+prova('stazione: volo, meta\' del percorso, nome in chiaro', [str_contains($b, 'hex=33ffea'), str_contains($b, '<td>50%</td>'), str_contains($b, 'Nodo &lt;b&gt;uno'), str_contains($b, '127.0.0.1:9')], [true, true, true, false]);
+foreach (['7', '90'] as $g) prova("stazione.php?giorni=$g risponde", http("stazione.php?giorni=$g", "$tmp/a")[0], 200);
+prova('stazione.php con un array risponde', http('stazione.php?giorni[]=1', "$tmp/a")[0], 200);
+$vede = function (string $jar) use ($tmp): array {
+    $t = http('index.php?date_from=2020-01-01', $jar)[1];
+    return [http('stazione.php', $jar)[0], str_contains($t, 'stazione.php'), str_contains($t, '📶'), str_contains(http('scheda.php?hex=33ffea', $jar)[1], '📶')];
+};
+prova('admin: pagina, menu, tabella e scheda', $vede("$tmp/a"), [200, true, true, true]);
+prova('collaboratore: niente, nemmeno che esiste', $vede("$tmp/c"), [404, false, false, false]);
+prova('visitatore: niente', $vede(''), [302, false, false, false]);
+$st('utenti'); prova('visibile agli utenti', [$vede("$tmp/c"), $vede('')[1]], [[200, true, true, true], false]);
+$st('tutti'); prova('visibile a tutti', $vede(''), [200, true, true, true]);
+$st('altro'); prova('valore sconosciuto: vale admin', $vede("$tmp/c")[0], 404);
+$st(null); prova('tolta la configurazione, sparisce', $vede("$tmp/a"), [404, false, false, false]);
 $err = array_unique(preg_grep('/PHP (Fatal|Warning|Deprecated)/', @file("$tmp/err.log") ?: []));
 prova('nessun errore PHP nelle pagine', array_values(array_map(fn($x) => substr(trim($x), 0, 220), $err)), []);
 echo "\n$n prove, $ko rotte\n";

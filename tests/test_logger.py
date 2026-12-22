@@ -6,6 +6,7 @@ Coprono i punti dove un errore falsa i dati senza farsi notare: conversione dei
 contatti, indirizzi condivisi, regole, poligoni, serie di giorni e riconoscimento
 degli schemi di volo (orbite, circuiti, rilievi a pettine, voli in cerchio).
 """
+import json
 import math
 import os
 import sys
@@ -286,6 +287,108 @@ class VoliInCerchio(unittest.TestCase):
         # nessun dato si perde: si riconoscono comunque, con una nota
         self.assertIn("attesa", self.cerchio(cat="A3")["nota"])
         self.assertIn("scuola", self.cerchio(alt=1700)["nota"])
+
+
+class StatoRaccolta(unittest.TestCase):
+    def setUp(self):
+        f.RACCOLTA.update(avvio=0, fonti={}, db_errore=None)
+        self.vero = f._fetch_adsb
+
+    def tearDown(self):
+        f._fetch_adsb = self.vero
+
+    def test_guasto_e_risposta_vuota_non_sono_successi(self):
+        f._fetch_adsb = lambda url, cosa: [{"hex": "300001"}]
+        self.assertEqual(len(f.fetch_military()), 1)
+        ok = f.RACCOLTA["fonti"]["militare"]["ok"]
+        self.assertTrue(ok)
+        for risposta in (None, []):
+            f._fetch_adsb = lambda url, cosa: risposta
+            self.assertEqual(f.fetch_military(), [])
+        self.assertEqual(f.RACCOLTA["fonti"]["militare"], {"ok": ok, "falliti": 2, "n": 0})
+
+    def test_file_in_ram(self):
+        with tempfile.TemporaryDirectory() as d:
+            f.segna_fonte("militare", [{}])
+            f.salva_raccolta(d)
+            with open(os.path.join(d, "raccolta.json"), encoding="utf-8") as h:
+                j = json.load(h)
+            self.assertEqual(os.listdir(d), ["raccolta.json"])
+            self.assertEqual(j["fonti"]["militare"]["n"], 1)
+            self.assertGreater(j["agg"], 0)
+        f.salva_raccolta(None)
+
+
+class StazioneDiCasa(unittest.TestCase):
+    T = 1_800_000_000 - 1_800_000_000 % 3600 + 60
+
+    def prepara(self, d, conf='{"url": "http://stazione.test/tar1090/"}'):
+        f.RACCOLTA.update(avvio=0, fonti={}, db_errore=None)
+        if conf is not None:
+            with open(os.path.join(d, "stazione.json"), "w") as h:
+                h.write(conf)
+        s = f.Stazione(os.path.join(d, "t.db"), os.path.join(d, "stazione.json"))
+        self.cielo, self.eta = [], 0
+        s.leggi = lambda n: ({"now": self.adesso - self.eta, "aircraft": self.cielo} if n == "aircraft.json" else
+                             {"last15min": {"messages_valid": 900, "position_count_total": 90,
+                                            "local": {"signal": -7.0, "noise": -23.0, "strong_signals": 9}}})
+        return s
+
+    def giro(self, s, m, mil=(), vivi=None):
+        self.adesso = self.T + m * 60
+        s.osserva(self.adesso, set(mil), vivi or {})
+
+    @staticmethod
+    def ac(hx, **k):
+        return {"hex": hx, "type": "adsb_icao", "seen": 1, "seen_pos": 1, "lat": 43.2, "lon": 11.7, "alt_baro": 9000, "rssi": -12.0, **k}
+
+    def test_senza_configurazione_non_chiede_niente(self):
+        with tempfile.TemporaryDirectory() as d:
+            for conf in (None, "non json", '{"url": "file:///etc/passwd"}', "[]"):
+                s = self.prepara(d, conf)
+                s.leggi = lambda n: self.fail("nessuna richiesta attesa")
+                self.giro(s, 0)
+                self.assertNotIn("stazione", f.RACCOLTA["fonti"])
+
+    def test_voli_ore_e_celle(self):
+        with tempfile.TemporaryDirectory() as d:
+            s = self.prepara(d)
+            vivi = {"33ffea": {"i": 500}, "000001": {"i": 700, "cs": "RIVA10"}}
+            for m in range(4):
+                self.cielo = [self.ac("33FFEA", rssi=-12.0 + m), self.ac("4ca123", alt_baro=2000 + m),
+                              self.ac("4ca999", type="mlat", mlat=["lat", "lon"]), self.ac("4caaaa", seen=200),
+                              self.ac("000001", flight="TIGER02 ")]
+                self.giro(s, m, ["33ffea"], vivi)
+            self.cielo = [self.ac("000001", flight="RIVA10  ")]
+            self.giro(s, 4, [], vivi)
+            s.ferma()
+            c = sqlite3.connect(s.db_path)
+            self.assertEqual(c.execute("SELECT hex, inizio, giri, con_pos, rssi FROM stazione_voli ORDER BY hex").fetchall(),
+                             [("000001", 700, 1, 1, -12.0), ("33ffea", 500, 4, 4, -9.0)])
+            self.assertEqual(c.execute("SELECT giri, risposte, velivoli, con_pos, insieme, militari, seguiti, messaggi, segnale FROM stazione_ore").fetchall(),
+                             [(5, 5, 4, 3, 4, 1, 2, 900, -7.0)])
+            self.assertEqual(c.execute("SELECT lat, lon, passaggi, quota_min FROM stazione_celle").fetchall(), [(86, 23, 3, 2000)])
+            # la stessa ora dopo un riavvio: i giri si sommano, i velivoli no
+            s2 = f.Stazione(s.db_path, s.conf_path)
+            s2.leggi = s.leggi
+            self.cielo = [self.ac("33ffea")]
+            self.giro(s2, 10, ["33ffea"], vivi)
+            s2.ferma()
+            self.assertEqual(c.execute("SELECT giri, velivoli FROM stazione_ore").fetchall(), [(6, 4)])
+            self.assertEqual(c.execute("SELECT giri, ultimo - primo FROM stazione_voli WHERE hex = '33ffea'").fetchone(), (5, 600))
+            c.close()
+
+    def test_ricevitore_spento_o_fermo(self):
+        with tempfile.TemporaryDirectory() as d:
+            s = self.prepara(d)
+            self.giro(s, 0)                                     # cielo vuoto: risposta buona
+            self.assertEqual(f.RACCOLTA["fonti"]["stazione"]["falliti"], 0)
+            self.eta = 3600                                     # file vecchio di un'ora
+            self.giro(s, 1)
+            s.leggi = lambda n: None
+            self.giro(s, 2)
+            self.assertEqual(f.RACCOLTA["fonti"]["stazione"]["falliti"], 2)
+            self.assertEqual((s.giri, s.risposte), (3, 1))
 
 
 if __name__ == "__main__":
