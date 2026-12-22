@@ -82,6 +82,7 @@ $en = milair_en();
         <li>Parte della watchlist: <a href="https://github.com/sdr-enthusiasts/plane-alert-db" rel="noopener">plane-alert-db</a>, Open Database License (ODbL); i gruppi di MilAir ne riclassificano le voci.</li>
         <li>Foto reali degli esemplari: <a href="https://www.planespotters.net/" rel="noopener">Planespotters.net</a> e <a href="https://www.airport-data.com/" rel="noopener">Airport-Data.com</a>, sempre con il nome del fotografo e il link: non se ne tengono copie.</li>
         <li>Foto dei modelli e disegni tecnici: <a href="https://doc8643.com/" rel="noopener">doc8643.com</a>. Silhouette: <a href="https://www.flightdb.net/" rel="noopener">FlightDB</a>. Loghi degli operatori: Virtual Radar Server OperatorFlags.</li>
+        <li>Aeroporti e basi: <a href="https://ourairports.com/data/" rel="noopener">OurAirports</a>, pubblico dominio. Partenze e arrivi li ricava MilAir dalle tracce: sono deduzioni, non piani di volo.</li>
         <li>NOTAM: <a href="https://notaminfo.com/" rel="noopener">notaminfo.com</a>. Cartografia: Esri, HERE, Garmin, © OpenStreetMap. Immagini satellitari: Copernicus Sentinel-2. Meteo: OpenWeather.</li>
         <li>Software: Leaflet, Leaflet.heat, Leaflet.draw, Chart.js, il carattere JetBrains Mono. Il codice di MilAir ITA è libero (GPL-3.0): <a href="https://github.com/Indr1d-C0ld/MilAir_ITA" rel="noopener">github.com/Indr1d-C0ld/MilAir_ITA</a>.</li>
     </ul>
@@ -155,6 +156,7 @@ $en = milair_en();
         <li>Part of the watchlist: <a href="https://github.com/sdr-enthusiasts/plane-alert-db" rel="noopener">plane-alert-db</a>, Open Database License (ODbL); MilAir's groups reclassify its entries.</li>
         <li>Photos of individual aircraft: <a href="https://www.planespotters.net/" rel="noopener">Planespotters.net</a> and <a href="https://www.airport-data.com/" rel="noopener">Airport-Data.com</a>, always with the photographer's name and link: no copies are kept.</li>
         <li>Model photos and technical drawings: <a href="https://doc8643.com/" rel="noopener">doc8643.com</a>. Silhouettes: <a href="https://www.flightdb.net/" rel="noopener">FlightDB</a>. Operator logos: Virtual Radar Server OperatorFlags.</li>
+        <li>Airports and bases: <a href="https://ourairports.com/data/" rel="noopener">OurAirports</a>, public domain. MilAir works out departures and arrivals from the tracks: they are inferences, not flight plans.</li>
         <li>NOTAMs: <a href="https://notaminfo.com/" rel="noopener">notaminfo.com</a>. Maps: Esri, HERE, Garmin, © OpenStreetMap. Satellite imagery: Copernicus Sentinel-2. Weather: OpenWeather.</li>
         <li>Software: Leaflet, Leaflet.heat, Leaflet.draw, Chart.js, the JetBrains Mono typeface. MilAir ITA's code is free software (GPL-3.0): <a href="https://github.com/Indr1d-C0ld/MilAir_ITA" rel="noopener">github.com/Indr1d-C0ld/MilAir_ITA</a>.</li>
     </ul>

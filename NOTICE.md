@@ -25,6 +25,7 @@ Il sito li scarica e li mostra con il credito della fonte. Le condizioni d'uso v
 - **Foto dei modelli e disegni tecnici**: doc8643.com (`download_photos.php`, `download_drawings.php`).
 - **Silhouette**: flightdb.net (`download_silhouettes.php`).
 - **Loghi degli operatori**: Virtual Radar Server OperatorFlags (`download_opflags.php`).
+- **Aeroporti e basi**: [OurAirports](https://ourairports.com/data/), pubblico dominio; `aeroporti.json` è un estratto (Europa, Mediterraneo e dintorni) del 22 dicembre 2026.
 - **NOTAM**: notaminfo.com (`fetch_notams.php`).
 - **Mappe**: Esri World Dark Gray, con dati HERE, Garmin e © OpenStreetMap contributors. **Immagini satellitari**: Copernicus Sentinel-2. **Meteo**: OpenWeather.
 

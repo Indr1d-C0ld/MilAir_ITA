@@ -12,6 +12,7 @@ require_once __DIR__ . '/geo_lib.php';
 require_once __DIR__ . '/watchlist_lib.php';
 require_once __DIR__ . '/ps_lib.php';
 require_once __DIR__ . '/condividi_lib.php';
+require_once __DIR__ . '/basi_lib.php';
 auth_bootstrap();
 
 const SCHEDA_TZ = 'Europe/Rome';
@@ -161,7 +162,10 @@ if ($a) {
         try {
             $tdb = new SQLite3(TRACKS_DB_PATH, SQLITE3_OPEN_READONLY);
             $tdb->busyTimeout(3000);
-            $voli = scheda_righe($tdb, "SELECT inizio, fine, punti FROM tracce WHERE hex = :hex ORDER BY inizio DESC LIMIT 20", $hex);
+            $voli = scheda_righe($tdb, voli_disponibili($tdb)
+                ? "SELECT t.inizio, t.fine, t.punti, v.da, v.da_certo, v.a, v.a_certo FROM tracce t LEFT JOIN voli v ON v.hex = t.hex AND v.inizio = t.inizio
+                   WHERE t.hex = :hex ORDER BY t.inizio DESC LIMIT 20"
+                : "SELECT inizio, fine, punti FROM tracce WHERE hex = :hex ORDER BY inizio DESC LIMIT 20", $hex);
             $numVoli = (int)(scheda_riga($tdb, "SELECT COUNT(*) AS n FROM tracce WHERE hex = :hex", $hex)['n'] ?? 0);
             $tdb->close();
         } catch (Exception $e) {
@@ -489,10 +493,10 @@ $e = fn($s) => htmlspecialchars((string)$s);
                                              : t('Ancora nessuno: le tracce fitte (una posizione al minuto) arrivano in archivio a volo finito.') ?></p>
             <?php else: ?>
             <div class="scorri"><table>
-                <thead><tr><th><?= t('Inizio') ?></th><th><?= t('Durata') ?></th><th><?= t('Punti') ?></th></tr></thead>
+                <thead><tr><th><?= t('Inizio') ?></th><th><?= t('Durata') ?></th><th><?= t('Partenza') ?></th><th><?= t('Arrivo') ?></th><th><?= t('Punti') ?></th></tr></thead>
                 <tbody>
                 <?php foreach ($voli as $v): ?>
-                    <tr><td><?= $e(scheda_data((int)$v['inizio'])) ?></td><td><?= $e(scheda_durata((int)$v['fine'] - (int)$v['inizio'])) ?></td><td><?= (int)$v['punti'] ?></td></tr>
+                    <tr><td><?= $e(scheda_data((int)$v['inizio'])) ?></td><td><?= $e(scheda_durata((int)$v['fine'] - (int)$v['inizio'])) ?></td><td><?= base_html($v['da'] ?? null, $v['da_certo'] ?? null) ?></td><td><?= base_html($v['a'] ?? null, $v['a_certo'] ?? null) ?></td><td><?= (int)$v['punti'] ?></td></tr>
                 <?php endforeach; ?>
                 </tbody>
             </table></div>

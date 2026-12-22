@@ -9,6 +9,7 @@ degli schemi di volo (orbite, circuiti, rilievi a pettine, voli in cerchio).
 import math
 import os
 import sys
+import sqlite3
 import tempfile
 import unittest
 
@@ -122,6 +123,43 @@ class Archivio(unittest.TestCase):
         for g in ('{"type":"Polygon","coordinates":[[[13]]]}', '{"type":"FeatureCollection","features":[null]}', "non json", buono):
             self.c.execute("INSERT INTO geo_profiles (name, geojson, alert) VALUES ('x', ?, 1)", (g,))
         self.assertEqual(len(f.aree_sorvegliate(self.c)), 1)
+
+
+class BasiERotte(unittest.TestCase):
+    A = f.Aeroporti([["AAAA", "Uno", "", "IT", 42.0, 12.0, 100, "M"], ["BBBB", "Due", "", "IT", 42.0, 13.0, 0, "G"],
+                     ["PPPP", "Pista piccola", "", "IT", 42.02, 12.0, 100, "P"]])
+
+    def test_certo_probabile_e_niente(self):
+        t = self.A.trova
+        self.assertEqual(t([0, 42.0, 12.01, 600, 90, 90], True), ("AAAA", 1))
+        self.assertEqual(t([0, 42.0, 12.01, None, 10, None], False), ("AAAA", 1))     # a terra
+        self.assertEqual(t([0, 42.0, 12.9, 2000, 140, 90], True), ("BBBB", 0))        # in avvicinamento
+        self.assertEqual(t([0, 42.0, 12.9, 2000, 140, 270], True), (None, None))      # se ne allontana...
+        self.assertEqual(t([0, 42.0, 12.9, 2000, 140, 270], False), ("BBBB", 0))      # ... quindi ne e' partito
+        self.assertEqual(t([0, 42.0, 12.01, 9000, 300, 90], True), (None, None))      # passa alto
+        self.assertEqual(t([0, 43.5, 12.0, 600, 90, 90], True), (None, None))         # nessuna pista vicina
+
+    def test_a_terra_non_e_un_volo(self):
+        self.assertEqual(self.A.volo("33ffea", 0, None, [[0, 42.0, 12.0, None, 5, 0], [60, 42.0, 12.01, None, 12, 0]])[4:], (None, None, None, None, 0))
+
+    def test_scarico_e_recupero(self):
+        with tempfile.TemporaryDirectory() as d:
+            db = os.path.join(d, "t.db")
+            p = [[0, 42.0, 12.0, 300, 90, 90], [600, 42.0, 12.5, 9000, 250, 90], [1200, 42.0, 13.0, 200, 90, 90]]
+            t = f.Tracce(db, None, 0, 365, self.A)
+            t.chiuse = [{"hex": "33ffea", "i": 0, "int": None, "p": p, "c": 0}]
+            t.scarica(1300.0)
+            c = sqlite3.connect(db)
+            atteso = [("33ffea", 0, 1200, None, "AAAA", 1, "BBBB", 1, 1)]
+            self.assertEqual(c.execute("SELECT * FROM voli").fetchall(), atteso)
+            c.execute("DELETE FROM voli"); c.commit()
+            self.assertEqual((t.recupera_voli(), t.recupera_voli()), (1, 0))          # una volta sola
+            self.assertEqual(c.execute("SELECT * FROM voli").fetchall(), atteso)
+            c.close()
+
+    def test_elenco_degli_aeroporti(self):
+        a = f.Aeroporti.da_file(os.path.join(os.path.dirname(f.__file__), "aeroporti.json"))
+        self.assertEqual(a.trova([0, 41.654, 12.445, None, 0, None], True), ("LIRE", 1))
 
 
 class Geometria(unittest.TestCase):
