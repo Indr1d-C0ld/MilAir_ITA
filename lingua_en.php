@@ -65,7 +65,7 @@ return [
     'ai_secrets.php' => 'ai_secrets.php',
     'Anteprima bozza' => 'Draft preview',
     '— non ancora visibile al pubblico.' => '— not yet visible to the public.',
-    'Sintesi redatta con assistenza IA locale%s e rivista da un operatore. I dati di riferimento sono il digest qui sotto: verificare sempre sui contatti citati.' => 'Summary drafted with local AI assistance%s and reviewed by an operator. The reference data is the digest below: always check against the contacts cited.',
+    'Sintesi scritta da un modello IA locale%s, non necessariamente rivista. I dati di riferimento sono il digest qui sotto: verificare sempre sui contatti citati.' => 'Summary drafted with local AI assistance%s and reviewed by an operator. The reference data is the digest below: always check against the contacts cited.',
     'contatti' => 'contacts',
     'velivoli distinti' => 'distinct aircraft',
     'rari (Mythic/Legendary)' => 'rare (Mythic/Legendary)',
@@ -655,4 +655,7 @@ return [
     'Metodo' => 'Method',
     'Rimozione o rettifica di un dato' => 'Removal or correction of data',
     'Salta al contenuto' => 'Skip to content',
+    'Ultimo nominativo noto: in questo contatto non lo trasmette' => 'Last known callsign: not transmitted in this contact',
+    'Voci più vecchie' => 'Older entries',
+    'Voci più recenti' => 'Newer entries',
 ];

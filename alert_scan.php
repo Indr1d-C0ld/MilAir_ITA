@@ -20,8 +20,12 @@ if (php_sapi_name() !== 'cli') { http_response_code(403); exit; }
 // Una sola esecuzione alla volta: se una scansione dura più di 5 minuti (database
 // bloccato a lungo), la successiva ripartirebbe dallo stesso checkpoint e
 // genererebbe gli stessi avvisi due volte. Il lock si libera all'uscita.
-$runLock = fopen(sys_get_temp_dir() . '/milair_ita_alert_scan.lock', 'c');
-if ($runLock === false || !flock($runLock, LOCK_EX | LOCK_NB)) {
+// In MILAIR_RAM e non in /tmp: il servizio ha un /tmp privato, e un lancio a mano non vedeva il lock.
+require_once __DIR__ . '/percorsi.php';
+$runLock = fopen(MILAIR_RAM . '/alert_scan.lock', 'c');
+if ($runLock === false) {
+    fwrite(STDERR, "[WARN] alert_scan: lock non apribile in " . MILAIR_RAM . ", proseguo senza\n");
+} elseif (!flock($runLock, LOCK_EX | LOCK_NB)) {
     echo '[' . date('Y-m-d H:i:s') . "] Scansione precedente ancora in corso: salto questo giro.\n";
     exit(0);
 }
@@ -60,7 +64,7 @@ function onCooldown(SQLite3 $authDb, string $hex, string $type): bool {
     $stmt->bindValue(2, $type);
     $row = $stmt->execute()->fetchArray(SQLITE3_ASSOC);
     if (!$row) return false;
-    return (time() - strtotime($row['last_alerted_at'])) < ALERT_COOLDOWN_MINUTES * 60;
+    return (time() - strtotime($row['last_alerted_at'] . ' UTC')) < ALERT_COOLDOWN_MINUTES * 60;
 }
 
 function touchCooldown(SQLite3 $authDb, string $hex, string $type): void {
@@ -73,7 +77,14 @@ function touchCooldown(SQLite3 $authDb, string $hex, string $type): void {
 
 // --- 1. Checkpoint ---
 $authDb->exec("INSERT OR IGNORE INTO alert_scan_checkpoint (id, last_events_rowid) VALUES (1, 0)");
-$lastRowid = (int)$authDb->querySingle("SELECT last_events_rowid FROM alert_scan_checkpoint WHERE id = 1");
+// Il segno e' l'ora dell'ultimo evento guardato, non il rowid: dopo una cancellazione o un VACUUM
+// i rowid si riusano, e gli avvisi seguenti si perdevano in silenzio.
+if (!colonna_disponibile($authDb, 'alert_scan_checkpoint', 'ultimo_utc')) $authDb->exec("ALTER TABLE alert_scan_checkpoint ADD COLUMN ultimo_utc TEXT");
+$ultimoUtc = (string)$authDb->querySingle("SELECT ultimo_utc FROM alert_scan_checkpoint WHERE id = 1");
+if ($ultimoUtc === '') {
+    $rid = (int)$authDb->querySingle("SELECT last_events_rowid FROM alert_scan_checkpoint WHERE id = 1");
+    $ultimoUtc = (string)$eventsDb->querySingle("SELECT COALESCE(MAX(first_seen_utc), '') FROM events WHERE rowid <= $rid");
+}
 
 // Regole di notifica personalizzate (gestite in rules.php) — caricate una volta per run.
 // La tabella potrebbe non esistere ancora se rules.php non è mai stata aperta dopo il deploy.
@@ -108,16 +119,18 @@ foreach (watchlist_gruppi($eventsDb) as $g) {
 }
 $colInteresse = interesse_disponibile($eventsDb) ? 'interest' : 'NULL';
 
-$stmt = $eventsDb->prepare("SELECT rowid, hex, first_seen_utc, squawk, callsign, reg, model_t, $colInteresse AS interest FROM events WHERE rowid > ? ORDER BY rowid ASC");
-$stmt->bindValue(1, $lastRowid, SQLITE3_INTEGER);
+$stmt = $eventsDb->prepare("SELECT rowid, hex, first_seen_utc, squawk, callsign, reg, model_t, $colInteresse AS interest FROM events WHERE first_seen_utc > ? ORDER BY first_seen_utc, rowid");
+$stmt->bindValue(1, $ultimoUtc);
 $res = $stmt->execute();
 
-$maxRowidSeen = $lastRowid;
+$maxUtc = $ultimoUtc;
+$maxRowid = 0;
 $newCount = 0;
 
 while ($row = $res->fetchArray(SQLITE3_ASSOC)) {
     $newCount++;
-    $maxRowidSeen = max($maxRowidSeen, (int)$row['rowid']);
+    $maxUtc = max($maxUtc, (string)$row['first_seen_utc']);
+    $maxRowid = max($maxRowid, (int)$row['rowid']);
     $hex = $row['hex'];
     if (!$hex) continue;
 
@@ -259,18 +272,19 @@ while ($p = $pending->fetchArray(SQLITE3_ASSOC)) {
         }
         $stmtDel->bindValue(1, $p['hex']);
         $stmtDel->execute();
-    } elseif ((time() - strtotime($p['discovered_at'])) > RARITY_PENDING_MAX_HOURS * 3600) {
+    } elseif ((time() - strtotime($p['discovered_at'] . ' UTC')) > RARITY_PENDING_MAX_HOURS * 3600) {
         $stmtDel->bindValue(1, $p['hex']);
         $stmtDel->execute();
     }
 }
 
 // --- 3. Aggiorna il checkpoint (dopo aver processato tutto, per idempotenza in caso di crash a metà) ---
-if ($maxRowidSeen > $lastRowid) {
-    $stmt = $authDb->prepare("UPDATE alert_scan_checkpoint SET last_events_rowid = ? WHERE id = 1");
-    $stmt->bindValue(1, $maxRowidSeen, SQLITE3_INTEGER);
-    $stmt->execute();
-}
+// (il rowid si aggiorna ancora: tornando a una versione precedente gli avvisi non ripartono da capo)
+$stmt = $authDb->prepare("UPDATE alert_scan_checkpoint SET ultimo_utc = ?, last_events_rowid = CASE WHEN ? > 0 THEN ? ELSE last_events_rowid END WHERE id = 1");
+$stmt->bindValue(1, $maxUtc);
+$stmt->bindValue(2, $maxRowid, SQLITE3_INTEGER);
+$stmt->bindValue(3, $maxRowid, SQLITE3_INTEGER);
+$stmt->execute();
 
 // Parla solo se ha creato qualcosa: il logger che la lancia ha gia' detto
 // quanti contatti ha registrato.

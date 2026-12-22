@@ -1,6 +1,7 @@
 <?php
 require_once __DIR__ . '/percorsi.php';
 require_once __DIR__ . '/auth.php';
+require_once __DIR__ . '/geo_lib.php';   // vista_corretta()
 auth_bootstrap();
 
 $dbPath = EVENTS_DB_PATH;
@@ -15,6 +16,7 @@ $rarityFilter = $_GET['rarity'] ?? '';
 $sort = $_GET['sort'] ?? 'created_at';
 $order = ($_GET['order'] ?? 'desc') === 'asc' ? 'asc' : 'desc';
 
+vista_corretta($db, 'aircraft');   // con le correzioni manuali
 $res = $db->query("
     SELECT f.hex, f.note AS fav_note, f.created_at, a.callsign, a.reg, a.model_t,
            a.first_seen_utc, a.last_seen_utc, r.rarity

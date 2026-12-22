@@ -110,6 +110,7 @@ $countryCounts = [];
 // elicottero che vola come VOLPE valeva «operatore ignoto» pur avendone uno.
 $operatorRules = loadOperatorRules($db);
 $operatorHistory = loadOperatorHistory($db, $operatorRules);
+vista_corretta($db, 'aircraft');   // con le correzioni manuali
 $colInteresse = colonna_disponibile($db, 'aircraft', 'interest') ? 'interest' : 'NULL AS interest';
 $res = $db->query("SELECT hex, seen_count, reg, callsign, model_t, $colInteresse FROM aircraft");
 while ($r = $res->fetchArray(SQLITE3_ASSOC)) {

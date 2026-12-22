@@ -31,22 +31,23 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     }
 }
 
-$typeFilter = $_GET['type'] ?? '';
-$readFilter = $_GET['read'] ?? '';
-$dateFrom = $_GET['date_from'] ?? '';
-$dateTo = $_GET['date_to'] ?? '';
-$search = trim($_GET['search'] ?? '');
+$typeFilter = get_testo('type');
+$readFilter = get_testo('read');
+$dateFrom = get_testo('date_from');
+$dateTo = get_testo('date_to');
+$search = trim(get_testo('search'));
 $page = max(1, (int)($_GET['page'] ?? 1));
 $perPage = 50;
 
-$allowedSorts = ['created_at' => 'created_at', 'alert_type' => 'alert_type', 'hex' => 'hex', 'is_read' => 'is_read'];
-$sort = $_GET['sort'] ?? 'created_at';
+$allowedSorts = ['created_at' => 'a.created_at', 'alert_type' => 'a.alert_type', 'hex' => 'a.hex', 'is_read' => 'a.is_read'];
+$sort = get_testo('sort', 'created_at');
 if (!array_key_exists($sort, $allowedSorts)) $sort = 'created_at';
 $order = ($_GET['order'] ?? 'desc') === 'asc' ? 'ASC' : 'DESC';
 
 $baseParams = array_intersect_key($_GET, array_flip(['type', 'read', 'date_from', 'date_to', 'search', 'sort', 'order']));
 
-$where = [];
+// Le richieste di accesso portano nome e messaggio di chi scrive: solo per l'admin
+$where = is_admin_corrente() ? [] : ["a.alert_type != 'new_request'"];
 $params = [];
 if (in_array($typeFilter, ['watchlist', 'new_request', 'emergency_squawk', 'rare_contact', 'custom_rule', 'interest', 'pattern', 'pattern_dubbio'], true)) {
     $where[] = 'alert_type = :type';
@@ -59,16 +60,16 @@ if ($readFilter === 'read') {
 }
 // Giorni italiani convertiti in UTC (le date in auth.db sono UTC): prima il
 // filtro "Al 22/09" escludeva ciò che era avvenuto dalle 22:00 (o 23:00) italiane.
-if (($dfrom = rome_day_start_utc($dateFrom)) !== null) { $where[] = 'created_at >= :dfrom'; $params[':dfrom'] = $dfrom; }
-if (($dto = rome_day_start_utc($dateTo, true)) !== null) { $where[] = 'created_at < :dto'; $params[':dto'] = $dto; }
+if (($dfrom = rome_day_start_utc($dateFrom)) !== null) { $where[] = 'a.created_at >= :dfrom'; $params[':dfrom'] = $dfrom; }
+if (($dto = rome_day_start_utc($dateTo, true)) !== null) { $where[] = 'a.created_at < :dto'; $params[':dto'] = $dto; }
 
 if ($search !== '') {
-    $where[] = '(title LIKE :search OR detail LIKE :search OR hex LIKE :search OR note LIKE :search)';
-    $params[':search'] = '%' . $search . '%';
+    $where[] = "(title LIKE :search ESCAPE '\\' OR detail LIKE :search ESCAPE '\\' OR hex LIKE :search ESCAPE '\\' OR note LIKE :search ESCAPE '\\')";
+    $params[':search'] = '%' . addcslashes($search, '\\%_') . '%';
 }
 $whereSql = $where ? 'WHERE ' . implode(' AND ', $where) : '';
 
-$countStmt = $db->prepare("SELECT COUNT(*) AS c FROM alerts $whereSql");
+$countStmt = $db->prepare("SELECT COUNT(*) AS c FROM alerts a $whereSql");
 foreach ($params as $k => $v) $countStmt->bindValue($k, $v);
 $total = (int)$countStmt->execute()->fetchArray(SQLITE3_ASSOC)['c'];
 $totalPages = max(1, (int)ceil($total / $perPage));
@@ -88,9 +89,12 @@ while ($row = $res->fetchArray(SQLITE3_ASSOC)) {
     $alerts[] = $row;
 }
 
-$totalAll = (int)$db->querySingle('SELECT COUNT(*) FROM alerts');
-$totalUnread = (int)$db->querySingle('SELECT COUNT(*) FROM alerts WHERE is_read = 0');
-$totalToday = (int)$db->querySingle("SELECT COUNT(*) FROM alerts WHERE created_at >= datetime('now','start of day')");
+$visibili = alert_visibili();
+$totalAll = (int)$db->querySingle("SELECT COUNT(*) FROM alerts WHERE $visibili");
+$totalUnread = (int)$db->querySingle("SELECT COUNT(*) FROM alerts WHERE is_read = 0 AND $visibili");
+// «Oggi» e' il giorno italiano, non quello UTC
+$oggiUtc = rome_day_start_utc((new DateTime('now', new DateTimeZone('Europe/Rome')))->format('Y-m-d'));
+$totalToday = (int)$db->querySingle("SELECT COUNT(*) FROM alerts WHERE created_at >= '$oggiUtc' AND $visibili");
 
 $typeLabels = [
     'watchlist'        => '❓ Watchlist',
@@ -212,7 +216,7 @@ function sortLinkAlert($columnKey, $label, $currentSort, $currentOrder, $getPara
                         <td><?= htmlspecialchars(format_date_it($a['created_at'])) ?></td>
                         <td><?= $typeLabels[$a['alert_type']] ?? htmlspecialchars($a['alert_type']) ?></td>
                         <td><?php if ($a['hex']): ?><a href="scheda.php?hex=<?= urlencode($a['hex']) ?>" target="_blank" title="Scheda del contatto"><?= htmlspecialchars($a['hex']) ?></a><?php else: ?>-<?php endif; ?></td>
-                        <td><?php if ($a['hex']): ?><a href="index.php?hex=<?= urlencode($a['hex']) ?>&sort=ident_last_seen&order=desc" target="_blank"><?= htmlspecialchars($a['title']) ?></a><?php elseif (!empty($a['article_id'])): ?><a href="news_article.php?id=<?= (int)$a['article_id'] ?>" target="_blank"><?= htmlspecialchars($a['title']) ?></a><?php else: ?><?= htmlspecialchars($a['title']) ?><?php endif; ?></td>
+                        <td><?php if ($a['hex']): ?><a href="index.php?hex=<?= urlencode($a['hex']) ?>&sort=ident_last_seen&order=desc" target="_blank"><?= htmlspecialchars($a['title']) ?></a><?php else: ?><?= htmlspecialchars($a['title']) ?><?php endif; ?></td>
                         <td class="detail-cell"><?= htmlspecialchars($a['detail'] ?? '') ?></td>
                         <td><span class="badge <?= $isUnread ? 'unread' : 'readstate' ?>"><?= $isUnread ? 'non letta' : 'letta' ?></span></td>
                         <td class="note-cell"><?= $a['note'] ? htmlspecialchars($a['note']) : '' ?></td>

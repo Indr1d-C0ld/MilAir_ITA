@@ -3,6 +3,7 @@ require_once __DIR__ . '/percorsi.php';
 // Proxy per le tile meteo OpenWeather: nasconde la API key lato server e mette in
 // cache su disco per non consumare quota ad ogni richiesta (le mappe OpenWeather si
 // aggiornano circa ogni 10 minuti, non serve rinfrescare più spesso).
+if (!is_file(__DIR__ . '/map_secrets.php')) { http_response_code(503); exit; }   // livello non configurato
 require __DIR__ . '/map_secrets.php';
 
 $allowedLayers = ['clouds_new', 'precipitation_new', 'wind_new', 'temp_new', 'pressure_new'];
@@ -14,7 +15,7 @@ if (!in_array($layer, $allowedLayers, true)) {
 $z = (int)($_GET['z'] ?? -1);
 $x = (int)($_GET['x'] ?? -1);
 $y = (int)($_GET['y'] ?? -1);
-if ($z < 0 || $z > 18 || $x < 0 || $y < 0) {
+if ($z < 0 || $z > 18 || $x < 0 || $y < 0 || $x >= 2 ** $z || $y >= 2 ** $z) {   // fuori dalla griglia: niente quota ne' cache
     http_response_code(400);
     exit;
 }
@@ -47,12 +48,11 @@ if (!tile_rate_ok('weather', 1500)) {
  * Ritorna false quando il limite è superato.
  */
 function tile_rate_ok(string $bucket, int $maxPerHour): bool {
-    $ip = $_SERVER['REMOTE_ADDR'] ?? 'unknown';
     $dir = MILAIR_RAM . '/cache/ratelimit';
     if (!is_dir($dir) && !@mkdir($dir, 0775, true)) {
         return true; // in caso di problemi sul filesystem non blocchiamo il servizio
     }
-    $slot = $bucket . '_' . date('YmdH') . '_' . hash('sha256', $ip);
+    $slot = $bucket . '_' . date('YmdH') . '_' . chiave_visitatore();
     $file = "$dir/$slot";
 
     // Pulizia probabilistica dei contatori delle ore passate (1 richiesta su 200):
@@ -66,12 +66,7 @@ function tile_rate_ok(string $bucket, int $maxPerHour): bool {
         }
     }
 
-    $n = (int) @file_get_contents($file);
-    if ($n >= $maxPerHour) {
-        return false;
-    }
-    @file_put_contents($file, (string) ($n + 1), LOCK_EX);
-    return true;
+    return contatore_sotto($file, $maxPerHour);
 }
 
 /**
@@ -107,7 +102,7 @@ $url = "https://tile.openweathermap.org/map/$layer/$z/$x/$y.png?appid=" . OPENWE
 $ctx = stream_context_create(['http' => ['timeout' => 10, 'ignore_errors' => true]]);
 $data = @file_get_contents($url, false, $ctx);
 
-if ($data === false || strlen($data) < 100) {
+if ($data === false || !str_starts_with($data, "\x89PNG")) {   // solo un PNG: mai un errore in cache
     if (file_exists($cacheFile)) {
         header('Content-Type: image/png');
         readfile($cacheFile);

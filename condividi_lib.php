@@ -115,10 +115,7 @@ function condividi_percorso(): ?array {
 
 /** L'indirizzo assoluto della cartella di MilAir (http(s)://host/milair_ita/). */
 function condividi_base(): string {
-    $https = ($_SERVER['HTTPS'] ?? '') === 'on' || ($_SERVER['HTTP_X_FORWARDED_PROTO'] ?? '') === 'https' || ($_SERVER['SERVER_PORT'] ?? '') === '443';
-    $host = preg_replace('/[^A-Za-z0-9.\-:\[\]]/', '', (string)($_SERVER['HTTP_HOST'] ?? 'localhost'));
-    $dir = rtrim(str_replace('\\', '/', dirname((string)($_SERVER['SCRIPT_NAME'] ?? '/'))), '/');
-    return ($https ? 'https' : 'http') . '://' . $host . $dir . '/';
+    return base_pubblica();
 }
 
 function condividi_link(string $lingua, int $giorni, string $hex, ?string $cs = null): string {
@@ -166,7 +163,8 @@ function condividi_contatto(SQLite3 $db, string $hex, ?string $cs = null): ?arra
     if ($st) {
         $st->bindValue(':h', $hex);
         $o = $st->execute()->fetchArray(SQLITE3_ASSOC) ?: [];
-        foreach (['reg', 'callsign', 'model_t'] as $f) if (!empty($o[$f])) $a[$f] = $o[$f];
+        $n = (int)$db->querySingle("SELECT COUNT(*) FROM main.aircraft_identity WHERE hex = '" . SQLite3::escapeString($hex) . "'");
+        foreach (['reg', 'callsign', 'model_t'] as $f) if (!empty($o[$f]) && ($f !== 'callsign' || empty($a['callsign']) || $n <= 1)) $a[$f] = $o[$f];
     }
     $paese = getCountryCode($a['hex'], $a['reg'], $a['callsign'], loadCountryRules($db));
     $nomePaese = $paese;

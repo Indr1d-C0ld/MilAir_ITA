@@ -80,6 +80,7 @@ function table_day_start_utc(string $ymd, bool $nextDay = false): string {
  * sul calendario italiano: "Ultimi 7 giorni" copre esattamente 7 giorni, oggi compreso.
  */
 function table_params(array $get): array {
+    $get = array_filter($get, 'is_string');   // ?hex[]=1 fermava la pagina
     $p = [
         'date_from'     => $get['date_from'] ?? '',
         'date_to'       => $get['date_to'] ?? '',
@@ -213,15 +214,23 @@ function geojson_polygons(?string $geojson): array {
 
     $polygons = [];
     foreach ($geometries as $geom) {
-        if (($geom['type'] ?? '') === 'Polygon') {
-            $polygons[] = $geom['coordinates'];
-        } elseif (($geom['type'] ?? '') === 'MultiPolygon') {
-            foreach ($geom['coordinates'] as $poly) {
-                $polygons[] = $poly;
-            }
+        $c = is_array($geom) ? ($geom['coordinates'] ?? null) : null;
+        if (!is_array($c)) continue;
+        foreach (($geom['type'] ?? '') === 'Polygon' ? [$c] : (($geom['type'] ?? '') === 'MultiPolygon' ? $c : []) as $poly) {
+            if (poligono_valido($poly)) $polygons[] = $poly;
         }
     }
     return $polygons;
+}
+
+/** Anelli di almeno 4 coppie numeriche: un poligono rotto fermava la tabella e la raccolta del logger. */
+function poligono_valido($poly): bool {
+    if (!is_array($poly) || !$poly) return false;
+    foreach ($poly as $anello) {
+        if (!is_array($anello) || count($anello) < 4) return false;
+        foreach ($anello as $p) if (!is_array($p) || !is_numeric($p[0] ?? null) || !is_numeric($p[1] ?? null)) return false;
+    }
+    return true;
 }
 
 /** Il punto (lat, lon) cade in almeno uno dei poligoni? */
@@ -308,12 +317,12 @@ function table_load_rules(SQLite3 $db, string $sql): array {
  */
 function table_load(SQLite3 $db, array $p): array {
     $customRules  = loadCountryRules($db);
-    $rowRules     = table_load_rules($db, "SELECT field, pattern, bg_color, bold FROM row_rules");
+    $rowRules     = table_load_rules($db, "SELECT field, pattern, bg_color, bold FROM row_rules ORDER BY id DESC")   /* vince la piu' recente, come nelle altre regole */;
     $noteRules    = table_load_rules($db, "SELECT field, pattern, note FROM note_rules");
     $watchlist = watchlist_mappa($db);
     $operatorRules   = loadOperatorRules($db);
     $operatorHistory = loadOperatorHistory($db, $operatorRules);
-    $markerRules  = table_load_rules($db, "SELECT field, pattern, emoji FROM marker_rules");
+    $markerRules  = table_load_rules($db, "SELECT field, pattern, emoji FROM marker_rules ORDER BY id DESC");
 
     $markersData = [];
     foreach (table_load_rules($db, "SELECT hex, emoji FROM markers") as $m) {
@@ -345,7 +354,8 @@ function table_load(SQLite3 $db, array $p): array {
                a.seen_count AS total_days, a.max_consecutive_days,
                a.lat AS last_lat, a.lon AS last_lon,
                a.category AS transponder_category, a.squawk AS last_squawk,
-               r.rarity, n.note
+               r.rarity, n.note,
+               (SELECT COUNT(*) FROM aircraft_identity x WHERE x.hex = ai.hex) AS n_identita
         FROM aircraft_identity ai
         JOIN aircraft a ON ai.hex = a.hex
         LEFT JOIN rarity_cache r ON a.hex = r.hex
@@ -359,6 +369,9 @@ function table_load(SQLite3 $db, array $p): array {
         $row['has_override'] = false;
         if (isset($manualOverrides[$row['hex']])) {
             foreach (['reg', 'callsign', 'model_t'] as $f) {
+                // il nominativo corretto a mano riempie chi non ne ha, o l'unica identita' del velivolo:
+                // prima cancellava tutti gli altri nominativi usati da quell'hex
+                if ($f === 'callsign' && !empty($row['callsign']) && (int)$row['n_identita'] > 1) continue;
                 if (!empty($manualOverrides[$row['hex']][$f])) {
                     $row[$f] = $manualOverrides[$row['hex']][$f];
                     $row['has_override'] = true;

@@ -17,7 +17,7 @@ require_once __DIR__ . '/watchlist_lib.php';
 // consumatore, ma tenere schema/aggregazione in un solo posto evita che
 // un domani si debba ritoccare la stessa logica in più file.
 
-const DIARY_LIST_MAX = 120; // righe max nella lista del diario
+const DIARY_LIST_MAX = 60; // voci per pagina nella lista del diario
 
 /** true se $d è una data valida "YYYY-MM-DD". */
 function diary_valid_day(?string $d): bool {
@@ -393,10 +393,20 @@ function diary_schemi(SQLite3 $db, string $a, string $b): array {
     return $out;
 }
 
+/** Il digest e' stato calcolato a giorno finito? */
+function diary_chiuso(array $digest, string $day): bool {
+    [, $fine] = diary_day_bounds_utc($day);
+    return (strtotime((string)($digest['generated_at'] ?? '')) ?: 0) >= strtotime($fine);
+}
+
 /** Inserisce/aggiorna il digest del giorno (non tocca narrativa / published). */
 function diary_store_digest(SQLite3 $db, string $day, array $digest): void {
     diary_ensure_schema($db);
     $now  = gmdate('Y-m-d H:i:s') . ' UTC';
+    // Un giorno chiuso tiene i contatti rari di allora: rigenerarlo con la rarita' di oggi
+    // riscriveva la storia (in 50 giorni su 126 i «rari» cambiavano, spesso a zero)
+    $prima = json_decode((string)(diary_get($db, $day)['digest_json'] ?? ''), true);
+    if (is_array($prima) && isset($prima['rare_contacts']) && diary_chiuso($prima, $day)) $digest['rare_contacts'] = $prima['rare_contacts'];
     $json = json_encode($digest, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES);
     $s = $db->prepare(
         "INSERT INTO diary_days (day, digest_json, digest_generated_at, event_count, updated_at)
@@ -420,15 +430,15 @@ function diary_store_digest(SQLite3 $db, string $day, array $digest): void {
 function diary_ensure_day(SQLite3 $db, string $day, bool $force = false): array {
     $row   = diary_get($db, $day);
     $stale = !$row || $force || $day >= diary_today();
-    if ($stale) {
+    if ($stale && $day <= diary_today()) {   // mai bozze di giorni futuri
         diary_store_digest($db, $day, diary_build_digest($db, $day));
         $row = diary_get($db, $day);
     }
-    return $row;
+    return $row ?: ['day' => $day, 'digest_json' => '{}', 'published' => 0];
 }
 
 /** Righe recenti per la lista del diario. */
-function diary_recent(SQLite3 $db, bool $onlyPublished, int $limit = DIARY_LIST_MAX): array {
+function diary_recent(SQLite3 $db, bool $onlyPublished, int $limit = DIARY_LIST_MAX, int $salta = 0): array {
     diary_ensure_schema($db);
     $sql = "SELECT day, event_count, published, published_at, digest_json,
                    (narrative_md IS NOT NULL AND narrative_md <> '') AS has_narrative
@@ -436,7 +446,7 @@ function diary_recent(SQLite3 $db, bool $onlyPublished, int $limit = DIARY_LIST_
     if ($onlyPublished) {
         $sql .= " WHERE published = 1";
     }
-    $sql .= " ORDER BY day DESC LIMIT " . (int) $limit;
+    $sql .= " ORDER BY day DESC LIMIT " . (int) $limit . " OFFSET " . max(0, $salta);
     $out = [];
     $res = $db->query($sql);
     while ($r = $res->fetchArray(SQLITE3_ASSOC)) {

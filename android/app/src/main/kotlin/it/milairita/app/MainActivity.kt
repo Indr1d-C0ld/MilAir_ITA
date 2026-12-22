@@ -68,6 +68,9 @@ class MainActivity : FragmentActivity() {
   private fun handleIntent(intent: Intent?) {
     val path = intent?.getStringExtra(EXTRA_PATH) ?: return
     intent.removeExtra(EXTRA_PATH)
+    // L'attivita' e' esportata: un'altra app potrebbe chiederci qualsiasi pagina con la sessione
+    // aperta (logout.php). Solo le destinazioni delle scorciatoie e della notifica.
+    if (path !in setOf("map.php", "index.php?today=1", Pages.ALERT.path)) return
     if (c.baseUrl.isNotBlank()) c.openPath(path)
   }
 

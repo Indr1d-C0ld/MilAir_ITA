@@ -19,7 +19,7 @@ $db->busyTimeout(5000);
 
 header('Content-Type: application/json; charset=utf-8');
 
-$hex = strtolower(trim($_GET['hex'] ?? ''));
+$hex = strtolower(trim(get_testo('hex')));
 if (!preg_match('/^[0-9a-f]{6}$/', $hex)) {
     http_response_code(400);
     echo json_encode(['error' => 'hex non valido']);
@@ -27,7 +27,7 @@ if (!preg_match('/^[0-9a-f]{6}$/', $hex)) {
 }
 
 $fromTs = 0;
-$from = trim($_GET['from'] ?? '');
+$from = trim(get_testo('from'));
 if ($from !== '' && ($ts = strtotime($from)) !== false) $fromTs = $ts;
 
 require_once __DIR__ . '/condividi_lib.php';   // traccia_punti(): la usa anche l'immagine da condividere

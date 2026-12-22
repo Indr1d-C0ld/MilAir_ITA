@@ -93,6 +93,37 @@ class Regole(unittest.TestCase):
         self.assertFalse(f.pattern_match("340000", "330000 - 33FFFF"))
 
 
+    def test_campo_vuoto_fuori_dagli_intervalli(self):
+        self.assertFalse(f.pattern_match("", "0 - 9"))
+        self.assertFalse(f.pattern_match(None, "0000 - 0777"))
+
+
+class Archivio(unittest.TestCase):
+    def setUp(self):
+        self.d = tempfile.TemporaryDirectory()
+        self.c = f.apri_db(os.path.join(self.d.name, "events.db"))
+
+    def tearDown(self):
+        self.c.close(); self.d.cleanup()
+
+    def riga(self, ts, hx, cs, reg=""):
+        return {"first_seen_utc": ts, "hex": hx, "callsign": cs, "reg": reg, "model_t": "", "lat": 42.0, "lon": 12.0, "alt_ft": 1000,
+                "gs_kt": 100, "squawk": "", "ground": "False", "category": "", "interest": None, "track": 90}
+
+    def test_nominativo_noto_conservato_ma_non_sugli_indirizzi_condivisi(self):
+        for hx, atteso in (("33ffea", ("IAM1", "MM1")), ("000001", (None, None))):
+            f.registra(self.c, [self.riga("2026-12-20 10:00:00 UTC", hx, "IAM1", "MM1")])
+            f.registra(self.c, [self.riga("2026-12-20 11:00:00 UTC", hx, "")])
+            self.assertEqual(self.c.execute("SELECT callsign, reg FROM aircraft WHERE hex=?", (hx,)).fetchone(), atteso)
+
+    def test_profilo_malformato_non_ferma_la_raccolta(self):
+        buono = '{"type":"Polygon","coordinates":[[[11,41],[13,41],[13,43],[11,43],[11,41]]]}'
+        self.c.execute("CREATE TABLE geo_profiles (id INTEGER PRIMARY KEY, name TEXT, geojson TEXT, alert INTEGER)")
+        for g in ('{"type":"Polygon","coordinates":[[[13]]]}', '{"type":"FeatureCollection","features":[null]}', "non json", buono):
+            self.c.execute("INSERT INTO geo_profiles (name, geojson, alert) VALUES ('x', ?, 1)", (g,))
+        self.assertEqual(len(f.aree_sorvegliate(self.c)), 1)
+
+
 class Geometria(unittest.TestCase):
     def test_punto_nel_poligono(self):
         quadrato = [[11.0, 41.0], [13.0, 41.0], [13.0, 43.0], [11.0, 43.0], [11.0, 41.0]]
@@ -147,6 +178,15 @@ class Schemi(unittest.TestCase):
             t.aggiorna(1_000_000 + 190 * 60 + 700, [], set())
             self.assertEqual(len(t.durate), 1)
             self.assertGreaterEqual(t.durate[0][2], 170)
+
+    def test_durata_dei_voli_in_cerchio(self):
+        with tempfile.TemporaryDirectory() as d:
+            t = f.Tracce(os.path.join(d, "t.db"), None, 3600, 365)
+            p = orbita(60)
+            t.adotta("300100", p, "Voli in cerchio", {"lat": L0, "lon": O0, "raggio": 5.0, "minuti": 59}, "2026-12-20 10:00:00 UTC")
+            t.vivi["300100"]["p"] = orbita(150)
+            t.durata("300100", t.vivi["300100"])
+            self.assertEqual(t.durate, [("300100", "2026-12-20 10:00:00 UTC", 149)])
 
     def test_traccia_spezzata_al_cambio_di_nominativo(self):
         with tempfile.TemporaryDirectory() as d:

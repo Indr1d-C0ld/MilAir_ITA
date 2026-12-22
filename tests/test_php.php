@@ -1,0 +1,122 @@
+<?php
+/**
+ * Test delle pagine e delle funzioni PHP, su un'installazione nuova e vuota in una cartella
+ * temporanea: nessun dato reale, nessuna richiesta a servizi esterni.
+ *
+ *     php tests/test_php.php          (servono sqlite3, gd e python3 con requests)
+ */
+if (PHP_SAPI !== 'cli') { http_response_code(403); exit; }
+$radice = dirname(__DIR__);
+$tmp = sys_get_temp_dir() . '/milair-test-' . getmypid();
+mkdir("$tmp/ram/sessions", 0700, true); mkdir("$tmp/dati", 0700);
+putenv("MILAIR_DATI=$tmp/dati"); putenv("MILAIR_RAM=$tmp/ram"); putenv('MILAIR_SENZA_AVVISI=1');
+$ko = 0; $n = 0;
+function prova(string $cosa, mixed $avuto, mixed $atteso = true): void {
+    global $ko, $n; $n++;
+    if ($avuto === $atteso) { echo "ok    $cosa\n"; return; }
+    $ko++; echo "ROTTO $cosa: avuto " . json_encode($avuto) . ', atteso ' . json_encode($atteso) . "\n";
+}
+register_shutdown_function(function () use ($tmp) { global $server; if ($server) proc_terminate($server); exec('rm -rf ' . escapeshellarg($tmp)); });
+
+exec('cd ' . escapeshellarg($radice) . ' && python3 -B -c ' . escapeshellarg("import flight_mil_ita as f; f.apri_db('$tmp/dati/events.db').close()"), $o, $rc);
+prova('il logger crea il database', $rc, 0);
+$db = new SQLite3("$tmp/dati/events.db"); $db->enableExceptions(true);
+$ieri = gmdate('Y-m-d', time() - 86400); $quando = "$ieri 10:00:00 UTC";
+$ev = function (string $hex, string $t, ?string $cs, string $reg = 'MM1', string $mod = 'C130') use ($db) {
+    $v = fn($x) => $x === null ? 'NULL' : "'" . SQLite3::escapeString($x) . "'";
+    $db->exec("INSERT INTO events (first_seen_utc, hex, callsign, reg, model_t, lat, lon, alt_ft, gs_kt, squawk) VALUES ('$t', '$hex', {$v($cs)}, '$reg', '$mod', 42, 12, 20000, 300, '1234')");
+    $db->exec("INSERT INTO aircraft (hex, first_seen_utc, last_seen_utc, seen_count, callsign, reg, model_t, lat, lon, alt_ft, gs_kt) VALUES ('$hex', '$t', '$t', 1, {$v($cs)}, '$reg', '$mod', 42, 12, 20000, 300)
+               ON CONFLICT(hex) DO UPDATE SET last_seen_utc = '$t'");
+    $db->exec("INSERT OR IGNORE INTO aircraft_identity (hex, callsign, reg, model_t, first_seen_utc, last_seen_utc) VALUES ('$hex', {$v($cs)}, '$reg', '$mod', '$t', '$t')");
+    $db->exec("INSERT OR IGNORE INTO daily_hex VALUES ('$hex', '" . substr($t, 0, 10) . "')");
+};
+$ev('33ffea', "$ieri 09:00:00 UTC", 'IAM1'); $ev('33ffea', $quando, 'IAM2'); $ev('33fffb', $quando, 'TIGER1', 'SBAGLIATA', 'P180');
+
+require "$radice/percorsi.php"; require "$radice/escape_lib.php"; require "$radice/table_lib.php"; require "$radice/diary_lib.php"; require "$radice/immagine_lib.php"; require_once "$radice/auth.php";
+
+// --- funzioni
+prova('un campo vuoto non sta in un intervallo', patternMatch('', '0 - 9'), false);
+prova('un valore dentro l\'intervallo si\'', patternMatch('0123', '0000 - 0777'));
+prova('poligono con coordinate rotte scartato', geojson_polygons('{"type":"Polygon","coordinates":"abc"}'), []);
+prova('poligono con meno di 4 punti scartato', geojson_polygons('{"type":"Polygon","coordinates":[[[1,2],[3,4]]]}'), []);
+prova('poligono buono tenuto', count(geojson_polygons('{"type":"Polygon","coordinates":[[[11,41],[13,41],[13,43],[11,41]]]}')), 1);
+$ora = time();
+prova('sessione recente valida', sessione_valida(['creata' => $ora - 86400, 'ultima' => $ora - 60], $ora));
+prova('sessione ferma da 13 ore scaduta', sessione_valida(['creata' => $ora - 86400, 'ultima' => $ora - 46800], $ora), false);
+prova('sessione di 31 giorni scaduta', sessione_valida(['creata' => $ora - 31 * 86400, 'ultima' => $ora - 60], $ora), false);
+$t0 = microtime(true); $im = imagecreatetruecolor(400, 60); ci_testo($im, 'sans', 10, 0, 20, '#ffffff', str_repeat('W', 8000), 200);
+prova('testo di 8.000 caratteri in meno di un secondo', microtime(true) - $t0 < 1);
+
+// contatori: 8 processi insieme, 100 richieste l'uno, tetto 50
+$cmd = PHP_BINARY . ' -r ' . escapeshellarg("require '$radice/percorsi.php'; \$k = 0; for (\$i = 0; \$i < 100; \$i++) \$k += contatore_sotto('$tmp/ram/prova', 50) ? 1 : 0; echo \$k;");
+$p = []; $tot = 0;
+for ($i = 0; $i < 8; $i++) { $p[$i] = popen($cmd, 'r'); } foreach ($p as $h) { $tot += (int)stream_get_contents($h); pclose($h); }
+prova('contatore atomico: passano esattamente 50', $tot, 50);
+
+// --- regole: vince la piu' recente
+$db->exec("CREATE TABLE IF NOT EXISTS row_rules (id INTEGER PRIMARY KEY AUTOINCREMENT, field TEXT, pattern TEXT, bg_color TEXT, bold INTEGER)");
+$db->exec("INSERT INTO row_rules (field, pattern, bg_color, bold) VALUES ('hex','33','#111111',0), ('hex','33','#222222',0)");
+foreach (['note_rules (id INTEGER PRIMARY KEY, field TEXT, pattern TEXT, note TEXT)', 'marker_rules (id INTEGER PRIMARY KEY, field TEXT, pattern TEXT, emoji TEXT)', 'markers (hex TEXT PRIMARY KEY, emoji TEXT)',
+          'favorites (hex TEXT PRIMARY KEY, note TEXT, created_at TEXT)', 'notes (hex TEXT PRIMARY KEY, note TEXT)',
+          'manual_overrides (hex TEXT PRIMARY KEY, reg TEXT, callsign TEXT, model_t TEXT, updated_at TEXT)'] as $s) $db->exec("CREATE TABLE IF NOT EXISTS $s");
+exec('cd ' . escapeshellarg($radice) . ' && ' . PHP_BINARY . ' update_rarity.php 2>&1', $o2, $rc); prova('rarita\' calcolata', $rc, 0);
+$db->exec("INSERT INTO manual_overrides (hex, reg, callsign) VALUES ('33fffb','GIUSTA',NULL), ('33ffea',NULL,'CORRETTO')");
+$t = table_load($db, table_params([]));
+prova('regole di riga: la piu\' recente per prima', $t['rowRules'][0]['bg_color'] ?? null, '#222222');
+$cs = array_column(array_filter($t['rows'], fn($r) => $r['hex'] === '33ffea'), 'callsign'); sort($cs);
+prova('il nominativo corretto non schiaccia le altre identita\'', $cs, ['IAM1', 'IAM2']);
+$c2 = new SQLite3("$tmp/dati/events.db", SQLITE3_OPEN_READONLY); ambito_contatti($c2, 'mil');
+prova('le correzioni valgono nelle viste di mappa e statistiche', $c2->querySingle("SELECT reg FROM aircraft WHERE hex='33fffb'"), 'GIUSTA');
+prova('... e negli eventi del Diario', $c2->querySingle("SELECT reg FROM events WHERE hex='33fffb'"), 'GIUSTA');
+
+// --- Diario: un giorno chiuso tiene i suoi rari
+$dg = diary_build_digest(new SQLite3("$tmp/dati/events.db"), $ieri); $dg['rare_contacts'] = [['hex' => 'aaaaaa']];
+diary_store_digest($db, $ieri, $dg); $dg['rare_contacts'] = []; diary_store_digest($db, $ieri, $dg);
+prova('rigenerare un giorno chiuso non cambia i rari', json_decode(diary_get($db, $ieri)['digest_json'], true)['rare_contacts'], [['hex' => 'aaaaaa']]);
+
+// --- alert: segno sull'ora, non sul rowid
+$auth = get_auth_db();
+$auth->exec("INSERT INTO users (username, password_hash, role) VALUES ('capo', '" . password_hash('prova-prova-1', PASSWORD_BCRYPT, ['cost' => 12]) . "', 'admin'), ('collab', '" . password_hash('prova-prova-2', PASSWORD_BCRYPT, ['cost' => 12]) . "', 'collaboratore')");
+$scan = fn() => exec('cd ' . escapeshellarg($radice) . ' && ' . PHP_BINARY . ' alert_scan.php 2>&1');
+$scan();
+$db->exec("DELETE FROM events WHERE rowid = (SELECT MAX(rowid) FROM events)");
+$db->exec("INSERT INTO events (first_seen_utc, hex, callsign, squawk) VALUES ('" . gmdate('Y-m-d H:i:s') . " UTC', '33ffea', 'IAM2', '7700')");
+$scan();
+prova('dopo una cancellazione il 7700 avvisa ancora', (int)$auth->querySingle("SELECT COUNT(*) FROM alerts WHERE alert_type = 'emergency_squawk'"), 1);
+$scan(); prova('... e una volta sola', (int)$auth->querySingle("SELECT COUNT(*) FROM alerts WHERE alert_type = 'emergency_squawk'"), 1);
+$auth->exec("INSERT INTO alerts (alert_type, title) VALUES ('new_request', 'Segreto di chi scrive')");
+
+// --- pagine, via HTTP
+$porta = random_int(20000, 40000);
+file_put_contents("$tmp/dati/base_url", 'https://esempio.test/milair/');
+$server = proc_open([PHP_BINARY, '-d', 'display_errors=0', '-d', 'log_errors=1', '-d', "error_log=$tmp/err.log", '-S', "127.0.0.1:$porta", '-t', $radice], [1 => ['file', '/dev/null', 'w'], 2 => ['file', '/dev/null', 'w']], $tubi);
+usleep(700000);
+function http(string $u, string $jar = '', ?array $post = null, array $h = []): array {
+    global $porta; $c = curl_init("http://127.0.0.1:$porta/$u");
+    curl_setopt_array($c, [CURLOPT_RETURNTRANSFER => true, CURLOPT_HTTPHEADER => $h, CURLOPT_TIMEOUT => 60]);
+    if ($jar) curl_setopt_array($c, [CURLOPT_COOKIE => (string)@file_get_contents($jar), CURLOPT_HEADERFUNCTION => function ($c, $r) use ($jar) {
+        if (preg_match('/^Set-Cookie: (MILAIRSESSID=[^;]+)/i', $r, $m)) file_put_contents($jar, $m[1]); return strlen($r); }]);
+    if ($post) curl_setopt($c, CURLOPT_POSTFIELDS, http_build_query($post));
+    $b = curl_exec($c); return [curl_getinfo($c, CURLINFO_RESPONSE_CODE), (string)$b];
+}
+function entra(string $u, string $p, string $jar): void {
+    [, $b] = http('login.php', $jar); preg_match('/name="csrf_token" value="([^"]+)"/', $b, $m);
+    prova("accesso di $u", http('login.php', $jar, ['csrf_token' => $m[1] ?? '', 'username' => $u, 'password' => $p])[0], 302);
+}
+foreach (['index.php', 'map.php', 'heatmap.php', 'stats.php', 'schemi.php', 'diary.php', 'favorites.php', 'metodo.php', 'richieste.php', 'scheda.php?hex=33ffea',
+          'index.php?hex[]=1', 'index.php?date_from[]=1', 'heatmap.php?hex[]=1', 'diary.php?day[]=1', "diary.php?p=2"] as $u) prova("$u risponde", http($u)[0], 200);
+foreach (['track.php', 'scheda.php'] as $u) prova("$u con un array: 400, non 500", http("$u?hex[]=1")[0], 400);
+prova('messaggio inventato nel Diario non mostrato', str_contains(strip_tags(http('diary.php?m=SitoTrasferito')[1]), 'SitoTrasferito'), false);
+$b = http('condividi.php/it/30/33ffea', '', null, ['Host: sito-falso.example'])[1];
+prova('l\'Host del visitatore non entra nei link', !str_contains($b, 'sito-falso') && str_contains($b, 'https://esempio.test/milair/condividi.php'));
+prova('immagine di un periodo inesistente: 404', http('diario_immagine.php/it/2031-01-01.png')[0], 404);
+entra('capo', 'prova-prova-1', "$tmp/a"); entra('collab', 'prova-prova-2', "$tmp/c");
+foreach (["alerts.php?date_from=$ieri", "alerts.php?date_from=$ieri&date_to=$ieri&sort=hex", 'alerts.php?search=%25', 'alerts.php?type[]=x', 'rules.php'] as $u) prova("$u risponde", http($u, "$tmp/a")[0], 200);
+prova('l\'admin vede le richieste di accesso', str_contains(http('alerts.php', "$tmp/a")[1], 'Segreto di chi scrive'));
+prova('il collaboratore no', str_contains(http('alerts.php', "$tmp/c")[1] . http('index.php', "$tmp/c")[1], 'Segreto di chi scrive'), false);
+prova('nessun rimando a news_article.php', (bool)preg_match('/news_article/', file_get_contents("$radice/alerts.php")), false);
+prova('Metodo e fonti non cita piu\' jsDelivr', str_contains(http('metodo.php')[1], 'jsDelivr'), false);
+$err = array_unique(preg_grep('/PHP (Fatal|Warning|Deprecated)/', @file("$tmp/err.log") ?: []));
+prova('nessun errore PHP nelle pagine', array_values(array_map(fn($x) => substr(trim($x), 0, 220), $err)), []);
+echo "\n$n prove, $ko rotte\n";
+exit($ko ? 1 : 0);

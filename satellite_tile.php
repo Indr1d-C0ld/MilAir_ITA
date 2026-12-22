@@ -4,13 +4,14 @@ require_once __DIR__ . '/percorsi.php';
 // Gestisce OAuth2 (client_credentials) e mette in cache su disco: le immagini
 // satellitari non cambiano nel giro di poche ore (rivisitazione Sentinel-2 ~5 giorni),
 // quindi cache aggressiva per contenere le chiamate a pagamento/a quota.
+if (!is_file(__DIR__ . '/map_secrets.php')) { http_response_code(503); exit; }   // livello non configurato
 require __DIR__ . '/map_secrets.php';
 
 $z = (int)($_GET['z'] ?? -1);
 $x = (int)($_GET['x'] ?? -1);
 $y = (int)($_GET['y'] ?? -1);
 // Zoom limitato: oltre serve troppe chiamate Process API per area coperta
-if ($z < 4 || $z > 16 || $x < 0 || $y < 0) {
+if ($z < 4 || $z > 16 || $x < 0 || $y < 0 || $x >= 2 ** $z || $y >= 2 ** $z) {   // fuori dalla griglia: niente quota ne' cache
     http_response_code(400);
     exit;
 }
@@ -94,12 +95,11 @@ if (!tile_rate_ok('satellite', 500)) {
  * ripetute nel progetto: nessun include condiviso fra i due proxy.
  */
 function tile_rate_ok(string $bucket, int $maxPerHour): bool {
-    $ip = $_SERVER['REMOTE_ADDR'] ?? 'unknown';
     $dir = MILAIR_RAM . '/cache/ratelimit';
     if (!is_dir($dir) && !@mkdir($dir, 0775, true)) {
         return true; // in caso di problemi sul filesystem non blocchiamo il servizio
     }
-    $slot = $bucket . '_' . date('YmdH') . '_' . hash('sha256', $ip);
+    $slot = $bucket . '_' . date('YmdH') . '_' . chiave_visitatore();
     $file = "$dir/$slot";
 
     if (random_int(1, 200) === 1) {
@@ -110,12 +110,7 @@ function tile_rate_ok(string $bucket, int $maxPerHour): bool {
         }
     }
 
-    $n = (int) @file_get_contents($file);
-    if ($n >= $maxPerHour) {
-        return false;
-    }
-    @file_put_contents($file, (string) ($n + 1), LOCK_EX);
-    return true;
+    return contatore_sotto($file, $maxPerHour);
 }
 
 /**
@@ -203,7 +198,7 @@ $ctx = stream_context_create(['http' => [
 ]]);
 $img = @file_get_contents('https://sh.dataspace.copernicus.eu/api/v1/process', false, $ctx);
 
-if ($img === false || strlen($img) < 200) {
+if ($img === false || !str_starts_with($img, "\xFF\xD8\xFF")) {   // solo un JPEG: un errore in JSON finiva in cache per un giorno
     if (file_exists($cacheFile)) { header('Content-Type: image/jpeg'); readfile($cacheFile); exit; }
     http_response_code(502);
     exit;

@@ -25,6 +25,7 @@ function formatDateIt($utcString) {
 // Regole personalizzate per la nazionalità (stesse usate in index.php)
 $customRules = loadCountryRules($db); // geo_lib.php: unica fonte, ordine = precedenza
 
+vista_corretta($db, 'aircraft');   // con le correzioni manuali
 // Legge tutti i marker (limitati a 5000 per performance)
 $colInteresse = interesse_disponibile($db) ? 'a.interest' : 'NULL';
 $colPrua = colonna_disponibile($db, 'aircraft', 'track') ? 'a.track' : 'NULL';
@@ -34,7 +35,8 @@ $colPrua = colonna_disponibile($db, 'aircraft', 'track') ? 'a.track' : 'NULL';
 $vive = is_file(POSIZIONI_VIVE_PATH) ? json_decode((string)@file_get_contents(POSIZIONI_VIVE_PATH), true) : null;
 $posVive = (is_array($vive) && time() - (int)($vive['agg'] ?? 0) < 300 && is_array($vive['pos'] ?? null)) ? $vive['pos'] : [];
 $res = $db->query("SELECT a.hex, a.callsign, a.reg, a.model_t, a.lat, a.lon, a.alt_ft, a.gs_kt, a.squawk, a.last_seen_utc, a.ground,
-                          $colInteresse AS interest, $colPrua AS track, r.rarity AS rarity
+                          $colInteresse AS interest, $colPrua AS track, r.rarity AS rarity,
+                          (SELECT e.callsign IS NULL OR e.callsign = '' FROM main.events e WHERE e.first_seen_utc = a.last_seen_utc AND e.hex = a.hex) AS cs_vecchio
                    FROM aircraft a
                    LEFT JOIN rarity_cache r ON a.hex = r.hex
                    WHERE a.lat IS NOT NULL AND a.lon IS NOT NULL
@@ -424,6 +426,7 @@ if ($db->querySingle("SELECT name FROM sqlite_master WHERE type='table' AND name
 
     <?= lingua_script([
         'Immagini satellitari:',
+        'Ultimo nominativo noto: in questo contatto non lo trasmette',
         'massima', 'alta', 'media', 'bassa', 'minima', 'Fascia %s', 'Velivoli sulla cartina',
         "Rombo: volo d'interesse, non militare, seguito per scelta",
         'Cerchio tratteggiato: militare che è anche nella watchlist',
@@ -567,6 +570,7 @@ if ($db->querySingle("SELECT name FROM sqlite_master WHERE type='table' AND name
         }
         let layerGroup = L.layerGroup().addTo(map);
         let trackLayerGroup = L.layerGroup().addTo(map);
+        let focusAperto = false;
         const focusHex = <?= json_script(is_string($_GET['focus'] ?? null) && preg_match('/^[0-9a-f]{6}$/i', $_GET['focus']) ? strtolower($_GET['focus']) : '') ?>;
 
         // ---------------- Layer NOTAM (aree geografiche) ----------------
@@ -775,16 +779,19 @@ if ($db->querySingle("SELECT name FROM sqlite_master WHERE type='table' AND name
         // Mezzanotte di oggi in ora italiana, qualunque sia il fuso del browser: il
         // pulsante "Oggi" copre il giorno di calendario, come nella tabella (prima
         // erano le ultime 24 ore, quindi anche mezza giornata di ieri).
-        function romeMidnight() {
-            const now = new Date();
+        function scartoRoma(istante) {            // ora italiana meno UTC, in ms, in quell'istante
             const p = {};
             new Intl.DateTimeFormat('en-GB', {
                 timeZone: 'Europe/Rome', year: 'numeric', month: '2-digit', day: '2-digit',
                 hour: '2-digit', minute: '2-digit', second: '2-digit', hourCycle: 'h23'
-            }).formatToParts(now).forEach(x => { p[x.type] = x.value; });
-            const romeWall = Date.UTC(+p.year, +p.month - 1, +p.day, +p.hour, +p.minute, +p.second);
-            const offset = romeWall - Math.floor(now.getTime() / 1000) * 1000;
-            return new Date(Date.UTC(+p.year, +p.month - 1, +p.day) - offset);
+            }).formatToParts(istante).forEach(x => { p[x.type] = +x.value; });
+            return Date.UTC(p.year, p.month - 1, p.day, p.hour, p.minute, p.second) - Math.floor(istante.getTime() / 1000) * 1000;
+        }
+        function romeMidnight(now = new Date()) {
+            const muro = new Date(now.getTime() + scartoRoma(now));
+            const zero = Date.UTC(muro.getUTCFullYear(), muro.getUTCMonth(), muro.getUTCDate());
+            // lo scarto di mezzanotte, non quello di adesso: nei due giorni del cambio d'ora sono diversi
+            return new Date(zero - scartoRoma(new Date(zero - scartoRoma(now))));
         }
         let todayMode = false; // attivato dal pulsante "Oggi", annullato da slider/unità
 
@@ -969,7 +976,7 @@ if ($db->querySingle("SELECT name FROM sqlite_master WHERE type='table' AND name
 
             filtered.forEach(m => {
                 const popupContent = `
-                    <b>${esc(m.callsign || tr('N/D'))}</b>${m.interest ? badgeLista(m.interest, m.lista, false, tr("Volo d'interesse, non militare per adsb.fi")) : ''}${m.wl ? badgeLista(m.wl.lista, m.wl.nome, true) + `<br><small>${esc(m.wl.perche)}</small>` : ''}<br>
+                    <b>${esc(m.callsign || tr('N/D'))}</b>${m.callsign && +m.cs_vecchio ? ` <small title="${esc(tr('Ultimo nominativo noto: in questo contatto non lo trasmette'))}">≈</small>` : ''}${m.interest ? badgeLista(m.interest, m.lista, false, tr("Volo d'interesse, non militare per adsb.fi")) : ''}${m.wl ? badgeLista(m.wl.lista, m.wl.nome, true) + `<br><small>${esc(m.wl.perche)}</small>` : ''}<br>
                     ${m.silhouette ? `<img src="${esc(m.silhouette)}" style="height:20px;vertical-align:middle;"><br>` : ''}
                     HEX: <a href="${esc(m.hex_url)}" target="_blank" rel="noopener">${esc(m.hex)}</a><br>
                     ${tr('Naz:')} ${esc(m.country_flag)} ${esc(m.country || '-')}<br>
@@ -993,7 +1000,8 @@ if ($db->querySingle("SELECT name FROM sqlite_master WHERE type='table' AND name
                 }).bindPopup(popupContent);
                 layerGroup.addLayer(marker);
 
-                if (focusHex && m.hex.toUpperCase() === focusHex.toUpperCase()) {
+                if (focusHex && !focusAperto && m.hex.toUpperCase() === focusHex.toUpperCase()) {
+                    focusAperto = true;      // una volta sola: si riapriva a ogni cambio di periodo o colore
                     marker.openPopup();
                 }
             });

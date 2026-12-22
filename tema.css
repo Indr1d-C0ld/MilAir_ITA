@@ -544,3 +544,6 @@ input[type="checkbox"]:focus-visible, input[type="radio"]:focus-visible, input[t
     img { max-width: 100% !important; }
     .riquadro, .stats-card, .record-card { border: 1px solid #bbb !important; break-inside: avoid; }
 }
+
+/* Telefono: la tendina delle notifiche usciva dallo schermo per 213 px su 260 */
+@media (max-width: 760px) { .alert-dropdown { position: fixed; left: 8px; right: 8px; top: 60px; width: auto; max-width: none; } }

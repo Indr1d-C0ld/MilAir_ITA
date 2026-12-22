@@ -239,6 +239,8 @@ def fetch_zone(zone: List[Tuple[float, float, int]]) -> List[dict]:
 # --- Regole d'interesse: lo stesso confronto di patternMatch() in geo_lib.php ---
 
 def range_match(value: str, low: str, high: str) -> bool:
+    if not value:
+        return False                        # come in PHP: un campo vuoto non sta in nessun intervallo
     low, high = low.strip().rstrip("*").upper(), high.strip().rstrip("*").upper()
     if not low or not high:
         return False
@@ -475,7 +477,8 @@ def aree_sorvegliate(conn: sqlite3.Connection) -> List[Tuple[int, str, list]]:
         for pid, nome, geojson in conn.execute("SELECT id, name, geojson FROM geo_profiles WHERE alert = 1"):
             try:
                 poligoni = poligoni_geojson(json.loads(geojson))
-            except (ValueError, TypeError):
+            except Exception as e:          # un profilo malformato non ferma la raccolta
+                print(f"[WARN] profilo geografico {pid} ignorato: {e}", file=sys.stderr, flush=True)
                 continue
             if poligoni:
                 aree.append((pid, nome, poligoni))
@@ -538,7 +541,10 @@ def registra(conn: sqlite3.Connection, righe: List[dict]) -> int:
                                callsign=COALESCE(?, callsign), reg=COALESCE(?, reg), model_t=COALESCE(?, model_t),
                                lat=?, lon=?, alt_ft=?, gs_kt=?, squawk=?, ground=?,
                                category=COALESCE(?, category), interest=?, track=?
-                           WHERE hex=?""", (ts, 1 if giorno_nuovo else 0) + valori + (interesse, prua, hx))
+                           WHERE hex=?""" if hx not in HEX_CONDIVISI else
+                        # indirizzo condiviso: niente dati del velivolo di prima, sarebbe un altro
+                        """UPDATE aircraft SET last_seen_utc=?, seen_count=seen_count+?, callsign=?, reg=?, model_t=?,
+                               lat=?, lon=?, alt_ft=?, gs_kt=?, squawk=?, ground=?, category=?, interest=?, track=? WHERE hex=?""", (ts, 1 if giorno_nuovo else 0) + valori + (interesse, prua, hx))
         else:
             cur.execute("""INSERT INTO aircraft (hex, first_seen_utc, last_seen_utc, seen_count, max_consecutive_days,
                                callsign, reg, model_t, lat, lon, alt_ft, gs_kt, squawk, ground, category, interest, track)
@@ -915,10 +921,13 @@ class Tracce:
             if minuti > g["m"]:
                 self.durate.append((hx, g["q"], minuti))
 
-    def adotta(self, hx: str, punti: List[list], lista: Optional[str]) -> None:
+    def adotta(self, hx: str, punti: List[list], lista: Optional[str], schema: Optional[dict] = None,
+               quando: Optional[str] = None) -> None:
         """Comincia un volo da posizioni gia' raccolte; il suo schema e' gia' riconosciuto."""
         if hx not in self.vivi and punti:
             self.vivi[hx] = {"i": punti[0][0], "u": punti[-1][0], "int": lista, "p": list(punti), "s": ["giro"]}
+            if schema and quando:       # per la durata vera a volo finito, come gli altri schemi
+                self.vivi[hx]["g"] = {"q": quando, "lat": schema["lat"], "lon": schema["lon"], "r": schema["raggio"], "m": schema["minuti"]}
 
     def aggiorna(self, adesso: float, aerei: Iterable["Aircraft"], dentro: set, aree: list = ()) -> None:
         self.rilevati = []
@@ -1162,11 +1171,12 @@ def ciclo(args, conn, polygons, zone, dopo, last_mil_alert, tracce):
         schemi_nuovi = False
         if tracce:
             # un volo riconosciuto adesso ha gia' un'ora di storia: la traccia parte da li'
+            quando = now_utc_str()
             for hx in in_cerchio:
                 if hx in dentro:
-                    tracce.adotta(hx, vigilanza.punti[hx][:-1], watchlist.gruppi.get("comportamento"))
+                    tracce.adotta(hx, vigilanza.punti[hx][:-1], watchlist.gruppi.get("comportamento"), in_cerchio[hx], quando)
             tracce.aggiorna(t0, aircraft, dentro, [] if args.no_schemi else aree_sorvegliate(conn))
-            tracce.rilevati += [{"quando": now_utc_str(), "hex": ac.hex, "callsign": ac.flight or None, "interest": ac.interest, **in_cerchio[ac.hex]}
+            tracce.rilevati += [{"quando": quando, "hex": ac.hex, "callsign": ac.flight or None, "interest": ac.interest, **in_cerchio[ac.hex]}
                                 for ac in aircraft if ac.hex in in_cerchio and ac.hex in dentro]
             if tracce.rilevati and not args.no_schemi:
                 try:

@@ -36,9 +36,10 @@ try {
 
     $numEvents = $db->querySingle("SELECT COUNT(*) FROM events");
     $numAircraft = $db->querySingle("SELECT COUNT(*) FROM aircraft");
-    $numIdentities = $db->querySingle("SELECT COUNT(*) FROM aircraft_identity");
-    $numActiveDays = $db->querySingle("SELECT COUNT(DISTINCT date) FROM daily_hex");
-    $numNotes = $db->querySingle("SELECT COUNT(*) FROM notes WHERE note IS NOT NULL AND note != ''");
+    // tutti i numeri nell'ambito scelto: prima identita', giorni, note e rarita' restavano sull'archivio intero
+    $numIdentities = $db->querySingle("SELECT COUNT(*) FROM aircraft_identity WHERE hex IN (SELECT hex FROM aircraft)");
+    $numActiveDays = $db->querySingle("SELECT COUNT(DISTINCT date) FROM daily_hex WHERE hex IN (SELECT hex FROM aircraft)");
+    $numNotes = $db->querySingle("SELECT COUNT(*) FROM notes WHERE note IS NOT NULL AND note != '' AND hex IN (SELECT hex FROM aircraft)");
 
     // Regole personalizzate di nazionalità (stessa fonte di index.php/map.php/rules.php)
     $customRules = loadCountryRules($db); // geo_lib.php: unica fonte, ordine = precedenza
@@ -62,7 +63,7 @@ try {
 
     // 3. Rarità
     $rarity = [];
-    $res = $db->query("SELECT rarity, COUNT(*) as cnt FROM rarity_cache GROUP BY rarity");
+    $res = $db->query("SELECT rarity, COUNT(*) as cnt FROM rarity_cache WHERE hex IN (SELECT hex FROM aircraft) GROUP BY rarity");
     while ($row = $res->fetchArray(SQLITE3_ASSOC)) $rarity[] = $row;
 
     // 4. Velocità media per modello

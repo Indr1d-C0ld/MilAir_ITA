@@ -48,12 +48,11 @@ function ps_file_cache(string $hex): string {
 
 /** Non piu' di PS_MAX_ORA richieste nuove all'ora verso l'API, chiunque le provochi. */
 function ps_sotto_il_limite(): bool {
-    $f = MILAIR_RAM . '/cache/planespotters/.ora-' . gmdate('YmdH');
-    $n = (int)@file_get_contents($f);
-    if ($n >= PS_MAX_ORA) return false;
-    if ($n === 0) foreach (glob(MILAIR_RAM . '/cache/planespotters/.ora-*') ?: [] as $vecchio) if ($vecchio !== $f) @unlink($vecchio);
-    @file_put_contents($f, (string)($n + 1), LOCK_EX);
-    return true;
+    $dir = MILAIR_RAM . '/cache/planespotters';
+    $ora = gmdate('YmdH');
+    if (random_int(1, 50) === 1) foreach (glob("$dir/.ora-*") ?: [] as $v) if (!str_contains($v, "-$ora")) @unlink($v);
+    // un visitatore da solo non esaurisce le richieste di tutti
+    return contatore_sotto("$dir/.ora-$ora-" . chiave_visitatore(), intdiv(PS_MAX_ORA, 2)) && contatore_sotto("$dir/.ora-$ora", PS_MAX_ORA);
 }
 
 /** Una richiesta a una delle due API: [stato HTTP, JSON decodificato o null]. */

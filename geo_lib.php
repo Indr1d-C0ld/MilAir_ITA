@@ -34,6 +34,7 @@ function patternMatch($value, $pattern) {
     $pattern = trim($pattern);
 
     if (preg_match('/^(\S+)\s+-\s+(\S+)$/', $pattern, $m)) {
+        if ($value === '') return false;   // un campo vuoto non sta in nessun intervallo
         return rangeMatch($value, $m[1], $m[2]);
     }
 
@@ -250,12 +251,12 @@ function getCountryCode($hex, $reg, $callsign, $customRules = []) {
 function loadCountryRules(SQLite3 $db): array {
     $rules = [];
     try {
-        $res = $db->query("SELECT field, pattern, country_code FROM country_rules ORDER BY id DESC");
-        while ($r = $res->fetchArray(SQLITE3_ASSOC)) {
+        $res = @$db->query("SELECT field, pattern, country_code FROM country_rules ORDER BY id DESC");
+        while ($res && ($r = $res->fetchArray(SQLITE3_ASSOC))) {
             $rules[] = $r;
         }
-        $res->finalize();
-    } catch (Exception $e) {
+        if ($res) $res->finalize();
+    } catch (Throwable $e) {
         // Tabella assente (deploy nuovo, rules.php mai aperta): si ripiega sui
         // prefissi predefiniti, senza interrompere la pagina.
     }
@@ -492,8 +493,28 @@ function interesse_disponibile(SQLite3 $db): bool {
  * lettura) e non hanno rowid: non usarle dove serve (alert_scan.php).
  */
 function ambito_contatti(SQLite3 $db, string $tipo): void {
-    if ($tipo === '' || !interesse_disponibile($db)) return;
-    $cond = $tipo === 'int' ? 'interest IS NOT NULL' : 'interest IS NULL';
-    $db->exec("CREATE TEMP VIEW IF NOT EXISTS events AS SELECT * FROM main.events WHERE $cond");
-    $db->exec("CREATE TEMP VIEW IF NOT EXISTS aircraft AS SELECT * FROM main.aircraft WHERE $cond");
+    $cond = $tipo === '' || !interesse_disponibile($db) ? '1' : ($tipo === 'int' ? 't.interest IS NOT NULL' : 't.interest IS NULL');
+    foreach (['events', 'aircraft'] as $tabella) vista_corretta($db, $tabella, $cond);
+}
+
+/**
+ * La vista temporanea di una tabella con le correzioni manuali dell'analista gia' applicate:
+ * mappa, statistiche, Diario, rarita' e preferiti vedono le stesse marche, lo stesso modello e
+ * lo stesso nominativo della tabella (prima ognuno mostrava il dato grezzo). Il nominativo
+ * corretto riempie i contatti che non ne hanno, o quelli di un velivolo con un'identita' sola.
+ */
+function vista_corretta(SQLite3 $db, string $tabella, string $cond = '1'): void {
+    $ci = (bool)$db->querySingle("SELECT 1 FROM main.sqlite_master WHERE type = 'table' AND name = 'manual_overrides'");
+    if ($cond === '1' && !$ci) return;
+    $col = [];
+    $r = $db->query("PRAGMA main.table_info($tabella)");
+    while ($c = $r->fetchArray(SQLITE3_ASSOC)) {
+        $n = $c['name'];
+        if ($ci && in_array($n, ['reg', 'model_t'], true)) $col[] = "COALESCE(NULLIF(m.$n, ''), t.$n) AS $n";
+        elseif ($ci && $n === 'callsign') $col[] = "CASE WHEN COALESCE(m.callsign, '') != '' AND (COALESCE(t.callsign, '') = ''
+            OR (SELECT COUNT(*) FROM main.aircraft_identity i WHERE i.hex = t.hex) <= 1) THEN m.callsign ELSE t.callsign END AS callsign";
+        else $col[] = "t.$n AS $n";
+    }
+    $db->exec("CREATE TEMP VIEW IF NOT EXISTS $tabella AS SELECT " . implode(', ', $col) . " FROM main.$tabella t"
+        . ($ci ? ' LEFT JOIN main.manual_overrides m ON m.hex = t.hex' : '') . " WHERE $cond");
 }

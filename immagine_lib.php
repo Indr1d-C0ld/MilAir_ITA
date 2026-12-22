@@ -21,15 +21,17 @@ const CI_CARATTERI = [
 
 function ci_esci(int $codice): never { http_response_code($codice); header('Cache-Control: no-store'); exit; }
 
-/** Un contatore orario in RAM: false se il tetto e' raggiunto. */
+const CI_MAX_NUOVE_IP = 40;                           // ... e per visitatore: uno solo non esaurisce il tetto comune
+
+/** Un contatore orario in RAM: false se il tetto comune, o quello del visitatore, e' raggiunto. */
 function ci_conta(string $nome, int $max, int $quanti = 1): bool {
-    $f = MILAIR_RAM . "/cache/condividi/.$nome-" . gmdate('YmdH');
-    $n = (int)@file_get_contents($f);
-    if ($n + $quanti > $max) return false;
-    if ($n === 0) foreach (glob(MILAIR_RAM . "/cache/condividi/.$nome-*") ?: [] as $v) if ($v !== $f) @unlink($v);
-    @file_put_contents($f, (string)($n + $quanti), LOCK_EX);
-    return true;
+    $dir = MILAIR_RAM . '/cache/condividi';
+    $ora = gmdate('YmdH');
+    if (random_int(1, 50) === 1) foreach (glob("$dir/.*-20*") ?: [] as $v) if (!str_contains($v, "-$ora")) @unlink($v);
+    if ($nome === 'nuove' && !contatore_sotto("$dir/.nuove-ip-$ora-" . chiave_visitatore(), CI_MAX_NUOVE_IP)) return false;
+    return contatore_sotto("$dir/.$nome-$ora", $max, $quanti);
 }
+
 /**
  * Toglie dalla cache le immagini finite scadute: prima non le cancellava nessuno e,
  * al ritmo consentito, crescevano di centinaia di MB al giorno in RAM. Gira una
@@ -64,9 +66,14 @@ function ci_testo($im, string $font, float $corpo, int $x, int $y, string $color
     $f = ci_font($font);
     if (!$f) { imagestring($im, 3, $x, $y - 12, $s, ci_colore($im, $colore)); return strlen($s) * 7; }
     $largo = fn($t) => (int)(imagettfbbox($corpo, 0, $f, $t)[2] ?? 0);
-    if ($max > 0 && $largo($s) > $max) {
-        while (mb_strlen($s) > 1 && $largo($s . '…') > $max) $s = mb_substr($s, 0, -1);
-        $s = rtrim($s) . '…';
+    if ($max > 0 && (mb_strlen($s) > 400 || $largo($s) > $max)) {
+        // ricerca binaria: un carattere alla volta, 8.000 caratteri costavano 118 secondi
+        $a = 0; $b = min(400, mb_strlen($s));
+        while ($a < $b) {
+            $m = intdiv($a + $b + 1, 2);
+            if ($largo(mb_substr($s, 0, $m) . '…') <= $max) $a = $m; else $b = $m - 1;
+        }
+        $s = rtrim(mb_substr($s, 0, max(1, $a))) . '…';
     }
     imagettftext($im, $corpo, 0, $x, $y, ci_colore($im, $colore), $f, $s);
     return $largo($s);

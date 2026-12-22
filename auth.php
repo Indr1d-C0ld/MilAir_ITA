@@ -223,15 +223,32 @@ function avvia_sessione(): void {
     session_name(MILAIR_SESSIONE);
     session_set_cookie_params([
         'lifetime' => 0,
-        'path' => '/',
+        // solo la cartella di MilAir: con '/' il cookie arrivava a tutte le app dell'host
+        'path' => rtrim(str_replace('\\', '/', dirname($_SERVER['SCRIPT_NAME'] ?? '/')), '/') . '/',
         'secure' => true,   // il vhost forza HTTPS su tutto il sito
         'httponly' => true,
         'samesite' => 'Lax',
     ]);
     session_start();
+    // Scadenze certe: prima decideva la pulizia casuale di PHP (una richiesta su cento) e una
+    // sessione vecchia di giorni valeva ancora. 12 ore di inattivita', 30 giorni in tutto.
+    $ora = time();
+    if (!sessione_valida($_SESSION, $ora)) {
+        $_SESSION = [];
+        session_regenerate_id(true);
+    }
+    $_SESSION['creata'] ??= $ora;
+    $_SESSION['ultima'] = $ora;
     if (empty($_SESSION['csrf_token'])) {
         $_SESSION['csrf_token'] = bin2hex(random_bytes(32));
     }
+}
+
+const SESSIONE_INATTIVA = 43200;        // 12 ore
+const SESSIONE_MASSIMA = 30 * 86400;    // dal login, anche se l'app Android la tiene viva
+
+function sessione_valida(array $s, int $ora): bool {
+    return $ora - (int)($s['ultima'] ?? $ora) <= SESSIONE_INATTIVA && $ora - (int)($s['creata'] ?? $ora) <= SESSIONE_MASSIMA;
 }
 
 /**
@@ -411,6 +428,7 @@ function attempt_login(string $username, string $password): array {
         'pwfp' => password_fingerprint($row['password_hash']),
     ];
     $_SESSION['csrf_token'] = bin2hex(random_bytes(32));
+    $_SESSION['creata'] = time();
 
     $stmt = $db->prepare("UPDATE users SET last_login_at = CURRENT_TIMESTAMP, last_login_ip = ? WHERE id = ?");
     $stmt->bindValue(1, $ip);
@@ -975,12 +993,21 @@ function notifica_alert(int $id, string $type, ?string $hex, string $title, ?str
     }
 }
 
+function is_admin_corrente(): bool {
+    return current_role() === 'admin';
+}
+
+/** Condizione SQL: gli alert che l'utente corrente puo' vedere (le richieste di accesso solo l'admin). */
+function alert_visibili(): string {
+    return is_admin_corrente() ? '1=1' : "alert_type != 'new_request'";
+}
+
 function get_unread_alert_count(): int {
-    return (int)get_auth_db()->querySingle("SELECT COUNT(*) FROM alerts WHERE is_read = 0");
+    return (int)get_auth_db()->querySingle("SELECT COUNT(*) FROM alerts WHERE is_read = 0 AND " . alert_visibili());
 }
 
 function get_recent_alerts(int $limit = 8): array {
-    $stmt = get_auth_db()->prepare("SELECT * FROM alerts ORDER BY created_at DESC, id DESC LIMIT ?");
+    $stmt = get_auth_db()->prepare("SELECT * FROM alerts WHERE " . alert_visibili() . " ORDER BY created_at DESC, id DESC LIMIT ?");
     $stmt->bindValue(1, $limit, SQLITE3_INTEGER);
     $res = $stmt->execute();
     $rows = [];

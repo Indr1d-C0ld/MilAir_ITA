@@ -21,7 +21,7 @@ const SCHEDA_SQUAWK_EMERGENZA = [
     '7700' => 'Emergenza generale',
 ];
 
-$hex = strtolower(trim($_GET['hex'] ?? ''));
+$hex = strtolower(trim(get_testo('hex')));
 if (!preg_match('/^[0-9a-f]{6}$/', $hex)) {
     http_response_code(400);
     $hex = '';
@@ -82,7 +82,9 @@ if ($a) {
     // Correzioni manuali dell'analista: valgono qui come in tabella
     $corr = scheda_riga($db, "SELECT reg, callsign, model_t FROM manual_overrides WHERE hex = :hex", $hex);
     $corretto = false;
+    $piuIdentita = (int)(scheda_riga($db, "SELECT COUNT(*) AS n FROM aircraft_identity WHERE hex = :hex", $hex)['n'] ?? 0) > 1;
     foreach (['reg', 'callsign', 'model_t'] as $f) {
+        if ($f === 'callsign' && !empty($a['callsign']) && $piuIdentita) continue;   // come in tabella
         if (!empty($corr[$f])) { $a[$f] = $corr[$f]; $corretto = true; }
     }
 
@@ -271,6 +273,7 @@ $e = fn($s) => htmlspecialchars((string)$s);
     <div class="scheda-testa">
         <span class="hex"><?= $e(strtoupper($hex)) ?></span>
         <h2><?= $e($nome) ?></h2>
+        <?php if (!empty($a['callsign']) && empty($ultime[0]['callsign'])): ?><span title="<?= t('Ultimo nominativo noto: in questo contatto non lo trasmette') ?>" style="cursor:help">≈</span><?php endif; ?>
         <?= getFlagHtml($paese) ?>
         <?php if ($operatore): ?>
             <a href="index.php?<?= http_build_query(['operator' => $operatore]) ?>" title="<?= t("Tutti i contatti dell'operatore %s", $e($operatore)) ?>">
@@ -677,7 +680,7 @@ $e = fn($s) => htmlspecialchars((string)$s);
         ['condX', 'condTg'].forEach(id => $(id).addEventListener('click', async ev => {
             if (id === 'condX' && condXTesto) {   // testo troppo lungo per l'indirizzo: negli appunti lui
                 ev.preventDefault();
-                const w = window.open($(id).href, '_blank', 'noopener');
+                const w = window.open($(id).href, '_blank'); if (w) w.opener = null;   // con 'noopener' torna sempre null: «finestra bloccata» era falso
                 await copia(condXTesto, 'Testo copiato: incollalo nel post, poi aggiungi l\'immagine con «Copia immagine»');
                 if (w === null) $('condEsito').textContent += ' ' + tr('Il browser ha bloccato la nuova finestra: riprova il pulsante');
                 return;
@@ -685,7 +688,7 @@ $e = fn($s) => htmlspecialchars((string)$s);
             if (!puoCopiareImmagini || !condBlob) return;   // si apre il post come sempre
             ev.preventDefault();
             const href = $(id).href, copiata = await copiaImmagine();
-            const w = window.open(href, '_blank', 'noopener');
+            const w = window.open(href, '_blank'); if (w) w.opener = null;
             $('condEsito').textContent = (copiata ? tr('Immagine copiata: nel post incollala con Ctrl+V (o «Incolla» sul telefono)') : '')
                 + (w === null ? ' ' + tr('Il browser ha bloccato la nuova finestra: riprova il pulsante') : '');
         }));

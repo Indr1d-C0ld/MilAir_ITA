@@ -16,8 +16,8 @@ $db->busyTimeout(5000);
 diary_ensure_schema($db);
 
 $is_admin = (current_role() === 'admin');
-$msg = (string) ($_GET['m'] ?? '');
-$err = (string) ($_GET['e'] ?? '');
+$msg = $is_admin ? get_testo('m') : '';   // solo per l'admin: un link poteva mostrare a chiunque un messaggio inventato
+$err = $is_admin ? get_testo('e') : '';
 
 // --- Azioni admin (POST) ---------------------------------------------------
 if (($_SERVER['REQUEST_METHOD'] ?? 'GET') === 'POST') {
@@ -113,7 +113,7 @@ if (($_SERVER['REQUEST_METHOD'] ?? 'GET') === 'POST') {
     exit;
 }
 
-$day = (string) ($_GET['day'] ?? '');
+$day = get_testo('day');
 $detail = diary_valid_day($day);
 
 // --- Recupero dati -----------------------------------------------------------
@@ -123,9 +123,8 @@ $forbidden = false;
 
 if ($detail) {
     if ($is_admin) {
-        $refresh = isset($_GET['refresh']);
         try {
-            $row = diary_ensure_day($db, $day, $refresh);
+            $row = diary_ensure_day($db, $day)   /* rigenerare e' un'azione: solo col pulsante (POST) */;
         } catch (Throwable $e) {
             error_log('diary.php ensure: ' . $e->getMessage());
             $err = $err ?: 'Impossibile calcolare la sintesi del giorno.';
@@ -143,7 +142,10 @@ if ($detail) {
     }
 }
 
-$list = $detail ? [] : diary_recent($db, !$is_admin);
+$pagina = max(1, (int)get_testo('p', '1'));
+$list = $detail ? [] : diary_recent($db, !$is_admin, DIARY_LIST_MAX + 1, ($pagina - 1) * DIARY_LIST_MAX);
+$altre = count($list) > DIARY_LIST_MAX;
+if ($altre) array_pop($list);
 
 // --- Helper di rendering -------------------------------------------------------
 function d_h(?string $s): string { return htmlspecialchars((string) $s, ENT_QUOTES, 'UTF-8'); }
@@ -258,6 +260,12 @@ $page_title = $detail ? (t('Diario') . ' · ' . d_day_it($day)) : t('Diario di b
         </tbody>
     </table>
     </div>
+    <?php if ($pagina > 1 || $altre): ?>
+    <p>
+        <?php if ($pagina > 1): ?><a class="btn" href="diary.php<?= $pagina > 2 ? '?p=' . ($pagina - 1) : '' ?>">← <?= t('Voci più recenti') ?></a><?php endif; ?>
+        <?php if ($altre): ?><a class="btn" href="diary.php?p=<?= $pagina + 1 ?>"><?= t('Voci più vecchie') ?> →</a><?php endif; ?>
+    </p>
+    <?php endif; ?>
     <?php endif; ?>
 
 <?php elseif ($forbidden): /* ============ 404 voce non pubblica ============ */ ?>
@@ -347,7 +355,7 @@ $page_title = $detail ? (t('Diario') . ' · ' . d_day_it($day)) : t('Diario di b
     <div class="diary-narrative">
         <?php if ($is_admin && !$pub): ?><p class="ai-note" style="border:0;margin:0 0 8px;padding:0;"><strong><?= t('Anteprima bozza') ?></strong> <?= t('— non ancora visibile al pubblico.') ?></p><?php endif; ?>
         <?= diary_md_to_html($row['narrative_md']) ?>
-        <p class="ai-note"><?= t('Sintesi redatta con assistenza IA locale%s e rivista da un operatore. I dati di riferimento sono il digest qui sotto: verificare sempre sui contatti citati.', $row['narrative_model'] ? ' (' . d_h($row['narrative_model']) . ')' : '') ?><?= milair_en() ? ' The summary is written in Italian.' : '' ?></p>
+        <p class="ai-note"><?= t('Sintesi scritta da un modello IA locale%s, non necessariamente rivista. I dati di riferimento sono il digest qui sotto: verificare sempre sui contatti citati.', $row['narrative_model'] ? ' (' . d_h($row['narrative_model']) . ')' : '') ?><?= milair_en() ? ' The summary is written in Italian.' : '' ?></p>
     </div>
     <?php endif; ?>
 

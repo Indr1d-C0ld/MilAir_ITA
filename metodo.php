@@ -101,7 +101,7 @@ $en = milair_en();
         <li><strong>Cookie</strong>: solo tecnici. La sessione (<code>MILAIRSESSID</code>) nasce solo per chi accede o compila un modulo; <code>milair_lang</code> ricorda la lingua; <code>milair_js</code> serve alla verifica contro i programmi automatici. Nessun cookie di profilazione, nessuna statistica di terzi.</li>
         <li><strong>Registro del server</strong>: indirizzo IP e pagine richieste, per la sicurezza, conservati 14 giorni. I tentativi di accesso all'area riservata: 90 giorni.</li>
         <li><strong>Richieste</strong>: nome, email, messaggio e indirizzo IP servono solo a rispondere; si conservano al massimo un anno.</li>
-        <li><strong>Risorse di terzi</strong>: mappe (Esri), grafici (jsDelivr) e foto reali (Planespotters, Airport-Data) vengono caricati dal browser, che comunica a quei servizi l'indirizzo IP di chi visita.</li>
+        <li><strong>Risorse di terzi</strong>: mappe (Esri) e foto reali (Planespotters, Airport-Data) vengono caricati dal browser, che comunica a quei servizi l'indirizzo IP di chi visita.</li>
     </ul>
 <?php else: ?>
     <h1>Method and sources</h1>
@@ -174,7 +174,7 @@ $en = milair_en();
         <li><strong>Cookies</strong>: technical only. The session (<code>MILAIRSESSID</code>) is created only for those who log in or fill in a form; <code>milair_lang</code> remembers the language; <code>milair_js</code> is used by the check against automated programs. No profiling cookies, no third-party statistics.</li>
         <li><strong>Server log</strong>: IP address and requested pages, for security, kept for 14 days. Login attempts to the reserved area: 90 days.</li>
         <li><strong>Requests</strong>: name, email, message and IP address are used only to reply; they are kept for at most one year.</li>
-        <li><strong>Third-party resources</strong>: maps (Esri), charts (jsDelivr) and real photos (Planespotters, Airport-Data) are loaded by the browser, which tells those services the visitor's IP address.</li>
+        <li><strong>Third-party resources</strong>: maps (Esri) and real photos (Planespotters, Airport-Data) are loaded by the browser, which tells those services the visitor's IP address.</li>
     </ul>
 <?php endif; ?>
 </main>

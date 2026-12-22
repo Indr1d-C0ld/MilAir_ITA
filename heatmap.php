@@ -9,13 +9,13 @@ $db = new SQLite3($dbPath, SQLITE3_OPEN_READONLY);
 $db->busyTimeout(5000);
 
 // Heatmap opzionalmente filtrata su un singolo contatto (hex)
-$hexFilter = strtolower(trim($_GET['hex'] ?? ''));
+$hexFilter = strtolower(trim(get_testo('hex')));
 if (!preg_match('/^[0-9a-f]{6}$/', $hexFilter)) {
     $hexFilter = '';
 }
 
 if ($hexFilter !== '') {
-    $stmt = $db->prepare("SELECT lat, lon, first_seen_utc FROM events WHERE lat IS NOT NULL AND lon IS NOT NULL AND hex = :hex ORDER BY first_seen_utc DESC LIMIT 50000");
+    $stmt = $db->prepare("SELECT lat, lon, first_seen_utc FROM events WHERE lat IS NOT NULL AND lon IS NOT NULL AND hex = :hex ORDER BY first_seen_utc DESC LIMIT 200000");
     $stmt->bindValue(':hex', $hexFilter);
     $res = $stmt->execute();
 } else {
@@ -24,19 +24,13 @@ if ($hexFilter !== '') {
     // "Oggi/Settimana" della heatmap sarebbero rimasti vuoti.
     // `i` = posizione di un volo d'interesse (non militare): il filtro «Contatti» le separa
     $colI = interesse_disponibile($db) ? '(interest IS NOT NULL)' : '0';
-    $res = $db->query("SELECT lat, lon, first_seen_utc, $colI AS i FROM events WHERE lat IS NOT NULL AND lon IS NOT NULL ORDER BY first_seen_utc DESC LIMIT 50000");
+    $res = $db->query("SELECT lat, lon, first_seen_utc, $colI AS i FROM events WHERE lat IS NOT NULL AND lon IS NOT NULL ORDER BY first_seen_utc DESC LIMIT 200000");
 }
 
 $points = [];
 while ($row = $res->fetchArray(SQLITE3_ASSOC)) {
-    $points[] = [
-        'lat' => $row['lat'],
-        'lon' => $row['lon'],
-        'date' => $row['first_seen_utc'],
-        'i' => (int)($row['i'] ?? 0),
-        // Millisecondi per i filtri JS (new Date() non legge "... UTC" ovunque).
-        'ms' => (strtotime($row['first_seen_utc']) ?: 0) * 1000
-    ];
+    // [lat, lon, secondi, d'interesse]: array compatti, un terzo del peso di prima
+    $points[] = [round((float)$row['lat'], 4), round((float)$row['lon'], 4), strtotime($row['first_seen_utc']) ?: 0, (int)($row['i'] ?? 0)];
 }
 $pointsJson = json_script($points);
 
@@ -217,7 +211,7 @@ $pageTitle = $hexFilter !== '' ? 'Heatmap — HEX ' . strtoupper($hexFilter) : t
         }).addTo(map);
         window.addEventListener('load', () => map.invalidateSize());
 
-        const allPoints = <?= $pointsJson ?>;
+        const allPoints = <?= $pointsJson ?>.map(p => ({lat: p[0], lon: p[1], ms: p[2] * 1000, i: p[3]}));
         const isHexFiltered = <?= json_script($hexFilter !== '') ?>;
         let heatLayer = null;
         let hasFitBounds = false;
@@ -225,16 +219,19 @@ $pageTitle = $hexFilter !== '' ? 'Heatmap — HEX ' . strtoupper($hexFilter) : t
         // Mezzanotte di oggi in ora italiana, qualunque sia il fuso del browser: il
         // pulsante "Oggi" copre il giorno di calendario, come nella tabella (prima
         // erano le ultime 24 ore, quindi anche mezza giornata di ieri).
-        function romeMidnight() {
-            const now = new Date();
+        function scartoRoma(istante) {            // ora italiana meno UTC, in ms, in quell'istante
             const p = {};
             new Intl.DateTimeFormat('en-GB', {
                 timeZone: 'Europe/Rome', year: 'numeric', month: '2-digit', day: '2-digit',
                 hour: '2-digit', minute: '2-digit', second: '2-digit', hourCycle: 'h23'
-            }).formatToParts(now).forEach(x => { p[x.type] = x.value; });
-            const romeWall = Date.UTC(+p.year, +p.month - 1, +p.day, +p.hour, +p.minute, +p.second);
-            const offset = romeWall - Math.floor(now.getTime() / 1000) * 1000;
-            return new Date(Date.UTC(+p.year, +p.month - 1, +p.day) - offset);
+            }).formatToParts(istante).forEach(x => { p[x.type] = +x.value; });
+            return Date.UTC(p.year, p.month - 1, p.day, p.hour, p.minute, p.second) - Math.floor(istante.getTime() / 1000) * 1000;
+        }
+        function romeMidnight(now = new Date()) {
+            const muro = new Date(now.getTime() + scartoRoma(now));
+            const zero = Date.UTC(muro.getUTCFullYear(), muro.getUTCMonth(), muro.getUTCDate());
+            // lo scarto di mezzanotte, non quello di adesso: nei due giorni del cambio d'ora sono diversi
+            return new Date(zero - scartoRoma(new Date(zero - scartoRoma(now))));
         }
         let todayMode = false; // attivato dal pulsante "Oggi", annullato da slider/unità
 

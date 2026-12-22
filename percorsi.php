@@ -53,3 +53,51 @@ if (!function_exists('hex_condiviso')) {
 if (!defined('MILAIR_USER_AGENT')) {
     define('MILAIR_USER_AGENT', 'MilAirITA/1.0 (archivio OSINT; +https://github.com/Indr1d-C0ld/MilAir_ITA)');
 }
+
+/** Un parametro GET come testo: un array (?x[]=1) vale come assente, invece di fermare la pagina. */
+if (!function_exists('get_testo')) {
+    function get_testo(string $nome, string $altrimenti = ''): string {
+        return is_string($_GET[$nome] ?? null) ? $_GET[$nome] : $altrimenti;
+    }
+
+    /**
+     * Un contatore con un tetto, su file in RAM: true e +$quanti se ci sta. Lettura e scrittura
+     * sotto lo stesso lock: prima 8 processi insieme passavano 3.200 volte un limite di 500.
+     */
+    function contatore_sotto(string $file, int $max, int $quanti = 1): bool {
+        $dir = dirname($file);
+        if (!is_dir($dir)) @mkdir($dir, 0775, true);
+        $h = @fopen($file, 'c+');
+        if (!$h) return true;                       // disco in difficolta': il servizio non si ferma
+        flock($h, LOCK_EX);
+        $n = (int)stream_get_contents($h);
+        $ok = $n + $quanti <= $max;
+        if ($ok) { ftruncate($h, 0); rewind($h); fwrite($h, (string)($n + $quanti)); fflush($h); }
+        flock($h, LOCK_UN);
+        fclose($h);
+        return $ok;
+    }
+
+    /** Il visitatore come chiave dei limiti (mai l'indirizzo in chiaro); in IPv6 il /64. */
+    function chiave_visitatore(): string {
+        $ip = (string)($_SERVER['REMOTE_ADDR'] ?? 'cli');
+        if (str_contains($ip, ':') && ($b = @inet_pton($ip)) !== false && strlen($b) === 16) $ip = bin2hex(substr($b, 0, 8));
+        return substr(hash('sha256', $ip), 0, 24);
+    }
+
+    /**
+     * L'indirizzo pubblico della piattaforma, con la barra finale. Se c'e' MILAIR_DATI/base_url
+     * vale quello: l'intestazione Host la scrive chi visita, e finiva nei link e nelle immagini
+     * in cache mostrate a tutti.
+     */
+    function base_pubblica(): string {
+        static $b = null;
+        if ($b !== null) return $b;
+        $u = trim((string)@file_get_contents(MILAIR_DATI . '/base_url'));
+        if (preg_match('#^https?://[A-Za-z0-9.\-]+(:\d+)?(/[A-Za-z0-9._/\-]*)?$#', $u)) return $b = rtrim($u, '/') . '/';
+        $https = ($_SERVER['HTTPS'] ?? '') === 'on' || ($_SERVER['HTTP_X_FORWARDED_PROTO'] ?? '') === 'https' || ($_SERVER['SERVER_PORT'] ?? '') === '443';
+        $host = preg_replace('/[^A-Za-z0-9.\-:\[\]]/', '', (string)($_SERVER['HTTP_HOST'] ?? 'localhost'));
+        $dir = rtrim(str_replace('\\', '/', dirname((string)($_SERVER['SCRIPT_NAME'] ?? '/'))), '/');
+        return $b = ($https ? 'https' : 'http') . '://' . $host . $dir . '/';
+    }
+}

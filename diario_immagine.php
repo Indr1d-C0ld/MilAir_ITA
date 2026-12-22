@@ -26,6 +26,10 @@ $cartella = MILAIR_RAM . '/cache/condividi';
 @mkdir($cartella . '/tile', 0775, true);
 $fileCache = "$cartella/diario-$lingua-$tipo-$dal.png";
 if (is_file($fileCache) && time() - filemtime($fileCache) < DI_DURATA) ci_manda($fileCache, DI_DURATA);
+// Prima si controlla che il periodo esista, poi si conta: 150 date inventate bloccavano le
+// anteprime di tutti fino a fine ora
+if (!riepilogo_periodo($tipo, $dal)) ci_esci(404);
+if ($tipo === 'giorno' && !(int)(diary_get(riepilogo_db(), $dal)['published'] ?? 0)) ci_esci(404);
 if (!ci_conta('nuove', CI_MAX_NUOVE_ORA)) ci_esci(429);
 $r = riepilogo_dati($tipo, $dal);
 if (!$r) ci_esci(404);
@@ -159,7 +163,7 @@ if ($wl) {
         if (++$col === 2) { $col = 0; $y += 19; }
     }
 }
-$host = preg_replace('#^https?://#', '', rtrim((($_SERVER['HTTPS'] ?? '') === 'on' ? 'https' : 'http') . '://' . preg_replace('/[^A-Za-z0-9.\-:]/', '', (string)($_SERVER['HTTP_HOST'] ?? 'localhost')) . rtrim(dirname((string)($_SERVER['SCRIPT_NAME'] ?? '/')), '/'), '/'));
+$host = preg_replace('#^https?://#', '', rtrim(base_pubblica(), '/'));
 ci_testo($im, 'mono', 10.5, $L, CI_A - 16, '#5b6b7a', $host . ' · ' . t('dati ADS-B pubblici'), $max);
 
 imagepng($im, $fileCache . '.tmp', 6);

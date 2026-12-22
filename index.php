@@ -462,8 +462,8 @@ try {
                     <?php
                     $db2 = new SQLite3($dbPath, SQLITE3_OPEN_READONLY);
                     $db2->busyTimeout(5000);
-                    $res2 = $db2->query("SELECT id, name FROM geo_profiles ORDER BY name");
-                    while ($gp = $res2->fetchArray(SQLITE3_ASSOC)) {
+                    $res2 = @$db2->query("SELECT id, name FROM geo_profiles ORDER BY name");   // la tabella nasce con geofilter.php
+                    while ($res2 && ($gp = $res2->fetchArray(SQLITE3_ASSOC))) {
                         echo '<option value="' . $gp['id'] . '"' . ($geofilter == $gp['id'] ? ' selected' : '') . '>' . htmlspecialchars($gp['name']) . '</option>';
                     }
                     ?>
@@ -1033,7 +1033,9 @@ try {
             countdownEl.textContent = autoRefreshSecondsLeft > 0 ? '(' + autoRefreshSecondsLeft + 's)' : '';
         }, 1000);
         autoRefreshTimer = setInterval(function() {
-            if (isAnyOverlayOpen()) {
+            // mai mentre si scrive in un filtro (il testo si perdeva) ne' in una scheda nascosta
+            var f = document.activeElement;
+            if (isAnyOverlayOpen() || document.hidden || (f && /^(INPUT|SELECT|TEXTAREA)$/.test(f.tagName) && f.id !== 'autoRefreshSelect')) {
                 autoRefreshSecondsLeft = seconds; // rimanda finché il modale resta aperto
                 return;
             }
