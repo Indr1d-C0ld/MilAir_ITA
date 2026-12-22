@@ -1,0 +1,5 @@
+{
+  "ssh": "nome-del-server-in-ssh-config",
+  "cartella": "/var/www/html/milair_ita",
+  "modello": "gemma4:12b-it-qat"
+}

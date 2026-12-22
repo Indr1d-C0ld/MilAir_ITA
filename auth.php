@@ -589,6 +589,7 @@ const ICONE_MENU = [
     'stazione'   => '<path d="M12 10v11M8 21h8M12 10 7 3M12 10l5-7M7 3h10"/><path d="M4 8.5a9 9 0 0 1 0-5M20 8.5a9 9 0 0 0 0-5"/>',
     'gps'        => '<circle cx="12" cy="12" r="2"/><path d="M8.5 15.5a5 5 0 0 1 0-7M15.5 8.5a5 5 0 0 1 0 7M5.5 18.5a9.2 9.2 0 0 1 0-13M18.5 5.5a9.2 9.2 0 0 1 0 13"/>',
     'anomalie'   => '<circle cx="12" cy="12" r="9"/><path d="m15.5 8.5-2 5-5 2 2-5z"/>',
+    'analisi'    => '<path d="M4 5h16v11H9l-5 4z"/><path d="M8 9h8M8 12h5"/>',
     'favoriti'   => '<path d="m12 3.5 2.6 5.3 5.9.9-4.3 4.1 1 5.8L12 16.8l-5.2 2.8 1-5.8-4.3-4.1 5.9-.9z"/>',
     'richieste'  => '<rect x="3" y="5" width="18" height="14" rx="1.5"/><path d="m3.5 6.5 8.5 6 8.5-6"/>',
     'regole'     => '<path d="M4 6h9M17 6h3M4 12h3M11 12h9M4 18h11M19 18h1"/><circle cx="15" cy="6" r="2"/><circle cx="9" cy="12" r="2"/><circle cx="17" cy="18" r="2"/>',
@@ -656,6 +657,7 @@ function render_nav(string $current = ''): void {
     ];
     if ($user) {
         $links['anomalie.php']  = ['anomalie', t('Anomalie')];
+        $links['analisi.php']   = ['analisi', t('Analisi')];
         $links['rules.php']     = ['regole', t('Regole')];
         $links['geofilter.php'] = ['geofiltro', t('Filtro geografico')];
     } else {

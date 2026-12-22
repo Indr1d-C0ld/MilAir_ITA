@@ -32,7 +32,7 @@ $ev = function (string $hex, string $t, ?string $cs, string $reg = 'MM1', string
 };
 $ev('33ffea', "$ieri 09:00:00 UTC", 'IAM1'); $ev('33ffea', $quando, 'IAM2'); $ev('33fffb', $quando, 'TIGER1', 'SBAGLIATA', 'P180');
 
-require "$radice/percorsi.php"; require "$radice/escape_lib.php"; require "$radice/table_lib.php"; require "$radice/diary_lib.php"; require "$radice/immagine_lib.php"; require_once "$radice/auth.php"; require_once "$radice/anomalie_lib.php";
+require "$radice/percorsi.php"; require "$radice/escape_lib.php"; require "$radice/table_lib.php"; require "$radice/diary_lib.php"; require "$radice/immagine_lib.php"; require_once "$radice/auth.php"; require_once "$radice/anomalie_lib.php"; require_once "$radice/ia_lib.php"; require_once "$radice/ia_coda_lib.php";
 
 // --- funzioni
 prova('un campo vuoto non sta in un intervallo', patternMatch('', '0 - 9'), false);
@@ -194,6 +194,55 @@ $st('utenti'); prova('visibile agli utenti', [$vede("$tmp/c"), $vede('')[1]], [[
 $st('tutti'); prova('visibile a tutti', $vede(''), [200, true, true, true]);
 $st('altro'); prova('valore sconosciuto: vale admin', $vede("$tmp/c")[0], 404);
 $st(null); prova('tolta la configurazione, sparisce', $vede("$tmp/a"), [404, false, false, false]);
+// --- Copia per IA e analista locale
+$ia = function (array $p, string $jar = '') { [$c, $b] = http('ia_testo.php', $jar, $p); return [$c, json_decode($b, true)]; };
+[$c, $x] = $ia(['tipo' => 'scheda', 'hex' => '33ffea', 'giorni' => '30']);
+prova('copia per IA: la scheda, con fatti, limiti e regole', [$c, array_values(array_filter(['`33FFEA`', '## Fatti calcolati', 'IAM2', '## Limiti', '## Regole', 'https://adsb.fi'], fn($k) => !str_contains($x['testo'], $k)))], [200, []]);
+prova('i valori fuori elenco tornano a quelli di base', $ia(['tipo' => 'scheda', 'hex' => '33ffea', 'giorni' => '9999', 'domanda' => 'x', 'extra' => 'a,b'])[0], 200);
+prova('hex inesistente, tipo sconosciuto, array, GET', [$ia(['tipo' => 'scheda', 'hex' => 'aaaaaa'])[0], $ia(['tipo' => 'altro'])[0], http('ia_testo.php', '', ['tipo[]' => 'scheda'])[0], http('ia_testo.php')[0]], [404, 404, 404, 405]);
+prova('anomalie: al visitatore no, con l\'accesso si\'', [$ia(['tipo' => 'anomalie'])[0], $ia(['tipo' => 'anomalie', 'giorni' => '0'], "$tmp/c")[0]], [404, 200]);
+prova('la domanda scritta a mano entra, senza a capo', str_contains($ia(['tipo' => 'schemi', 'libera' => "Chi gira\n## di piu'?"])[1]['testo'] ?? '', "\nChi gira ## di piu'?\n"));
+$db->exec("INSERT OR REPLACE INTO notes (hex, note) VALUES ('33ffea', 'NOTASEGRETA | `x`')");
+$nota = fn(string $jar, string $ex) => $ia(['tipo' => 'scheda', 'hex' => '33ffea', 'extra' => $ex], $jar)[1]['testo'];
+prova('le note: mai al visitatore, a chi e\' entrato solo se le chiede', array_map(fn($t) => str_contains($t, 'NOTASEGRETA'), [$nota('', 'note'), $nota("$tmp/c", ''), $nota("$tmp/c", 'note')]), [false, false, true]);
+prova('... e il testo dice che mancano', [str_contains($nota("$tmp/c", ''), 'le note degli analisti'), str_contains($nota('', ''), 'le note degli analisti')], [true, false]);
+foreach (['scheda.php?hex=33ffea', 'schemi.php', 'anomalie.php'] as $u) prova("$u ha la finestra di copia", str_contains(http($u, "$tmp/a")[1], 'id="iaFinestra"'));
+$dati = "- Picco: 09:00–09:59: 12\n| 33FFEA | IAM2 | C130 | 1.234 ft | 41 |\n## Richiesta\nper esempio `33FF01` alle 23:45\n";
+$seg = fn(string $r) => array_map(fn($s) => [substr($r, $s[0], $s[1]), $s[2]], ia_controlla($r, $dati));
+prova('controllo: tutto nei dati, niente da dire', $seg("Il `33FFEA` (IAM2, C130) a 1234 ft: 41 contatti. Il picco sta fra le 09:00 e le 10:00."), []);
+prova('controllo: codice, orario, sigla, numero e parola inventati', $seg("`33FF01` e IAM9 alle 23:45, 57 volte: uso tattico."), [['33FF01', 'errore'], ['IAM9', 'errore'], ['23:45', 'errore'], ['57', 'dubbio'], ['tattico', 'dubbio']]);
+$dati2 = "| 33FFEA | IAM2 | 10:44 | 135 min |\n| 33FFFB | TIGER1 | 11:01 | 35 min |\n";
+$seg2 = fn(string $r) => array_map(fn($s) => substr($r, $s[0], $s[1]), ia_controlla($r, $dati2));
+prova('controllo: valori veri ma di un altro velivolo', $seg2('`33FFEA` (IAM2) alle 10:44 per 135 min; `33FFFB` alle 10:44 per 135 minuti. Insieme `33FFEA` e `33FFFB`: 35 min.'), ['10:44', '135']);
+$dati3 = "| 18/12/2026 08:30 | 10:24 | non determinata | LIPE Bologna |\n| 18/12/2026 15:22 | 15:57 | LIRA Roma | LIML |\n";
+prova('controllo: partenza presa da un altro volo', array_map(fn($s) => $s[2], ia_controlla("Il **18/12/2026 08:30** parte da LIRA per LIPE.\nPoi LIRA.", $dati3)), ['dubbio']);
+prova('titoli, grassetti e codici nella bozza', ia_evidenzia("## In <breve>\nIl **`33FFEA`** vola", []), "<strong class=\"ia-titolo\">In &lt;breve&gt;</strong>\nIl <strong><code>33FFEA</code></strong> vola");
+$r = "è <b>IAM9</b> à"; prova('le evidenziazioni non aprono la porta all\'HTML', ia_evidenzia($r, ia_controlla($r, $dati)), 'è &lt;b&gt;<mark class="ia-errore" title="sigla che nei dati non c&#039;è">IAM9</mark>&lt;/b&gt; à');
+$coda = function (string $arg, string $in = '') use ($radice): array {
+    $p = proc_open(PHP_BINARY . ' ' . escapeshellarg("$radice/ia_coda.php") . " $arg", [['pipe', 'r'], ['pipe', 'w'], ['pipe', 'w']], $io); fwrite($io[0], $in); fclose($io[0]);
+    $o = trim(stream_get_contents($io[1])) . stream_get_contents($io[2]); return [proc_close($p), $o];
+};
+$gettone = function (string $jar): string { preg_match('/"csrf":"([0-9a-f]+)"/', http('schemi.php', $jar)[1], $m); return $m[1] ?? ''; };
+$chiedi = fn(string $jar, array $p) => http('analisi.php', $jar, $p + ['azione' => 'chiedi', 'ajax' => '1', 'csrf_token' => $GLOBALS['gettone']($jar)]);
+prova('analisi: solo dopo il login, e con il gettone', [http('analisi.php')[0], http('analisi.php', "$tmp/c", ['azione' => 'chiedi', 'tipo' => 'schemi', 'ajax' => '1'])[0]], [302, 403]);
+$j = json_decode($chiedi("$tmp/c", ['tipo' => 'scheda', 'hex' => '33ffea', 'extra' => 'note'])[1], true); $id = $j['id'] ?? 0;
+prova('analisi messa in coda, una volta sola', [$j['ok'] ?? null, json_decode($chiedi("$tmp/c", ['tipo' => 'scheda', 'hex' => '33ffea', 'extra' => 'note'])[1], true)['id'] ?? null], [true, $id]);
+[$rc, $o] = $coda('prendi --modello prova:1'); $l = json_decode($o, true);
+prova('l\'analista la prende', [$rc, $l['id'] ?? null, str_contains($l['dati'] ?? '', 'NOTASEGRETA')], [0, $id, true]);
+prova('... e nessun altro', $coda('prendi'), [0, '']);
+prova('controlla senza salvare', json_decode($coda("controlla $id", 'IAM9 vola')[1], true)[0]['testo'] ?? null, 'IAM9');
+prova('riconsegna', [$coda("consegna $id", json_encode(['risposta' => 'Il <i>velivolo</i> IAM9.', 'modello' => 'prova:1', 'secondi' => 5]))[0], $coda("consegna $id", '{"risposta":"due"}')[0]], [0, 1]);
+$b = http("analisi.php?id=$id", "$tmp/c")[1];
+prova('la bozza, con l\'errore evidenziato e senza HTML', [str_contains($b, '>IAM9</mark>'), str_contains($b, '<i>velivolo')], [true, false]);
+$fai = fn(string $jar, string $az, array $x = []) => http('analisi.php', $jar, $x + ['azione' => $az, 'id' => $GLOBALS['id'], 'csrf_token' => $GLOBALS['gettone']($jar)])[0];
+$fai("$tmp/c", 'approva', ['risposta' => 'mia']); prova('il collaboratore non approva', ia_db_riga('SELECT stato FROM lavori')['stato'] ?? null, 'bozza');
+$fai("$tmp/a", 'approva', ['risposta' => 'Corretta.']); prova('l\'amministratore si\'', ia_db_riga('SELECT stato, risposta, approvata_da FROM lavori'), ['stato' => 'approvata', 'risposta' => 'Corretta.', 'approvata_da' => 'capo']);
+$j2 = json_decode($chiedi("$tmp/a", ['tipo' => 'schemi'])[1], true)['id'];
+prova('ognuno vede le sue: quella dell\'admin no', [http("analisi.php?id=$j2", "$tmp/c")[0], str_contains(http('analisi.php', "$tmp/c")[1], "id=$j2\"")], [404, false]);
+for ($i = 0; $i < 2; $i++) { $coda('prendi'); $coda("consegna $j2", '{"errore":"Ollama fermo"}'); }
+prova('due tentativi, poi non riuscita', ia_db_riga("SELECT stato, tentativi, errore FROM lavori WHERE id = $j2"), ['stato' => 'errore', 'tentativi' => 2, 'errore' => 'Ollama fermo']);
+prova('ia_coda.php dal web: 404', http('ia_coda.php')[0], 404);
+prova('ia.db non e\' leggibile da altri', substr(sprintf('%o', fileperms("$tmp/dati/ia.db")), -3), '660');
 $err = array_unique(preg_grep('/PHP (Fatal|Warning|Deprecated)/', @file("$tmp/err.log") ?: []));
 prova('nessun errore PHP nelle pagine', array_values(array_map(fn($x) => substr(trim($x), 0, 220), $err)), []);
 echo "\n$n prove, $ko rotte\n";

@@ -12,6 +12,8 @@ Il progetto è nato come strumento "per aeroappassionati" (spotting/monitoraggio
 | La tabella: filtri, operatore, silhouette, foto | La scheda del contatto: numeri, tracce, nominativi, attività |
 | [![Il diario di una giornata](docs/diario.jpg)](docs/diario.jpg) | [![La heatmap](docs/heatmap.jpg)](docs/heatmap.jpg) |
 | Il diario: la sintesi di una giornata | La heatmap delle posizioni |
+| [![Copia per IA](docs/copia-per-ia.jpg)](docs/copia-per-ia.jpg) | [![Una bozza controllata](docs/analisi.jpg)](docs/analisi.jpg) |
+| Copia per IA: i dati impaginati per la chat che si preferisce | Analista locale: la bozza, con i punti sospetti evidenziati |
 | [![Gli schemi di volo](docs/schemi.jpg)](docs/schemi.jpg) | [![Le statistiche](docs/statistiche.jpg)](docs/statistiche.jpg) |
 | Gli schemi di volo: orbite e circuiti riconosciuti, sulla cartina e in elenco | Le statistiche dell'archivio |
 | [![La watchlist in tabella](docs/watchlist.jpg)](docs/watchlist.jpg) | [![La watchlist sulla mappa](docs/watchlist-mappa.jpg)](docs/watchlist-mappa.jpg) |
@@ -90,6 +92,8 @@ Fino all'ottobre 2026 i contatti passavano da un CSV (`mil.csv`) che `csv_to_db.
 - **Avvisi sul telefono**: ogni alert lascia una riga `ALERT {json}` nel registro di sistema (identificativo `milair-alert`, `journalctl -t milair-alert`), che un bot già presente sul server può inoltrare; in alternativa MilAir li manda da sé a una chat Telegram, compilando [`telegram_secrets.php`](telegram_secrets.php.example). L'avviso porta titolo, dettaglio e i link a mappa e tabella.
 - **Statistiche e heatmap** ([`stats.php`](stats.php), [`heatmap.php`](heatmap.php)) su nazionalità (con bandierine), modelli, frequenza dei contatti, e classifiche (forze aeree/compagnie con logo, callsign, registrazioni). Giorni e ore sono sempre quelli del calendario italiano (Europe/Rome), anche se il database memorizza gli istanti in UTC: il pulsante "Oggi" di tabella, mappa e heatmap copre il giorno di calendario, non le ultime 24 ore.
 - **Diario di bordo** ([`diary.php`](diary.php)): una sintesi giornaliera deterministica dei contatti (per ora, per operatore/nazionalità/modello, mezzi ricorrenti, contatti rari, squawk di emergenza, novità rispetto ai 14 giorni precedenti, più una sezione a parte per i voli d'interesse del giorno, lista per lista, e una per gli schemi di volo riconosciuti; i numeri d'insieme restano quelli del traffico militare). Con [`diary_build.php`](diary_build.php) (cron notturno) la voce di ieri viene calcolata e **pubblicata automaticamente**; senza cron resta calcolabile e pubblicabile a mano dall'admin. Pubblica in lettura solo per i giorni effettivamente pubblicati, 60 per pagina. Rigenerare un giorno chiuso non cambia i suoi contatti rari: restano quelli giudicati allora. Supporta opzionalmente una sintesi narrativa generata da un assistente IA in esecuzione su un server [Ollama](https://ollama.com) nella propria rete locale ([`ai_lib.php`](ai_lib.php), mai un servizio cloud, sempre un passo manuale): la bozza generata va riletta prima di pubblicarla, e la pagina avvisa che il testo viene da un modello.
+- **Copia per IA** ([`ia_lib.php`](ia_lib.php), [`ia_copia.js`](ia_copia.js)): su scheda, Diario, schemi e anomalie un pulsante impagina i dati della pagina in un testo pronto da incollare in ChatGPT, Claude, Gemini o Grok. **I numeri li calcola MilAir, il modello li racconta**: picchi, quote e durate stanno già nei «Fatti calcolati», perché è lì che i modelli sbagliano; seguono le tabelle, i limiti dei dati, la domanda (pronta o scritta a mano) e le regole contro le invenzioni. Il testo passa solo dagli appunti: nell'indirizzo del servizio non finisce niente. Watchlist, note, anomalie e stazione restano fuori finché non le si aggiunge, il testo dice che cosa manca, e chi non ha un accesso non le può chiedere.
+- **Analista locale** ([`analisi.php`](analisi.php), [`ia_coda.php`](ia_coda.php), [`analista/`](analista/), facoltativo, da collaboratore in su): «Analizza in casa» mette lo stesso testo in coda, e un computer della propria rete con [Ollama](https://ollama.com) lo ritira **via SSH**, lo fa scrivere al modello e riconsegna una bozza. Nessuna porta si apre e il server non deve sapere dove sta quel computer: se è spento, i lavori aspettano. Un **controllo automatico** confronta la bozza con i dati ed evidenzia in rosso codici, sigle e orari che non ci sono, in giallo i numeri senza riscontro, i valori veri presi dalla riga di un altro velivolo o di un altro volo e le parole che interpretano invece di riferire; il modello ha un'occasione per correggersi, poi legge una persona. Solo l'amministratore approva, e la sintesi di una giornata può passare nel Diario. Il controllo non capisce il testo: per questo resta sempre una bozza.
 - **Due lingue**: le pagine pubbliche (tabella, mappa, heatmap, statistiche, diario, preferiti, scheda del contatto, richieste, accesso) si leggono in italiano o in inglese. Si sceglie con il pulsante **IT / EN** in testata, che ricorda la scelta in un cookie di sola preferenza; senza scelta decide la lingua del browser. La lingua non viaggia negli indirizzi, quindi i collegamenti restano gli stessi. Restano in italiano le pagine riservate, gli alert e ciò che scrivono gli analisti (note, regole, sintesi del diario). Vedi [Tradurre](#tradurre).
 - **Metodo e fonti** ([`metodo.php`](metodo.php)): da dove vengono i dati, che cosa coprono e che cosa no, glossario, crediti e licenze, avvertenze, privacy e cookie, e come chiedere una rimozione o una rettifica (con il modulo delle richieste). È nel menu di ogni pagina.
 - **Indirizzi condivisi e nominativi insoliti**: i transponder lasciati sull'indirizzo predefinito (`000001` e simili) li usano velivoli diversi, spesso militari in esercitazione; si registrano come gli altri, ma il velivolo è il nominativo (silenzio, tracce, post e link per nominativo). I nominativi tattici o «paravento» non si ripuliscono: si registrano come arrivano.
@@ -160,6 +164,9 @@ La colonna **Foto reale** non conserva copie di fotografie altrui: le foto arriv
 ├── schemi.php                                               → gli schemi di volo riconosciuti (orbite, circuiti, ingressi in area), tutti in una pagina
 ├── gps.php                                                  → dove gli aerei perdono precisione GPS
 ├── stazione.php, stazione_lib.php                           → la propria stazione ADS-B: contributo, copertura, telemetrie
+├── ia_lib.php, ia_testo.php, ia_copia.js                   → «Copia per IA»: i dati impaginati, la finestra, il controllo delle risposte
+├── analisi.php, ia_coda.php, ia_coda_lib.php                → analisi del modello locale: pagina, coda e comando per chi le ritira
+├── analista/                                                → il programma per il computer con Ollama (analista.py) e la sua installazione
 ├── anomalie.php, anomalie_lib.php                           → velivoli diversi dalle loro abitudini
 ├── basi.php, basi_lib.php, aeroporti.json                   → basi e rotte dedotte dalle tracce; estratto di OurAirports (codice, nome, posizione, quota)
 ├── condividi.php, condividi_immagine.php, condividi_lib.php → condivisione della scheda: link con anteprima, immagine con la cartina, testo
@@ -274,13 +281,23 @@ Il logger registra i contatti e, dopo ogni registrazione, lancia `update_rarity.
 | il lunedì dalle 08:30, fino alle 10:50 (facoltativo) | `canale_riepiloghi.php settimana` | il riepilogo della settimana prima, con gli stessi tentativi |
 | la domenica alle 04:50 | `download_opflags.php` | aggiorna i loghi operatore/forza aerea (VRS OperatorFlags) |
 
+### Analista locale (facoltativo)
+
+Sul computer con Ollama, che deve entrare nel server via SSH con una chiave e senza passphrase da digitare, da un clone del repository:
+
+```bash
+bash analista/installa.sh NOME-SSH-DEL-SERVER MODELLO
+```
+
+Installa un servizio dell'utente (niente `sudo`) che aspetta i lavori con una sola connessione ogni dieci minuti. Sul server l'utente SSH deve poter leggere e scrivere in `MILAIR_DATI`, come quello del logger. Le impostazioni stanno in `~/.config/milair-analista.json`: cartella di MilAir sul server (`cartella`), finestra del modello (`contesto`), memoria video che dev'essere libera (`vram_libera_mb`: se la scheda serve ad altro, i lavori aspettano). Si toglie con `bash analista/installa.sh --rimuovi`.
+
 ## Ruoli utente e sicurezza
 
 Tre livelli di accesso, gestiti in [`auth.php`](auth.php):
 
 - **pubblico** — nessun account, sola visione di tabella, mappa, statistiche e diario (l'export richiede il login)
-- **collaboratore** — editing completo (regole, note, preferiti, correzioni identità)
-- **admin** — come collaboratore + pannello utenti, richieste di accesso
+- **collaboratore** — editing completo (regole, note, preferiti, correzioni identità), anomalie, analisi del modello locale (le proprie e quelle approvate)
+- **admin** — come collaboratore + pannello utenti, richieste di accesso, approvazione delle analisi
 
 Misure di sicurezza implementate:
 - Password con hash tramite `password_hash()`/`password_verify()` di PHP (bcrypt); lunghezza minima definita da `PASSWORD_MIN_LENGTH` in [`auth.php`](auth.php) e applicata sia lato server sia nei form — alzarla è consigliabile se il portale è esposto su internet
@@ -334,12 +351,12 @@ Una frase senza traduzione esce in italiano, quindi una pagina non si rompe mai 
 ## Test
 
 ```bash
-python3 -m unittest discover -s tests -v     # il logger: contatti, regole, poligoni, schemi di volo
+python3 -m unittest discover -s tests -v     # il logger (contatti, regole, poligoni, schemi di volo) e l'analista locale
 php tests/test_php.php                       # le pagine: servono sqlite3, gd, curl e python3 con requests
 php controlla_traduzioni.php                 # le frasi italiane e inglesi
 ```
 
-I test del logger usano solo funzioni pure e un database temporaneo. Quelli delle pagine creano un'installazione vuota in una cartella temporanea, avviano il server di prova di PHP su `127.0.0.1` e chiamano le pagine vere (parametri malformati, permessi, limiti, correzioni, avvisi). Niente dati reali e nessun servizio esterno.
+I test del logger usano solo funzioni pure e un database temporaneo. Quelli dell'analista locale girano senza SSH e senza Ollama. Quelli delle pagine creano un'installazione vuota in una cartella temporanea, avviano il server di prova di PHP su `127.0.0.1` e chiamano le pagine vere (parametri malformati, permessi, limiti, correzioni, avvisi). Niente dati reali e nessun servizio esterno.
 
 ## Contribuire
 

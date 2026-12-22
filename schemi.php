@@ -9,6 +9,7 @@ require_once __DIR__ . '/percorsi.php';
 require_once __DIR__ . '/auth.php';
 require_once __DIR__ . '/geo_lib.php';
 require_once __DIR__ . '/watchlist_lib.php';
+require_once __DIR__ . '/ia_lib.php';
 auth_bootstrap();
 
 const SCHEMI_TZ = 'Europe/Rome';
@@ -144,6 +145,7 @@ foreach ($righe as $r) {
             <button type="submit" class="btn"><?= t('Cerca') ?></button>
             <?php if ($cerca !== ''): ?><a class="btn" href="<?= $e($link(['q' => ''])) ?>"><?= t('Reset') ?></a><?php endif; ?>
         </div>
+        <div class="gruppo"><?= ia_pulsante(['tipo' => 'schemi', 'filtro' => $tipo, 'cerca' => $cerca, 'giorni' => $giorni]) ?></div>
     </form>
 
     <div class="schemi-numeri">

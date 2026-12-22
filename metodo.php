@@ -105,6 +105,7 @@ $en = milair_en();
         <li><strong>Registro del server</strong>: indirizzo IP e pagine richieste, per la sicurezza, conservati 14 giorni. I tentativi di accesso all'area riservata: 90 giorni.</li>
         <li><strong>Richieste</strong>: nome, email, messaggio e indirizzo IP servono solo a rispondere; si conservano al massimo un anno.</li>
         <li><strong>Risorse di terzi</strong>: mappe (Esri) e foto reali (Planespotters, Airport-Data) vengono caricati dal browser, che comunica a quei servizi l'indirizzo IP di chi visita.</li>
+        <li><strong>Copia per IA</strong>: il testo passa solo dagli appunti di chi legge. MilAir non manda niente a ChatGPT, Claude, Gemini o Grok: apre la loro pagina, e basta. Le risposte di quei modelli non sono di MilAir e vanno verificate.</li>
     </ul>
 <?php else: ?>
     <h1>Method and sources</h1>
@@ -181,6 +182,7 @@ $en = milair_en();
         <li><strong>Server log</strong>: IP address and requested pages, for security, kept for 14 days. Login attempts to the reserved area: 90 days.</li>
         <li><strong>Requests</strong>: name, email, message and IP address are used only to reply; they are kept for at most one year.</li>
         <li><strong>Third-party resources</strong>: maps (Esri) and real photos (Planespotters, Airport-Data) are loaded by the browser, which tells those services the visitor's IP address.</li>
+        <li><strong>Copy for AI</strong>: the text only goes through the reader's clipboard. MilAir sends nothing to ChatGPT, Claude, Gemini or Grok: it just opens their page. The answers of those models are not MilAir's and must be verified.</li>
     </ul>
 <?php endif; ?>
 </main>

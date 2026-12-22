@@ -7,6 +7,7 @@ require_once __DIR__ . '/auth.php';
 auth_bootstrap();
 require_once __DIR__ . '/diary_lib.php';
 require_once __DIR__ . '/ai_lib.php';
+require_once __DIR__ . '/ia_lib.php';
 
 $dbPath = EVENTS_DB_PATH;
 $db = new SQLite3($dbPath);
@@ -295,6 +296,8 @@ $page_title = $detail ? (t('Diario') . ' · ' . d_day_it($day)) : t('Diario di b
             Stato: <?= ((int) $row['published']) ? '<strong>pubblicata</strong>' : '<strong>bozza</strong>' ?>.
         <?php endif; ?>
     </p>
+
+    <p><?= ia_pulsante(['tipo' => 'giorno', 'giorno' => $day]) ?></p>
 
     <?php if ($is_admin): $has_narr = !empty($row['narrative_md']); ?>
     <div class="diary-admin">

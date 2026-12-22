@@ -557,3 +557,22 @@ input[type="checkbox"]:focus-visible, input[type="radio"]:focus-visible, input[t
 
 /* Telefono: la tendina delle notifiche usciva dallo schermo per 213 px su 260 */
 @media (max-width: 760px) { .alert-dropdown { position: fixed; left: 8px; right: 8px; top: 60px; width: auto; max-width: none; } }
+
+/* ------------------------------------------------------- Copia per IA ---- */
+.ia-finestra { position: fixed; inset: 0; margin: auto; height: fit-content; width: min(760px, calc(100vw - 24px)); max-height: calc(100dvh - 24px); overflow-y: auto; box-sizing: border-box; background: var(--pannello); color: var(--testo); border: 1px solid var(--bordo-forte); border-radius: 8px; padding: 16px 18px; text-align: left; }
+.ia-finestra::backdrop { background: rgba(0, 0, 0, .65); }
+.ia-testa { display: flex; justify-content: space-between; align-items: center; gap: 12px; }
+.ia-testa h3 { margin: 0; }
+.ia-nota { color: var(--tenue); font-size: 12.5px; line-height: 1.5; margin: 8px 0; }
+.ia-scelte, .ia-azioni { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 14px; margin: 10px 0; }
+.ia-larga { display: block; }
+.ia-finestra label { font-size: 13px; }
+.ia-finestra input[type="text"], .ia-finestra textarea { width: 100%; box-sizing: border-box; }
+.ia-finestra select { max-width: 100%; }
+.ia-finestra textarea { font: 12px/1.45 var(--mono); resize: vertical; }
+.ia-finestra fieldset { border: 1px solid var(--bordo); border-radius: 4px; display: flex; flex-wrap: wrap; gap: 6px 16px; margin: 10px 0; padding: 8px 12px; }
+.ia-finestra legend { color: var(--tenue); font-size: 12px; }
+.ia-avviso { border-left: 3px solid var(--ambra); padding: 6px 10px; margin: 10px 0; font-size: 13px; background: var(--ambra-velo); }
+.ia-servizio[aria-disabled="true"], .ia-finestra button:disabled { opacity: .45; }
+mark.ia-errore { background: rgba(255, 91, 110, .28); color: inherit; border-bottom: 2px solid var(--rosso); }
+mark.ia-dubbio { background: rgba(242, 163, 58, .22); color: inherit; border-bottom: 2px dotted var(--ambra); }

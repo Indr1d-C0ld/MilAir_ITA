@@ -5,6 +5,7 @@ require_once __DIR__ . '/percorsi.php';
 require_once __DIR__ . '/auth.php';
 require_once __DIR__ . '/geo_lib.php';
 require_once __DIR__ . '/anomalie_lib.php';
+require_once __DIR__ . '/ia_lib.php';
 auth_bootstrap();
 require_role('collaboratore');
 
@@ -67,6 +68,7 @@ $link = fn(array $c) => 'anomalie.php?' . http_build_query(array_filter(array_me
         <div>
             <?php foreach (ANOMALIE_PERIODI as $g): ?><a class="btn<?= $giorni === $g ? ' attivo' : '' ?>" href="<?= $e($link(['giorni' => $g])) ?>"><?= $g ? "$g giorni" : 'Sempre' ?></a><?php endforeach; ?>
         </div>
+        <div><?= ia_pulsante(['tipo' => 'anomalie', 'filtro' => $tipo, 'giorni' => $giorni]) ?></div>
     </div>
 
 <?php if (!$righe): ?>

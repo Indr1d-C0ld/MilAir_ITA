@@ -14,6 +14,7 @@ require_once __DIR__ . '/ps_lib.php';
 require_once __DIR__ . '/condividi_lib.php';
 require_once __DIR__ . '/basi_lib.php';
 require_once __DIR__ . '/anomalie_lib.php';
+require_once __DIR__ . '/ia_lib.php';
 auth_bootstrap();
 
 const SCHEDA_TZ = 'Europe/Rome';
@@ -320,6 +321,7 @@ $e = fn($s) => htmlspecialchars((string)$s);
         <a class="btn" href="map.php?focus=<?= urlencode($hex) ?>"><?= t('Sulla mappa generale') ?></a>
         <a class="btn" href="heatmap.php?hex=<?= urlencode($hex) ?>">Heatmap</a>
         <button type="button" class="btn" id="apriCondividi" aria-expanded="false">↗ <?= t('Condividi') ?></button>
+        <?= ia_pulsante(['tipo' => 'scheda', 'hex' => $hex]) ?>
     </div>
 
     <?php if (hex_condiviso($hex)):
