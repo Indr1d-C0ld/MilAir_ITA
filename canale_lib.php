@@ -9,6 +9,7 @@ require_once __DIR__ . '/percorsi.php';
 const CANALE_CONF = MILAIR_DATI . '/canale_telegram.json';
 const CANALE_DB = MILAIR_DATI . '/canale_telegram.db';
 const CANALE_MAX_CARATTERI = 4000; // Telegram: 4096 per messaggio
+define('CANALE_API', rtrim(getenv('MILAIR_TELEGRAM_API') ?: 'https://api.telegram.org', '/'));   // un altro indirizzo solo nelle prove
 
 function riga_log(string $s): void {
     echo '[' . date('Y-m-d H:i') . '] ' . $s . "\n";
@@ -41,6 +42,9 @@ function stato_db(bool $scrivi): SQLite3 {
     $db->exec('CREATE TABLE IF NOT EXISTS riepiloghi (
         tipo TEXT NOT NULL, dal TEXT NOT NULL, tentativi INTEGER NOT NULL DEFAULT 0,
         inviato INTEGER, message_id INTEGER, errore TEXT, PRIMARY KEY (tipo, dal))');
+    // le schede dei passaggi sul campo osservato (canale_campo_lib.php): una per passaggio
+    $db->exec('CREATE TABLE IF NOT EXISTS schede (
+        id TEXT PRIMARY KEY, tentativi INTEGER NOT NULL DEFAULT 0, inviato INTEGER, message_id INTEGER, errore TEXT)');
     return $db;
 }
 
@@ -58,14 +62,18 @@ function utc_epoch(string $s): int {
 
 /** sendMessage con l'anteprima grande del link sopra il testo. [message_id, errore, attesa in s se 429]. */
 function invia(array $conf, array $post): array {
-    $corpo = json_encode([
+    return canale_chiama($conf, 'sendMessage', json_encode([
         'chat_id' => $conf['chat'],
         'text' => $post['testo'],
         'link_preview_options' => ['url' => $post['link'], 'prefer_large_media' => true, 'show_above_text' => true],
-    ], JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES);
-    $ch = curl_init('https://api.telegram.org/bot' . $conf['token'] . '/sendMessage');
-    curl_setopt_array($ch, [CURLOPT_POST => true, CURLOPT_POSTFIELDS => $corpo, CURLOPT_RETURNTRANSFER => true,
-        CURLOPT_HTTPHEADER => ['Content-Type: application/json'], CURLOPT_TIMEOUT => 30]);
+    ], JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES));
+}
+
+/** Una richiesta a Telegram: $campi in JSON, o un array se c'e' un file. [message_id, errore, attesa in s se 429]. */
+function canale_chiama(array $conf, string $metodo, string|array $campi): array {
+    $ch = curl_init(CANALE_API . '/bot' . $conf['token'] . '/' . $metodo);
+    curl_setopt_array($ch, [CURLOPT_POST => true, CURLOPT_POSTFIELDS => $campi, CURLOPT_RETURNTRANSFER => true, CURLOPT_TIMEOUT => 30]
+        + (is_string($campi) ? [CURLOPT_HTTPHEADER => ['Content-Type: application/json']] : []));
     $r = curl_exec($ch);
     $errCurl = curl_error($ch);
     curl_close($ch);

@@ -162,6 +162,24 @@ function watchlist_gruppi(SQLite3 $db): array {
     return $out;
 }
 
+/** [lista => true]: le liste di cui si avvisa, dalle regole d'interesse e dai gruppi della watchlist. */
+function watchlist_da_notificare(SQLite3 $db): array {
+    $liste = [];
+    try {
+        // tabella assente: nessun volo d'interesse configurato
+        $res = @$db->query('SELECT DISTINCT label FROM interest_rules WHERE enabled = 1 AND notify = 1');
+        while ($res && ($r = $res->fetchArray(SQLITE3_ASSOC))) $liste[$r['label']] = true;
+    } catch (Exception $e) {
+    }
+    foreach (watchlist_gruppi($db) as $g) {
+        if (!$g['enabled']) continue;
+        // l'interruttore del gruppo comanda: silenzia anche le regole scritte a mano con lo stesso nome
+        if ($g['notify']) $liste[$g['label']] = true;
+        else unset($liste[$g['label']]);
+    }
+    return $liste;
+}
+
 /** lista => colore del rombo sulla mappa. */
 function watchlist_colori(SQLite3 $db): array {
     return array_column(watchlist_gruppi($db), 'colore', 'label');

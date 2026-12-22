@@ -99,25 +99,10 @@ try {
     // tabella assente: nessuna regola personalizzata da valutare in questo run
 }
 
-// Liste d'interesse che chiedono una notifica (almeno una regola attiva con notify = 1)
-$listeDaNotificare = [];
-try {
-    $resI = $eventsDb->query("SELECT DISTINCT label FROM interest_rules WHERE enabled = 1 AND notify = 1");
-    while ($r = $resI->fetchArray(SQLITE3_ASSOC)) {
-        $listeDaNotificare[$r['label']] = true;
-    }
-} catch (Exception $e) {
-    // tabella assente: nessun volo d'interesse configurato
-}
+// Le liste d'interesse e i gruppi della watchlist che chiedono una notifica
+$listeDaNotificare = watchlist_da_notificare($eventsDb);
 // I voli in cerchio hanno gia' l'avviso del loro schema (1b): niente doppione
 $listaCerchi = WATCHLIST_GRUPPI['comportamento'][0];
-// ... e i gruppi della watchlist che lo chiedono
-foreach (watchlist_gruppi($eventsDb) as $g) {
-    if (!$g['enabled']) continue;
-    // l'interruttore del gruppo comanda: silenzia anche le regole scritte a mano con lo stesso nome
-    if ($g['notify']) $listeDaNotificare[$g['label']] = true;
-    else unset($listeDaNotificare[$g['label']]);
-}
 $colInteresse = interesse_disponibile($eventsDb) ? 'interest' : 'NULL';
 
 $stmt = $eventsDb->prepare("SELECT rowid, hex, first_seen_utc, squawk, callsign, reg, model_t, $colInteresse AS interest FROM events WHERE first_seen_utc > ? ORDER BY first_seen_utc, rowid");

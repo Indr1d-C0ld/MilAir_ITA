@@ -22,6 +22,9 @@
  *     "attivo": true                                  false: il canale tace
  *   }
  *
+ * Dopo i velivoli, le schede tecniche dei passaggi sul campo osservato, se campo.json le
+ * vuole nel canale ("canale": true): vedi canale_campo_lib.php.
+ *
  * Stato: MILAIR_DATI/canale_telegram.db (cosa e' stato pubblicato e quando). Al
  * primo giro vi si segna l'ora: gli alert precedenti non vengono pubblicati.
  *
@@ -29,18 +32,21 @@
  *   php canale_telegram.php --prova       come sopra, ma stampa i post e non scrive niente
  *   php canale_telegram.php --prova HEX   il post di quel velivolo, stampato
  *   php canale_telegram.php --invia HEX   il post di quel velivolo, inviato subito (prova del canale)
+ *   php canale_telegram.php --prova HEX-INIZIO, --invia HEX-INIZIO   la scheda di quel passaggio
  *   (per un indirizzo condiviso, HEX/NOMINATIVO: «--prova 000001/IEI1576»)
  *   php canale_telegram.php --stato       JSON per il bot di amministrazione
  *   php canale_telegram.php --testo it|en HEX BASE
  *                                         (interno) il testo in una lingua sola: la lingua
  *                                         di MilAir e' fissata per tutto il processo
+ *   php canale_telegram.php --campo it|en HEX-INIZIO BASE [PNG [comunque]]
+ *                                         (interno) lo stesso per la scheda di un passaggio
  */
 if (PHP_SAPI !== 'cli') {
     http_response_code(404);
     exit;
 }
 $argv = $_SERVER['argv'] ?? [];
-if (($argv[1] ?? '') === '--testo' && in_array($argv[2] ?? '', ['it', 'en'], true)) {
+if (in_array($argv[1] ?? '', ['--testo', '--campo'], true) && in_array($argv[2] ?? '', ['it', 'en'], true)) {
     define('MILAIR_LINGUA_FORZATA', $argv[2]);
 }
 require_once __DIR__ . '/percorsi.php';
@@ -60,12 +66,19 @@ if (defined('MILAIR_LINGUA_FORZATA')) {
     require_once __DIR__ . '/ps_lib.php';
     $hex = strtolower((string)($argv[3] ?? ''));
     $base = parse_url((string)($argv[4] ?? ''));
-    $cs = nominativo_valido($argv[5] ?? null);          // indirizzo condiviso: il nominativo del velivolo
-    if (!preg_match('/^[0-9a-f]{6}$/', $hex) || empty($base['host'])) exit(2);
+    if (empty($base['host'])) exit(2);
     // condividi_base() ricava l'indirizzo dalla richiesta: qui la richiesta non c'e'
     $_SERVER['HTTP_HOST'] = $base['host'] . (isset($base['port']) ? ':' . $base['port'] : '');
     $_SERVER['HTTPS'] = ($base['scheme'] ?? '') === 'https' ? 'on' : '';
     $_SERVER['SCRIPT_NAME'] = rtrim($base['path'] ?? '/', '/') . '/canale_telegram.php';
+    if ($argv[1] === '--campo') {
+        require_once __DIR__ . '/canale_campo_lib.php';
+        if (!($x = scheda_parti($hex, (string)($argv[5] ?? ''), ($argv[6] ?? '') === 'comunque'))) exit(3);
+        echo json_encode($x, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES | JSON_INVALID_UTF8_SUBSTITUTE);
+        exit;
+    }
+    $cs = nominativo_valido($argv[5] ?? null);          // indirizzo condiviso: il nominativo del velivolo
+    if (!preg_match('/^[0-9a-f]{6}$/', $hex)) exit(2);
     $db = new SQLite3(EVENTS_DB_PATH, SQLITE3_OPEN_READONLY);
     $db->busyTimeout(5000);
     $c = condividi_contatto($db, $hex, $cs);
@@ -183,6 +196,7 @@ try {
             'chat' => is_array($c) ? ($c['chat'] ?? null) : null,
             'dal' => meta($db, 'inizio'),
             'oggi' => $esiste ? (int)$db->querySingle("SELECT COUNT(*) FROM pubblicati WHERE giorno = '$oggi' AND inviato IS NOT NULL") : 0,
+            'schede_oggi' => (int)@$db->querySingle('SELECT COUNT(*) FROM schede WHERE inviato >= ' . strtotime('today')),
             'errori_oggi' => $esiste ? (int)$db->querySingle("SELECT COUNT(*) FROM pubblicati WHERE giorno = '$oggi' AND inviato IS NULL") : 0,
             'ultimo' => $esiste ? $q('SELECT hex, tipo, inviato, message_id FROM pubblicati WHERE inviato IS NOT NULL ORDER BY inviato DESC LIMIT 1') : [],
             'ultimo_errore' => $esiste ? $q('SELECT hex, errore, tentativi FROM pubblicati WHERE errore IS NOT NULL ORDER BY rowid DESC LIMIT 1') : [],
@@ -190,6 +204,15 @@ try {
         exit;
     }
     $conf = conf();
+    foreach ($opz as $o) if (preg_match('/^[0-9a-f]{6}-\d{9,11}$/', $o) && ($prova || in_array('--invia', $opz, true))) {
+        require_once __DIR__ . '/canale_campo_lib.php';
+        if (!($p = scheda_post($conf, $o, $prova))) throw new RuntimeException("$o: passaggio non trovato, o non da canale");
+        [$mid, $err] = $prova ? [1, null] : scheda_invia($conf, $p);
+        if ($prova) echo $p['testo'] . "\n\n[immagine: " . filesize($p['png']) . ' byte · ' . scheda_lunga($p['testo']) . " caratteri]\n";
+        else riga_log($mid ? "prova: pubblicata la scheda $o, messaggio $mid" : "errore: scheda $o non pubblicata: $err");
+        unlink($p['png']);
+        exit($mid ? 0 : 1);
+    }
     $hexProva = $csProva = null;
     foreach ($opz as $o) if (preg_match('#^([0-9a-fA-F]{6})(?:/([A-Za-z0-9]{2,8}))?$#', $o, $m)) [$hexProva, $csProva] = [strtolower($m[1]), $m[2] ?? null];
     if (($prova || in_array('--invia', $opz, true)) && $hexProva) {
@@ -237,9 +260,11 @@ try {
         registra($stato, $a, $mid, $err, !($attesa > 0 || str_starts_with((string)$err, 'rete:')));
         riga_log($mid ? "pubblicato {$a['chiave']} {$p['nome']} ({$a['alert_type']}, {$p['posizioni']} posizioni), messaggio $mid"
                       : "errore: {$a['chiave']} ({$a['alert_type']}) non pubblicato: $err");
-        if ($attesa > 0) break;                       // 429: Telegram chiede di aspettare, si riprova al giro dopo
+        if ($attesa > 0) exit;                        // 429: Telegram chiede di aspettare, si riprova al giro dopo
         sleep(2);
     }
+    require_once __DIR__ . '/canale_campo_lib.php';
+    schede_giro($conf, $stato, $prova);
 } catch (Throwable $e) {
     riga_log('errore: ' . $e->getMessage());
     exit(1);

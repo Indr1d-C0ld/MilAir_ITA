@@ -3,8 +3,9 @@
 // manovre. Parti comuni a campo.php e «Copia per IA».
 //
 // MILAIR_DATI/campo.json, facoltativo e mai nel repo: un campo vicino a casa dice dove si abita.
-//   {"icao": "LIPZ", "piste": [{"nome": "04/22", "a": [lat, lon], "b": [lat, lon]}], "avvisi": true}
-// "avvisi", facoltativo: la scheda tecnica di chi entra nella zona (campo_avvisa.php).
+//   {"icao": "LIPZ", "piste": [{"nome": "04/22", "a": [lat, lon], "b": [lat, lon]}], "avvisi": true, "canale": true}
+// Facoltativi: "avvisi", la scheda tecnica di chi entra nella zona, a chi amministra (campo_avvisa.php);
+// "canale", la scheda di ogni passaggio concluso nel canale Telegram pubblico (canale_campo_lib.php).
 // Dei voli privati il logger tiene solo il conto per ora: qui non c'e' modo di sapere chi fossero.
 require_once __DIR__ . '/percorsi.php';
 require_once __DIR__ . '/basi_lib.php';
@@ -21,7 +22,8 @@ function campo_conf(): ?array {
         $icao = is_array($j) && is_string($j['icao'] ?? null) ? strtoupper(trim($j['icao'])) : '';
         $a = $icao !== '' ? (aeroporti()[$icao] ?? null) : null;
         $c = $a ? ['icao' => $icao, 'nome' => base_nome($icao), 'lat' => (float)$a[4], 'lon' => (float)$a[5], 'quota' => (int)$a[6],
-                   'piste' => array_values(array_filter(is_array($j['piste'] ?? null) ? $j['piste'] : [], fn($p) => is_array($p['a'] ?? null) && is_array($p['b'] ?? null)))] : null;
+                   'piste' => array_values(array_filter(is_array($j['piste'] ?? null) ? $j['piste'] : [], fn($p) => is_array($p['a'] ?? null) && is_array($p['b'] ?? null))),
+                   'canale' => $j['canale'] ?? null] : null;
     }
     return $c;
 }

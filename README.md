@@ -110,7 +110,9 @@ Fino all'ottobre 2026 i contatti passavano da un CSV (`mil.csv`) che `csv_to_db.
 
 - **La scheda tecnica di chi passa sul campo** ([`campo_scheda.php`](campo_scheda.php), [`campo_avvisa.php`](campo_avvisa.php)): ogni passaggio di un militare o di un velivolo seguito ha un'immagine con la cartina della traccia, le manovre numerate, i profili di quota e velocità e la telemetria che il velivolo ha trasmesso: velocità indicata e vera, Mach, salita e discesa, rollio, vento e temperatura in quota, quota e pressione impostate a bordo, squawk, qualità del segnale. Quello che manca lo dichiara, distinguendo ciò che il velivolo non trasmette dai passaggi registrati prima che la telemetria si raccogliesse. Dice anche quante volte quel velivolo è già passato. Si apre dall'elenco dei passaggi.
 
-  Con `"avvisi": true` in `campo.json` la scheda **arriva da sola su Telegram**: un messaggio quando il velivolo entra nella zona, e lo stesso messaggio si aggiorna quando ne esce e quando il passaggio è finito. Ogni messaggio porta alla traccia di quell'ora su adsb.fi e, se c'è, alla foto reale dell'esemplare, citata con il fotografo e mai copiata. Si può restringere: `"avvisi": {"classi": ["mil"], "salta": ["H500", "IAM12"]}`, dove `classi` sono `mil`, `int` (velivoli seguiti) e `civ`, e `salta` elenca prefissi di hex, nominativo, marche o modello. I privati non si annunciano mai, e niente di tutto questo va nel canale pubblico.
+  Con `"avvisi": true` in `campo.json` la scheda **arriva da sola su Telegram**: un messaggio quando il velivolo entra nella zona, e lo stesso messaggio si aggiorna quando ne esce e quando il passaggio è finito. Ogni messaggio porta alla traccia di quell'ora su adsb.fi e, se c'è, alla foto reale dell'esemplare, citata con il fotografo e mai copiata. Si può restringere: `"avvisi": {"classi": ["mil"], "salta": ["H500", "IAM12"]}`, dove `classi` sono `mil`, `int` (velivoli seguiti) e `civ`, e `salta` elenca prefissi di hex, nominativo, marche o modello. I privati non si annunciano mai. È l'avviso in diretta per chi amministra: va alla sua chat, non nel canale pubblico.
+
+  Con `"canale": true` la scheda di **ogni passaggio concluso esce anche nel [canale Telegram pubblico](canale_telegram.php)** ([`canale_campo_lib.php`](canale_campo_lib.php)): un post solo, con l'immagine e il testo in italiano e in inglese, dopo la stessa attesa degli altri post contata dalla fine del passaggio, così non dice in diretta chi c'è. Dei velivoli seguiti escono solo quelli di un gruppo che avvisa e con un'attribuzione verificata; se alla cartina manca un pezzo si riprova al giro dopo. Anche qui si può restringere: `"canale": {"classi": ["mil"], "salta": ["H500"], "attesa_min": 45}`. È spento se non lo si chiede: chi osserva un campo vicino a casa dice a tutti dove abita. `php canale_telegram.php --prova HEX-INIZIO` stampa il post di un passaggio senza inviarlo.
 
   L'immagine la disegna MilAir con GD, **tutta in RAM** e in meno di un secondo: nessun browser aperto a fotografare la mappa di altri. Sul disco va soltanto la telemetria, qualche centinaio di byte per passaggio, nella scrittura oraria che c'era già.
 
@@ -162,7 +164,7 @@ Quattro database SQLite, ciascuno con una responsabilità precisa:
 | `events.db` | Contatti radar storicizzati, regole, preferiti, note, cache rarità, filtri geografici, NOTAM, diario |
 | `auth.db` | Utenti, tentativi di login, alert, anomalie, richieste di accesso |
 | `tracce.db` | Tracce fitte dei voli finiti: una riga compressa per volo (lo scrive solo il logger, al massimo una volta l'ora); tabella `voli` con partenza e arrivo, che resta anche quando la traccia scade; tabella `gps` con i conteggi per ora e cella (90 giorni, sempre se ci sono aerei degradati) |
-| `canale_telegram.db` | Stato del canale Telegram facoltativo: post e riepiloghi pubblicati, tentativi |
+| `canale_telegram.db` | Stato del canale Telegram facoltativo: post, riepiloghi e schede del campo pubblicati, tentativi |
 
 Tutti vengono creati automaticamente (schema `CREATE TABLE IF NOT EXISTS`) al primo utilizzo — non serve alcuna migrazione manuale.
 
@@ -188,6 +190,7 @@ La colonna **Foto reale** non conserva copie di fotografie altrui: le foto arriv
 ├── download_*.php                                           → script CLI (cron) di arricchimento (foto/silhouette/disegni/loghi operatore)
 ├── fetch_notams.php                                         → NOTAM per la mappa
 ├── canale_telegram.php                                      → (cron, facoltativo) post automatici in un canale Telegram
+├── canale_campo_lib.php                                    → le schede del campo osservato nel canale
 ├── canale_riepiloghi.php, canale_lib.php                   → (cron, facoltativo) riepiloghi del giorno e della settimana nel canale; parti comuni
 ├── riepilogo_lib.php, diario_immagine.php, diario_condividi.php → dati, immagine 1200×630 e link con anteprima dei riepiloghi
 ├── immagine_lib.php                                         → caratteri, tile Esri e proiezione delle immagini 1200×630
@@ -310,7 +313,7 @@ Il logger registra i contatti e, dopo ogni registrazione, lancia `update_rarity.
 | ogni notte alle 00:15 | `diary_build.php --publish --quiet` | calcola e pubblica la voce di Diario di ieri; pota i dati di servizio di `auth.db` |
 | ogni notte alle 04:30 | `download_silhouettes.php`, `download_photos.php`, `download_drawings.php` | scaricano gli asset visivi mancanti, uno dopo l'altro a priorità minima |
 | a scelta, una volta a settimana | `importa_watchlist.php lista.csv` | riallinea la watchlist dei velivoli non militari a un elenco aggiornato (la prima volta con `--attiva`; `--prova` mostra cosa cambierebbe) |
-| ogni 5 minuti (facoltativo) | `canale_telegram.php` | pubblica nel canale Telegram i post maturi; senza `canale_telegram.json` non serve |
+| ogni 5 minuti (facoltativo) | `canale_telegram.php` | pubblica nel canale Telegram i post maturi e, se `campo.json` lo chiede, le schede del campo; senza `canale_telegram.json` non serve |
 | ogni mattina dalle 08:00, ogni 20 minuti fino alle 10:40 (facoltativo) | `canale_riepiloghi.php giorno` | il riepilogo del giorno prima nel canale; se è già uscito non fa nulla, se fallisce riprova (fino a 3 tentativi) |
 | il lunedì dalle 08:30, fino alle 10:50 (facoltativo) | `canale_riepiloghi.php settimana` | il riepilogo della settimana prima, con gli stessi tentativi |
 | la domenica alle 04:50 | `download_opflags.php` | aggiorna i loghi operatore/forza aerea (VRS OperatorFlags) |

@@ -14,7 +14,8 @@
  *     un bot che legge il registro, e l'immagine la prende da campo_scheda.php;
  *  2. Telegram diretto, se c'e' telegram_secrets.php.
  * Non passa dalla tabella degli alert e non scrive sul disco: i messaggi inviati si ricordano in RAM.
- * Mai nel canale pubblico: chi osserva un campo vicino a casa direbbe dove abita.
+ * E' l'avviso a chi amministra, in diretta. Nel canale pubblico va semmai la scheda del passaggio
+ * concluso, se campo.json lo chiede: canale_campo_lib.php.
  */
 if (PHP_SAPI !== 'cli') { http_response_code(404); exit; }
 require_once __DIR__ . '/campo_scheda_lib.php';

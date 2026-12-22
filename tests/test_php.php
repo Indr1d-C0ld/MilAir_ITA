@@ -247,6 +247,11 @@ $x = ia_testo(ia_richiesta(['tipo' => 'campo', 'filtro' => 'mil', 'giorni' => '7
 prova('campo per IA: conteggi pronti, il volo seguito solo se richiesto', [str_contains($x, 'Touch and go: 1 certe, 0 probabili'), str_contains($x, 'SEGUITO1'), str_contains($x, 'non militari: 1')], [true, false, true]);
 // la scheda tecnica di un passaggio: l'immagine, il testo dell'annuncio, i privati che non esistono
 require_once "$radice/campo_scheda_lib.php";
+// le tile del fondo gia' in RAM e il contatore al tetto: nessuna richiesta fuori
+@mkdir($dirTile = "$tmp/ram/cache/condividi/tile", 0700, true);
+ob_start(); imagepng(imagecreatetruecolor(256, 256)); $tilePng = ob_get_clean();
+foreach ([11, 12] as $z) { [$px, $py] = ci_px(43.68, 10.39, $z); foreach (['base', 'nomi'] as $s) for ($i = -4; $i <= 4; $i++) for ($j = -4; $j <= 4; $j++) file_put_contents("$dirTile/$s-$z-" . (intdiv((int)$px, 256) + $i) . '-' . (intdiv((int)$py, 256) + $j), $tilePng); }
+foreach ([0, 3600] as $x) file_put_contents("$tmp/ram/cache/condividi/.tile-" . gmdate('YmdH', time() + $x), (string)CI_MAX_TILE_ORA);
 $png = fn(string $q) => array_slice(http("campo_scheda.php?$q"), 0, 2);
 [$rc, $b] = $png("v=33ffea-$t1"); $dim = @getimagesizefromstring($b) ?: [0, 0];
 prova('scheda tecnica: un PNG intero', [$rc, $dim[0], $dim[1]], [200, CS_L, CS_A]);
@@ -266,6 +271,49 @@ prova('telemetria in righe', [$rg['Velocità in quel punto'] ?? '', $rg['Salita 
     ['GS 141 · IAS 138 kt · Mach 0,21', '+2.112 / −1.408 ft/min', 'rollio massimo 34° · prua 000°', '001° / 14 kt · −4 °C · a 1.500 ft', '4001 → 7700', false]);
 prova('telemetria che manca: non raccolta, non trasmessa, completa', [campo_scheda_nota([]), campo_scheda_nota($tel), campo_scheda_nota(['roll' => 0.0, 'aria' => ['ft' => 1], 'auto' => ['alt' => 3000]])],
     ['Telemetria non raccolta per questo passaggio', 'Non trasmessi: impostazioni di bordo', '']);
+// --- le schede nel canale pubblico: un Telegram finto annota le richieste
+$portaT = $porta + 1; mkdir("$tmp/tg");
+file_put_contents("$tmp/tg/index.php", '<?php file_put_contents(__DIR__ . "/richieste", json_encode([basename($_SERVER["REQUEST_URI"]), $_POST, isset($_FILES["photo"]) ? getimagesize($_FILES["photo"]["tmp_name"])[0] : 0]) . "\n", FILE_APPEND);
+    if (is_file(__DIR__ . "/rotto")) { http_response_code(429); exit(\'{"ok":false,"description":"piano","parameters":{"retry_after":9}}\'); } echo \'{"ok":true,"result":{"message_id":77}}\';');
+$tg = proc_open([PHP_BINARY, '-S', "127.0.0.1:$portaT", "$tmp/tg/index.php"], [1 => ['file', '/dev/null', 'w'], 2 => ['file', '/dev/null', 'w']], $tubiT); usleep(400000);
+file_put_contents("$tmp/dati/canale_telegram.json", '{"token": "1:FINTO", "chat": "@prova", "base": "https://esempio.test/milair/"}');
+$canale = function (string $arg = '') use ($radice, $portaT): string { exec("MILAIR_TELEGRAM_API=http://127.0.0.1:$portaT " . PHP_BINARY . ' ' . escapeshellarg("$radice/canale_telegram.php") . " $arg 2>&1", $o); return implode("\n", $o); };
+$richieste = fn() => array_map(fn($r) => json_decode($r, true), @file("$tmp/tg/richieste") ?: []);
+$vivoPrima = file_get_contents("$tmp/ram/campo-vivo.json"); $campoPrima = file_get_contents("$tmp/dati/campo.json");
+$passa = fn(string $hx, string $cl, int $fa, ?string $in = null, ?string $cs = 'IAM5') => ['hex' => $hx, 'classe' => $cl, 'int' => $in, 'callsign' => $cs, 'tipo' => 'toccata', 'certo' => 1, 'vic_t' => time() - $fa - 100, 'vic_nm' => 0.1, 'vic_ft' => 20, 'min_ft' => 20, 'gs' => 90,
+    'pista' => '04', 'qnh' => 1013, 'manovre' => [['t' => time() - $fa - 100, 'pista' => '04', 'ft' => 0, 'tipo' => 'touch_and_go', 'certo' => 1]], 'c' => time() - $fa, 'p' => [[time() - $fa - 200, 43.6, 10.3, 1500, 120, 30], [time() - $fa - 100, 43.68, 10.39, null, 90, 40], [time() - $fa, 43.8, 10.5, 1500, 120, 30]]];
+$scrivi = function (array $attesa, mixed $canaleConf) use ($tmp, $campoPrima): void {
+    file_put_contents("$tmp/ram/campo-vivo.json", json_encode(['agg' => time(), 'icao' => 'LIRP', 'meteo' => null, 'attesa' => $attesa, 'vivi' => []]));
+    file_put_contents("$tmp/dati/campo.json", json_encode(json_decode($campoPrima, true) + ($canaleConf === null ? [] : ['canale' => $canaleConf])));
+};
+$id = fn(array $x) => $x['hex'] . '-' . $x['p'][0][0];
+$db->exec("INSERT INTO interest_rules (field, pattern, label, enabled, notify) VALUES ('hex', '300009', 'LISTAOK', 1, 1)");
+$tutti = [$passa('33ffea', 'mil', 3000), $passa('33fffb', 'mil', 600), $passa('300002', 'int', 3000, 'RISERVATA'), $passa('300009', 'int', 3100, 'LISTAOK', 'SEGUITO9'), $passa('300001', 'civ', 3000, null, 'RYR1'), ['classe' => 'gen', 'tipo' => 'locale', 'vic_t' => time() - 3000, 'c' => time() - 3000]];
+$scrivi($tutti, null); $canale(); prova('canale: senza "canale" in campo.json nessuna scheda', array_filter($richieste(), fn($r) => $r[0] === 'sendPhoto'), []);
+$scrivi($tutti, true); $canale(); prova('canale: il primo giro segna l\'ora e non pubblica il passato', array_filter($richieste(), fn($r) => $r[0] === 'sendPhoto'), []);
+$x = $canale('--prova');
+prova('canale: maturi, militari e seguiti che avvisano; non gli altri', array_map(fn($k) => str_contains($x, "scheda $k "), [$id($tutti[0]), $id($tutti[1]), $id($tutti[2]), $id($tutti[3]), $id($tutti[4])]), [true, false, false, true, false]);
+$x = $canale("--prova 33ffea-$t1");
+prova('canale: un post solo nelle due lingue', array_map(fn($k) => str_contains($x, $k), ['(LIRP)', '━━━ 🇮🇹 ━━━', 'pista 04', '━━━ 🇬🇧 ━━━', 'runway 04', 'https://esempio.test/milair/condividi.php/it/7/33ffea', '#AviazioneMilitare', '#MilitaryAviation']), array_fill(0, 8, true));
+prova('canale: un privato, o un passaggio in corso, non si pubblica nemmeno a mano', [str_contains($canale("--invia 300001-$t1"), 'non trovato'), str_contains($canale('--invia 300abc-1700000000'), 'non trovato'), count($richieste())], [true, true, 0]);
+$st = new SQLite3("$tmp/dati/canale_telegram.db"); $st->busyTimeout(5000); $st->exec("UPDATE meta SET v = '" . (time() - 7200) . "' WHERE k = 'schede_inizio'");
+touch("$tmp/tg/rotto"); $canale(); prova('canale: Telegram chiede di aspettare, non e\' un tentativo e ci si ferma', [count($richieste()), $st->querySingle('SELECT SUM(tentativi) || COUNT(*) FROM schede')], [1, '01']);
+unlink("$tmp/tg/rotto"); unlink("$tmp/tg/richieste"); $canale(); $canale(); $r = $richieste();
+prova('canale: ogni scheda una volta sola, con la foto', [array_column($r, 0), array_column($r, 2), $r[0][1]['chat_id'] ?? '', $r[0][1]['parse_mode'] ?? '', $st->querySingle('SELECT COUNT(*) FROM schede WHERE message_id = 77')], [['sendPhoto', 'sendPhoto'], [CS_L, CS_L], '@prova', 'HTML', 2]);
+prova('canale: lo stato le conta', json_decode($canale('--stato'), true)['schede_oggi'] ?? null, 2);
+$scrivi([$passa('33fffb', 'mil', 3000, null, 'TIGER1'), $passa('33ffea', 'mil', 200)], ['classi' => ['mil'], 'salta' => ['tiger'], 'attesa_min' => 0]); $canale(); $r = $richieste();
+prova('canale: prefissi da saltare e attesa su misura', [count($r), str_contains($r[2][1]['caption'] ?? '', 'IAM5')], [3, true]);
+// un pezzo di cartina che manca: si riprova, e solo l'ultima volta si pubblica lo stesso
+$buchi = glob("$dirTile/base-1[12]-*"); foreach ($buchi as $f) rename($f, "$f.via");
+$scrivi([$passa('33ffea', 'mil', 3300, null, 'IAM8')], true); $n0 = count($richieste()); $canale(); $canale(); $n2 = count($richieste()); $x = $canale(); $r = $richieste();
+prova('canale: cartina incompleta, si aspetta e poi si pubblica comunque', [$n2 - $n0, count($r) - $n0, str_contains($r[$n0][1]['caption'] ?? '', 'IAM8'), str_contains($x, 'pubblicata la scheda')], [0, 1, true, true]);
+foreach ($buchi as $f) rename("$f.via", $f);
+prova('canale: niente file dimenticati in RAM', glob("$tmp/ram/scheda*"), []);
+require_once "$radice/canale_campo_lib.php";
+$parti = fn(string $l, int $n) => ['testo' => "<b>$l</b>\n• " . str_repeat('è', $n), 'corto' => "<b>$l</b>", 'link' => '<a href="https://esempio.test/' . str_repeat('x', 900) . '">a &amp; b</a>', 'tag' => ['#Uno', "#$l"], 'testa' => '📍 X', 'nome' => 'X'];
+$lung = [scheda_didascalia(['it' => $parti('it', 100), 'en' => $parti('en', 100)]), scheda_didascalia(['it' => $parti('it', 700), 'en' => $parti('en', 700)]), scheda_didascalia(['it' => $parti('it', 9), 'en' => null])];
+prova('didascalia: sta nel limite, accorciando le manovre; una lingua sola se l\'altra manca', [scheda_lunga('📍&lt;b'), str_contains($lung[0], 'èè'), max(array_map('scheda_lunga', $lung)) <= 1024, str_contains($lung[1], 'è'), str_contains($lung[1], '<b>en</b>'), str_contains($lung[2], '🇬🇧')], [4, true, true, false, true, false]);
+proc_terminate($tg); $st->close(); unlink("$tmp/dati/canale_telegram.json"); file_put_contents("$tmp/ram/campo-vivo.json", $vivoPrima); file_put_contents("$tmp/dati/campo.json", $campoPrima);
 rename("$tmp/dati/campo.json", "$tmp/dati/c.json"); prova('senza campo.json la pagina non c\'e\'', [http('campo.php')[0], str_contains(http('index.php')[1], 'campo.php')], [404, false]); rename("$tmp/dati/c.json", "$tmp/dati/campo.json");
 prova('analisi: solo dopo il login, e con il gettone', [http('analisi.php')[0], http('analisi.php', "$tmp/c", ['azione' => 'chiedi', 'tipo' => 'schemi', 'ajax' => '1'])[0]], [302, 403]);
 $j = json_decode($chiedi("$tmp/c", ['tipo' => 'scheda', 'hex' => '33ffea', 'extra' => 'note'])[1], true); $id = $j['id'] ?? 0;

@@ -112,6 +112,29 @@ function ci_px(float $lat, float $lon, int $z): array {
     return [($lon + 180) / 360 * $n, (0.5 - log((1 + $s) / (1 - $s)) / (4 * M_PI)) * $n];
 }
 
+/**
+ * Scarica piu' immagini insieme: $url e' chiave => indirizzo, $fatto(chiave, dati) per ognuna buona.
+ * Su poche connessioni: aprirne 24 nello stesso istante, con piu' cartine disegnate insieme, le faceva
+ * scadere tutte, e l'immagine usciva senza fondo.
+ */
+function ci_scarica(array $url, callable $fatto): void {
+    $mh = curl_multi_init(); $ch = [];
+    curl_multi_setopt($mh, CURLMOPT_MAX_HOST_CONNECTIONS, 4);
+    foreach ($url as $k => $u) {
+        $h = curl_init($u);
+        curl_setopt_array($h, [CURLOPT_RETURNTRANSFER => true, CURLOPT_TIMEOUT => 12, CURLOPT_CONNECTTIMEOUT => 5, CURLOPT_USERAGENT => 'MilAirITA/1.4',
+                               CURLOPT_HTTP_VERSION => CURL_HTTP_VERSION_2TLS, CURLOPT_PIPEWAIT => true]);
+        curl_multi_add_handle($mh, $h); $ch[$k] = $h;
+    }
+    do { $st = curl_multi_exec($mh, $attive); if ($attive) curl_multi_select($mh, 1.0); } while ($attive && $st === CURLM_OK);
+    foreach ($ch as $k => $h) {
+        $dati = curl_multi_getcontent($h);
+        if (curl_getinfo($h, CURLINFO_HTTP_CODE) === 200 && $dati && @imagecreatefromstring($dati)) $fatto($k, $dati);
+        curl_multi_remove_handle($mh, $h); curl_close($h);
+    }
+    curl_multi_close($mh);
+}
+
 /** Le tile che servono, scaricate insieme (curl_multi) se non sono gia' in RAM. */
 function ci_tile(array $chiavi): array {
     $out = []; $mancano = [];
@@ -122,24 +145,23 @@ function ci_tile(array $chiavi): array {
         else $mancano[implode('/', $k)] = [$f, sprintf(CI_TILE[$strato], $z, $y, $x)];
     }
     if ($mancano && ci_conta('tile', CI_MAX_TILE_ORA, count($mancano))) {
-        $mh = curl_multi_init(); $ch = [];
-        foreach ($mancano as $k => [$f, $u]) {
-            $h = curl_init($u);
-            curl_setopt_array($h, [CURLOPT_RETURNTRANSFER => true, CURLOPT_TIMEOUT => 12, CURLOPT_CONNECTTIMEOUT => 5, CURLOPT_USERAGENT => 'MilAirITA/1.4']);
-            curl_multi_add_handle($mh, $h); $ch[$k] = $h;
-        }
-        do { $st = curl_multi_exec($mh, $attive); if ($attive) curl_multi_select($mh, 1.0); } while ($attive && $st === CURLM_OK);
-        foreach ($ch as $k => $h) {
-            $dati = curl_multi_getcontent($h);
-            if (curl_getinfo($h, CURLINFO_HTTP_CODE) === 200 && $dati && @imagecreatefromstring($dati)) {
-                // la cache e' di Apache: uno script lanciato da un altro utente usa la tile senza tenerla
-                $out[$k] = @file_put_contents($mancano[$k][0], $dati) ? $mancano[$k][0] : 'data://image/png;base64,' . base64_encode($dati);
-            }
-            curl_multi_remove_handle($mh, $h); curl_close($h);
-        }
-        curl_multi_close($mh);
+        // la cache e' di Apache: uno script lanciato da un altro utente usa la tile senza tenerla.
+        // Si scrive in un colpo solo: chi disegna nello stesso momento leggerebbe una tile a meta'
+        $tieni = function (string $k, string $dati) use (&$out, $mancano): void {
+            [$f, $tmp] = [$mancano[$k][0], $mancano[$k][0] . '.' . getmypid()];
+            $out[$k] = @file_put_contents($tmp, $dati) === strlen($dati) && @rename($tmp, $f) ? $f : 'data://image/png;base64,' . base64_encode($dati);
+        };
+        ci_scarica(array_map(fn($x) => $x[1], $mancano), $tieni);
+        // una seconda volta, solo se la fonte risponde: ferma del tutto, si resta senza fondo
+        if ($restano = array_diff_key($mancano, $out)) if (count($restano) < count($mancano)) ci_scarica(array_map(fn($x) => $x[1], $restano), $tieni);
     }
     return $out;
+}
+
+/** Quante tile del fondo sono mancate finora alle cartine di questo processo. */
+function ci_mancate(int $altre = 0): int {
+    static $n = 0;
+    return $n += $altre;
 }
 
 /**
@@ -158,7 +180,7 @@ function ci_cartina(int $z, float $sx, float $sy, int $largo, int $alto) {
     foreach (['base', 'nomi'] as $strato) {
         for ($tx = $tx0; $tx <= $tx1; $tx++) for ($ty = $ty0; $ty <= $ty1; $ty++) {
             $k = "$strato/$z/" . ((($tx % $n) + $n) % $n) . "/$ty";
-            if (!isset($tile[$k]) || !($t = @imagecreatefromstring((string)file_get_contents($tile[$k])))) continue;
+            if (!isset($tile[$k]) || !($t = @imagecreatefromstring((string)file_get_contents($tile[$k])))) { ci_mancate($strato === 'base' ? 1 : 0); continue; }
             imagecopy($mappa, $t, (int)round($tx * 256 - $sx), (int)round($ty * 256 - $sy), 0, 0, 256, 256);
             imagedestroy($t);
         }
