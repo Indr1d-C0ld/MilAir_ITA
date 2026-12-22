@@ -325,6 +325,13 @@ function cs_profilo($im, array $serie, int $x, int $y, int $w, int $h, string $c
     imagecopyresampled($im, $g, $x - 8, $y - 8, 0, 0, $w + 16, $h + 16, ($w + 16) * $S, ($h + 16) * $S);
 }
 
+// Che cosa manca alla telemetria. Senza nessun dato il passaggio e' di prima che si raccogliesse: il velivolo non c'entra
+function campo_scheda_nota(array $tel): string {
+    if (!$tel) return t('Telemetria non raccolta per questo passaggio');
+    $manca = array_filter([!isset($tel['roll']) ? t('assetto') : '', !isset($tel['aria']) ? t('vento in quota') : '', !isset($tel['auto']) ? t('impostazioni di bordo') : '']);
+    return $manca ? t('Non trasmessi: %s', implode(', ', $manca)) : '';
+}
+
 /** La scheda, come immagine GD. */
 function campo_scheda_immagine(array $campo, array $p) {
     $im = imagecreatetruecolor(CS_L, CS_A);
@@ -381,10 +388,8 @@ function campo_scheda_immagine(array $campo, array $p) {
         }
         $y += 41;
     }
-    if (array_diff_key(['volo' => 1, 'aria' => 1, 'auto' => 1], $p['tel']) && $y + 20 < $fondo) {
-        $manca = array_filter([!isset($p['tel']['roll']) ? t('assetto') : '', !isset($p['tel']['aria']) ? t('vento in quota') : '', !isset($p['tel']['auto']) ? t('impostazioni di bordo') : '']);
-        if ($manca) { ci_testo($im, 'sans', 9.5, $X, $y + 4, '#7d8c99', t('Non trasmessi: %s', implode(', ', $manca)), $W); $y += 24; }
-    }
+    $nota = campo_scheda_nota($p['tel']);
+    if ($nota !== '' && $y + 20 < $fondo) ci_testo($im, 'sans', cs_corpo('sans', $nota, 9.5, 8, $W), $X, $y + 4, '#7d8c99', $nota, $W);
     // Profili: quota e velocita', stesso asse del tempo
     $t0 = $p['punti'][0][0]; $t1 = max($t0 + 60, end($p['punti'])[0]);
     $zona = [];

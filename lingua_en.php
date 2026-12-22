@@ -58,6 +58,7 @@ return [
     'Ritira dal diario' => 'Withdraw from the logbook',
     'Pubblica nel diario' => 'Publish in the logbook',
     'Modello locale · la bozza va riletta prima della pubblicazione.' => 'Local model · the draft must be reviewed before publishing.',
+    'Telemetria non raccolta per questo passaggio' => 'No telemetry was collected for this pass',
     'Testo della sintesi (Markdown) — modificabile:' => 'Summary text (Markdown) — editable:',
     'Salva modifiche' => 'Save changes',
     'Elimina sintesi' => 'Delete summary',

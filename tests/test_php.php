@@ -264,6 +264,8 @@ $tel = ['volo' => ['t' => $t1, 'd' => 0.1, 'ft' => 900, 'ias' => 138, 'mach' => 
 $rg = array_column(campo_scheda_righe(['tel' => $tel, 'vic_nm' => 0.1, 'vic_ft' => 20, 'vic_t' => $t1, 'min_ft' => 20, 'gs' => 141, 'qnh' => 1016, 'meteo' => null]), 1, 0);
 prova('telemetria in righe', [$rg['Velocità in quel punto'] ?? '', $rg['Salita e discesa'] ?? '', $rg['Assetto'] ?? '', $rg['Vento in quota'] ?? '', $rg['Squawk'] ?? '', isset($rg['Impostato a bordo'])],
     ['GS 141 · IAS 138 kt · Mach 0,21', '+2.112 / −1.408 ft/min', 'rollio massimo 34° · prua 000°', '001° / 14 kt · −4 °C · a 1.500 ft', '4001 → 7700', false]);
+prova('telemetria che manca: non raccolta, non trasmessa, completa', [campo_scheda_nota([]), campo_scheda_nota($tel), campo_scheda_nota(['roll' => 0.0, 'aria' => ['ft' => 1], 'auto' => ['alt' => 3000]])],
+    ['Telemetria non raccolta per questo passaggio', 'Non trasmessi: impostazioni di bordo', '']);
 rename("$tmp/dati/campo.json", "$tmp/dati/c.json"); prova('senza campo.json la pagina non c\'e\'', [http('campo.php')[0], str_contains(http('index.php')[1], 'campo.php')], [404, false]); rename("$tmp/dati/c.json", "$tmp/dati/campo.json");
 prova('analisi: solo dopo il login, e con il gettone', [http('analisi.php')[0], http('analisi.php', "$tmp/c", ['azione' => 'chiedi', 'tipo' => 'schemi', 'ajax' => '1'])[0]], [302, 403]);
 $j = json_decode($chiedi("$tmp/c", ['tipo' => 'scheda', 'hex' => '33ffea', 'extra' => 'note'])[1], true); $id = $j['id'] ?? 0;
