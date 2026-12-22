@@ -241,6 +241,9 @@ $j2 = json_decode($chiedi("$tmp/a", ['tipo' => 'schemi'])[1], true)['id'];
 prova('ognuno vede le sue: quella dell\'admin no', [http("analisi.php?id=$j2", "$tmp/c")[0], str_contains(http('analisi.php', "$tmp/c")[1], "id=$j2\"")], [404, false]);
 for ($i = 0; $i < 2; $i++) { $coda('prendi'); $coda("consegna $j2", '{"errore":"Ollama fermo"}'); }
 prova('due tentativi, poi non riuscita', ia_db_riga("SELECT stato, tentativi, errore FROM lavori WHERE id = $j2"), ['stato' => 'errore', 'tentativi' => 2, 'errore' => 'Ollama fermo']);
+$j3 = json_decode($chiedi("$tmp/a", ['tipo' => 'schemi', 'giorni' => '7'])[1], true)['id'];
+exec(PHP_BINARY . ' ' . escapeshellarg("$radice/ia_coda.php") . ' prendi --attendi 9 | true');
+prova('chi aspettava se n\'e\' andato: il lavoro resta in coda', ia_db_riga("SELECT stato FROM lavori WHERE id = $j3")['stato'], 'attesa');
 prova('ia_coda.php dal web: 404', http('ia_coda.php')[0], 404);
 prova('ia.db non e\' leggibile da altri', substr(sprintf('%o', fileperms("$tmp/dati/ia.db")), -3), '660');
 $err = array_unique(preg_grep('/PHP (Fatal|Warning|Deprecated)/', @file("$tmp/err.log") ?: []));

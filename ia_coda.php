@@ -21,7 +21,9 @@ switch ($argv[1] ?? '') {
         $segno = 0;
         do {
             // una riga al minuto basta a dire che e' vivo; fra una e l'altra solo letture
-            if (time() - $segno >= 60) { ia_segna_vivo('pronto', $modello); $segno = time(); echo ' '; @ob_flush(); flush(); if (connection_aborted()) exit; }
+            if (time() - $segno >= 60) { ia_segna_vivo('pronto', $modello); $segno = time(); }
+            // se chi aspettava se n'e' andato (ssh chiuso) ci si ferma prima di prendergli un lavoro
+            if (@fwrite(STDOUT, ' ') === false) exit;
             if (ia_db()->querySingle("SELECT 1 FROM lavori WHERE stato = 'attesa' OR (stato = 'corso' AND preso < " . (time() - IA_SCADENZA_S) . ') LIMIT 1') && ($l = ia_prendi())) {
                 ia_segna_vivo('lavora', $modello);
                 echo json_encode($l, JSON_UNESCAPED_UNICODE | JSON_INVALID_UTF8_SUBSTITUTE), "\n";
