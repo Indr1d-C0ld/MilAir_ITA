@@ -1455,7 +1455,9 @@ class Manovre:
 # --- Il campo osservato: chi passa basso attorno a un aeroporto ----------------
 # campo.json in MILAIR_DATI, facoltativo:
 #   {"icao": "LIPZ", "piste": [{"nome": "04/22", "a": [lat, lon], "b": [lat, lon]}]}
-# ("piste", facoltativo, con la soglia del primo numero e quella opposta). L'idea e' di AboveTustin
+# ("piste", facoltativo, con la soglia del primo numero e quella opposta; "avvisi": true, facoltativo,
+# annuncia chi entra nella zona con la scheda tecnica, vedi campo_avvisa.php; oppure
+# {"classi": ["mil", "int"], "salta": ["prefissi di hex, nominativo, marche o modello"]}). L'idea e' di AboveTustin
 # (github.com/kevinabrandon/AboveTustin, licenza MIT): una zona attorno a un punto, e di chi
 # la attraversa si tiene il momento in cui e' passato piu' vicino. Il traffico e' quello che
 # il giro ha gia' scaricato; soltanto mentre un militare o un velivolo seguito e' vicino e
@@ -1471,13 +1473,22 @@ CAMPO_BUCO = 180                                   # oltre, fra due punti non si
 CAMPO_FITTO = 10                                   # secondi fra due letture quando c'e' qualcuno da seguire
 CAMPO_METAR = "https://aviationweather.gov/api/data/metar?ids={icao}&format=json&hours={ore}"
 CAMPO_GIORNI_CIVILI = 90                           # poi dei civili restano solo i conteggi
+CAMPO_USCITO = 120                                 # secondi fuori dalla zona, e la scheda si aggiorna
+# La telemetria dei militari e dei velivoli seguiti, con i nomi di readsb. Ogni gruppo e' una lettura
+# sola, quella piu' vicina al campo: il vento non si mescola con la quota di un altro momento.
+CAMPO_TELEMETRIA = {
+    "volo": ("alt_geom", "baro_rate", "geom_rate", "ias", "tas", "mach", "roll", "mag_heading", "true_heading"),
+    "aria": ("wd", "ws", "oat"),
+    "auto": ("nav_qnh", "nav_altitude_mcp", "nav_altitude_fms", "nav_heading", "nav_modes"),
+    "segnale": ("type", "nic", "nac_p"),
+}
 CAMPO_SCHEMA = (
     """CREATE TABLE IF NOT EXISTS campo_passaggi (
         icao TEXT NOT NULL, hex TEXT NOT NULL, inizio INTEGER NOT NULL, fine INTEGER NOT NULL,
         tipo TEXT NOT NULL, certo INTEGER NOT NULL, classe TEXT NOT NULL, interest TEXT,
         callsign TEXT, reg TEXT, model_t TEXT,
         vic_t INTEGER NOT NULL, vic_nm REAL NOT NULL, vic_ft INTEGER, min_ft INTEGER, gs INTEGER,
-        pista TEXT, qnh INTEGER, manovre TEXT, dati BLOB, PRIMARY KEY (icao, hex, inizio)) WITHOUT ROWID""",
+        pista TEXT, qnh INTEGER, manovre TEXT, dati BLOB, tel TEXT, PRIMARY KEY (icao, hex, inizio)) WITHOUT ROWID""",
     """CREATE TABLE IF NOT EXISTS campo_ore (
         icao TEXT NOT NULL, ora INTEGER NOT NULL, classe TEXT NOT NULL, tipo TEXT NOT NULL,
         n INTEGER NOT NULL, PRIMARY KEY (icao, ora, classe, tipo)) WITHOUT ROWID""",
@@ -1500,6 +1511,9 @@ class Campo:
         self.prossimo_metar = 0.0
         self.recupero: Optional[float] = None       # quando (ri)provare a leggere l'archivio; None = fatto
         self.ultimi: tuple = (set(), {})            # militari e liste d'interesse dell'ultimo giro
+        self.avvisi: Optional[dict] = None          # chi annunciare, da campo.json; None = nessuno
+        self.annunci: List[Tuple[str, str]] = []    # (fase, "hex-inizio") di questo giro
+        self.figli: List[subprocess.Popen] = []
 
     def configura(self, adesso: float) -> bool:
         """Rilegge campo.json se e' cambiato: nessun riavvio per accendere, spegnere o cambiare campo."""
@@ -1524,6 +1538,8 @@ class Campo:
                     print(f"[WARN] campo.json: aeroporto {icao!r} sconosciuto", file=sys.stderr, flush=True)
                 else:
                     self.man = Manovre(self.ap, conf.get("piste") or [])
+                    a = conf.get("avvisi")
+                    self.avvisi = a if isinstance(a, dict) else {} if a else None
             except (OSError, ValueError, AttributeError, KeyError, TypeError) as e:
                 self.ap = None
                 print(f"[WARN] campo.json non leggibile: {e}", file=sys.stderr, flush=True)
@@ -1589,6 +1605,63 @@ class Campo:
         alt = a[3] if b[3] is None else b[3] if a[3] is None else int(round(a[3] + f * (b[3] - a[3])))
         return [int(round(a[0] + f * (b[0] - a[0]))), a[1] + f * (b[1] - a[1]), a[2] + f * (b[2] - a[2]), alt,
                 (a if f < 0.5 else b)[4], None]
+
+    # -- la scheda tecnica: chi entra nella zona, chi ne e' uscito --
+    @staticmethod
+    def telemetria(v: dict, g: dict, t: int, d: float, alt: Optional[int]) -> None:
+        tel = v.setdefault("tel", {})
+        for nome, campi in CAMPO_TELEMETRIA.items():
+            x = {k: g[k] for k in campi if isinstance(g.get(k), (int, float, str, list)) and g[k] not in ("", [])}
+            if x and d <= tel.get(nome, {}).get("d", 999):
+                tel[nome] = {"t": t, "d": round(d, 1), "ft": alt, **x}
+        roll, rateo = safe_float(g.get("roll")), safe_int(g.get("baro_rate", g.get("geom_rate")))
+        if alt is not None and roll is not None and abs(roll) > abs(tel.get("roll", 0)):
+            tel["roll"] = round(roll, 1)
+        if alt is not None and rateo is not None:
+            tel["su"], tel["giu"] = max(tel.get("su", 0), rateo), min(tel.get("giu", 0), rateo)
+        sq = str(g.get("squawk") or "").strip()
+        if sq and sq not in tel.setdefault("sq", []) and len(tel["sq"]) < 6:
+            tel["sq"].append(sq)
+
+    def in_zona(self, p: list) -> bool:
+        if p[3] is None or self.dista(p) > CAMPO_RAGGIO_NM:
+            return False
+        return self.sopra(self.corretti([p])[0][0][3]) <= CAMPO_QUOTA_FT
+
+    def da_annunciare(self, v: dict) -> bool:
+        # dei privati non si annuncia mai niente, qualunque cosa dica campo.json
+        if self.avvisi is None or v["classe"] == "gen" or v["classe"] not in (self.avvisi.get("classi") or ("mil", "int")):
+            return False
+        salta = self.avvisi.get("salta")
+        salta = [str(x).upper() for x in salta if x] if isinstance(salta, list) else []
+        nomi = [str(v.get(k) or "").upper() for k in ("hex", "callsign", "reg", "model_t")]
+        return not any(n.startswith(x) for x in salta for n in nomi)
+
+    def annuncia(self) -> None:
+        """Ingresso: la prima volta nella zona, in volo. Aggiorna: ne e' uscito da un po', ma e' ancora nei dintorni."""
+        for v in self.vivi.values():
+            p, fase = v["p"][-1], None
+            if self.in_zona(p):
+                if not v.get("av") and any(x[3] is not None and (x[4] or 0) >= 40 for x in v["p"]) and self.da_annunciare(v):
+                    fase = "ingresso"
+                if v.get("av") or fase:
+                    v["av"], v["z"] = 1, p[0]
+            elif v.get("av") == 1 and p[0] - v["z"] >= CAMPO_USCITO:
+                v["av"], fase = 2, "aggiorna"
+            if fase:
+                v["r"] = self.passaggio(v["p"])         # quel che si sa finora
+                self.annunci.append((fase, f"{v['hex']}-{v['p'][0][0]}"))
+
+    def lancia_annunci(self) -> None:
+        """Li consegna campo_avvisa.php, senza aspettarlo: qui si legge ogni pochi secondi."""
+        self.figli = [f for f in self.figli if f.poll() is None]
+        script = os.path.join(os.path.dirname(os.path.abspath(__file__)), "campo_avvisa.php")
+        for fase, chi in self.annunci:
+            try:
+                self.figli.append(subprocess.Popen(["nice", "-n", "10", "php", script, fase, chi], stdin=subprocess.DEVNULL))
+            except OSError as e:
+                print(f"[WARN] Scheda del campo non annunciata: {e}", file=sys.stderr, flush=True)
+        self.annunci = []
 
     def passaggio(self, punti: List[list]) -> Optional[dict]:
         """Che cosa ha fatto attorno al campo, o None se non e' passato nella zona (o non ha volato)."""
@@ -1664,12 +1737,14 @@ class Campo:
                 continue
             visti.add(chiave)
             self.uno(adesso, chiave, ac, self.classe(ac, ac.hex in militari, interessi.get(ac.hex), safe_int(g.get("dbFlags")) or 0),
-                     interessi.get(ac.hex))
+                     interessi.get(ac.hex), g)
         for k in [k for k, v in self.vivi.items() if adesso - v["u"] > CAMPO_PAUSA]:
             self.chiudi(k, adesso)
+        self.annuncia()
         RACCOLTA["campo"] = {"icao": self.ap[0], "vivi": len(self.vivi)}
         self.scarica(adesso)
         self.salva_ram(adesso)
+        self.lancia_annunci()
 
     def occupato(self, adesso: float) -> bool:
         """C'e' un militare o un velivolo seguito in volo, vicino e basso?"""
@@ -1693,7 +1768,8 @@ class Campo:
         except Exception as e:
             print(f"[WARN] Campo, lettura fitta: {e}", file=sys.stderr, flush=True)
 
-    def uno(self, adesso: float, chiave: str, ac: "Aircraft", classe: str, interest: Optional[str]) -> None:
+    def uno(self, adesso: float, chiave: str, ac: "Aircraft", classe: str, interest: Optional[str],
+             g: Optional[dict] = None) -> None:
         punto = [int(adesso - (ac.seen_pos or 0)), round(ac.lat, 5), round(ac.lon, 5), None if ac.ground else ac.alt_baro,
                  None if ac.gs is None else int(round(ac.gs)), None if ac.track is None else int(round(ac.track)) % 360]
         v = self.vivi.get(chiave)
@@ -1719,6 +1795,8 @@ class Campo:
             v["classe"] = classe
         if v["classe"] != "gen":
             v.update({k: x for k, x in (("callsign", ac.flight), ("reg", ac.reg), ("model_t", ac.model_t), ("int", interest)) if x})
+        if g and v["classe"] in ("mil", "int"):
+            self.telemetria(v, g, punto[0], self.dista(punto), punto[3])
 
     def chiudi(self, chiave: str, adesso: float) -> None:
         v = self.vivi.pop(chiave)
@@ -1729,18 +1807,29 @@ class Campo:
         if v["classe"] == "gen":
             r = {"classe": "gen", "tipo": r["tipo"], "vic_t": r["vic_t"] // 3600 * 3600, "c": r["c"]}   # niente che dica chi era
         else:
-            r.update({k: v.get(k) for k in ("hex", "callsign", "reg", "model_t", "int", "p")})
+            r.update({k: v.get(k) for k in ("hex", "callsign", "reg", "model_t", "int", "p", "tel")})
+            if self.da_annunciare(v):
+                self.annunci.append(("uscita", f"{v['hex']}-{v['p'][0][0]}"))
         self.attesa.append(r)
 
     # -- su disco --
+    @staticmethod
+    def schema(conn) -> None:
+        for q in CAMPO_SCHEMA:
+            conn.execute(q)
+        if "tel" not in [r[1] for r in conn.execute("PRAGMA table_info(campo_passaggi)")]:      # nata prima della telemetria
+            conn.execute("ALTER TABLE campo_passaggi ADD COLUMN tel TEXT")
+
     def righe(self, conn, passaggi: List[dict]) -> None:
         for r in passaggi:
             if r["classe"] != "gen":
-                conn.execute("INSERT OR REPLACE INTO campo_passaggi VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)", (
+                conn.execute("""INSERT OR REPLACE INTO campo_passaggi (icao, hex, inizio, fine, tipo, certo, classe, interest, callsign, reg, model_t,
+                                vic_t, vic_nm, vic_ft, min_ft, gs, pista, qnh, manovre, dati, tel) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)""", (
                     self.ap[0], r["hex"], r["p"][0][0], r["p"][-1][0], r["tipo"], r["certo"], r["classe"], r.get("int"),
                     r.get("callsign"), r.get("reg"), r.get("model_t"), r["vic_t"], r["vic_nm"], r["vic_ft"], r["min_ft"], r["gs"],
                     r["pista"], r["qnh"], json.dumps(r["manovre"], separators=(",", ":")) if r["manovre"] else None,
-                    zlib.compress(json.dumps(r["p"], separators=(",", ":")).encode(), 9)))
+                    zlib.compress(json.dumps(r["p"], separators=(",", ":")).encode(), 9),
+                    json.dumps(r["tel"], separators=(",", ":")) if r.get("tel") else None))
             conn.execute("""INSERT INTO campo_ore VALUES (?,?,?,?,1) ON CONFLICT (icao, ora, classe, tipo) DO UPDATE SET n = n + 1""",
                          (self.ap[0], r["vic_t"] // 3600, r["classe"], r["tipo"]))
 
@@ -1752,8 +1841,7 @@ class Campo:
             conn = sqlite3.connect(self.db_path, timeout=30)
             try:
                 with conn:
-                    for q in CAMPO_SCHEMA:
-                        conn.execute(q)
+                    self.schema(conn)
                     self.righe(conn, self.attesa)
                     conn.execute("DELETE FROM campo_passaggi WHERE classe = 'civ' AND fine < ?", (int(adesso) - CAMPO_GIORNI_CIVILI * 86400,))
             finally:
@@ -1771,8 +1859,7 @@ class Campo:
             conn = sqlite3.connect(self.db_path, timeout=30)
             try:
                 with conn:
-                    for q in CAMPO_SCHEMA:
-                        conn.execute(q)
+                    self.schema(conn)
                     if conn.execute("SELECT 1 FROM campo_stato WHERE icao = ?", (self.ap[0],)).fetchone():
                         return 0
                     trovati, dal = [], None

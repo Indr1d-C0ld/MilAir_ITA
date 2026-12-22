@@ -560,6 +560,84 @@ class CampoOsservato(unittest.TestCase):
         self.assertEqual(list(d.vivi), ["33ff01"])
         self.assertEqual(self.tutto("SELECT COUNT(*) FROM campo_passaggi"), [(1,)])
 
+    # -- gli annunci, per la scheda tecnica --
+    def annunci(self, c, conf=True):
+        with open(self.conf, "w") as fh:
+            json.dump({"icao": "LXXX", "piste": self.PISTE, "avvisi": conf}, fh)
+        fatti = []
+        def tieni():
+            fatti.extend(c.annunci)
+            c.annunci = []
+        c.lancia_annunci = tieni
+        return fatti
+
+    def lungo(self, durata=600):
+        """Attraversa la zona da sud a nord a 120 kt, poi resta nei dintorni."""
+        return [self.punto(t, -10 + t / 30, 0, 2000, 120, 0) for t in range(0, durata, 30)]
+
+    def test_annunci_ingresso_uscita_e_fine(self):
+        c = self.campo()
+        fatti = self.annunci(c)
+        self.vola(c, self.lungo(690))
+        chi = f"33ff01-{T0}"
+        self.assertEqual(fatti, [("ingresso", chi), ("aggiorna", chi), ("uscita", chi)])
+
+    def test_senza_avvisi_nessun_annuncio(self):
+        c = self.campo()
+        fatti = self.annunci(c, False)
+        self.vola(c, self.lungo())
+        self.assertEqual(fatti, [])
+
+    def test_annunci_mai_per_privati_ne_per_chi_si_salta(self):
+        c = self.campo()
+        fatti = self.annunci(c, {"classi": ["mil", "int", "civ", "gen"], "salta": ["c130"]})
+        self.vola(c, self.lungo())                                              # militare, ma C130 si salta
+        self.vola(c, self.lungo(), militari=(), hx="33ff0a", cs="IABCD", reg="I-ABCD", t="C172")
+        self.assertEqual(fatti, [])
+
+    def test_a_terra_non_e_un_ingresso(self):
+        c = self.campo()
+        fatti = self.annunci(c)
+        for t in range(0, 300, 30):
+            c.osserva(T0 + t, [self.ac(self.punto(t, 0.01 * (t // 30), 0, None, 12, 0))], {"33ff01"}, {})
+        self.assertEqual(fatti, [])
+
+    def test_un_riavvio_non_ripete_l_ingresso(self):
+        c = self.campo()
+        fatti = self.annunci(c)
+        for p in self.lungo(330):
+            c.osserva(p[0], [self.ac(p)], {"33ff01"}, {})
+        self.assertEqual([x[0] for x in fatti], ["ingresso"])
+        d = self.campo()
+        altri = self.annunci(d)
+        p = self.punto(340, 1.4, 0, 2000, 120, 0)
+        d.osserva(p[0], [self.ac(p)], {"33ff01"}, {})
+        self.assertEqual(altri, [])
+
+    def test_telemetria_del_punto_piu_vicino(self):
+        c = self.campo()
+        self.annunci(c)
+        for p in self.lungo(690):
+            lontano = abs(p[1] - 42) * 60
+            g = self.ac(p, squawk="4001" if p[0] < T0 + 300 else "7700", baro_rate=int(-64 * lontano), nic=8, nac_p=10, type="adsb_icao",
+                        **({"wd": 200, "ws": 10 + round(lontano), "oat": 4} if lontano > 2.5 else {}))
+            c.osserva(p[0], [g], {"33ff01"}, {})
+        c.osserva(T0 + 1200, [], set(), {})
+        c.scarica(T0 + 1200, True)
+        tel = json.loads(self.tutto("SELECT tel FROM campo_passaggi")[0][0])
+        self.assertEqual((tel["volo"]["d"], tel["volo"]["baro_rate"]), (0.0, 0))
+        self.assertEqual(tel["aria"]["ws"], 13)                                 # il vento c'era solo oltre 2 miglia: vale il piu' vicino
+        self.assertEqual((tel["sq"], tel["su"], tel["giu"]), (["4001", "7700"], 0, -768))
+
+    def test_tabella_nata_senza_telemetria(self):
+        conn = sqlite3.connect(self.db)
+        with conn:
+            for q in f.CAMPO_SCHEMA:
+                conn.execute(q.replace(" tel TEXT,", ""))
+        conn.close()
+        self.vola(self.campo(), self.lungo(), squawk="4001")
+        self.assertEqual(self.tutto("SELECT tel IS NULL FROM campo_passaggi"), [(0,)])
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -3,7 +3,8 @@
 // manovre. Parti comuni a campo.php e «Copia per IA».
 //
 // MILAIR_DATI/campo.json, facoltativo e mai nel repo: un campo vicino a casa dice dove si abita.
-//   {"icao": "LIPZ", "piste": [{"nome": "04/22", "a": [lat, lon], "b": [lat, lon]}]}
+//   {"icao": "LIPZ", "piste": [{"nome": "04/22", "a": [lat, lon], "b": [lat, lon]}], "avvisi": true}
+// "avvisi", facoltativo: la scheda tecnica di chi entra nella zona (campo_avvisa.php).
 // Dei voli privati il logger tiene solo il conto per ora: qui non c'e' modo di sapere chi fossero.
 require_once __DIR__ . '/percorsi.php';
 require_once __DIR__ . '/basi_lib.php';
@@ -45,6 +46,12 @@ function campo_correzione(?array $meteo): int {
     return $meteo && time() - (int)$meteo[0] < 7200 ? (int)round(((float)$meteo[1] - 1013.25) * 27.3) : 0;
 }
 
+/** Un passaggio come lo tiene il logger in RAM, con i nomi delle colonne del database. */
+function campo_da_ram(array $x): array {
+    return ['hex' => $x['hex'], 'inizio' => $x['p'][0][0], 'fine' => end($x['p'])[0], 'interest' => $x['int'] ?? null, 'manovre' => $x['manovre'] ?? [], 'punti' => $x['p'], 'tel' => $x['tel'] ?? []]
+        + array_intersect_key($x, array_flip(['tipo', 'certo', 'classe', 'callsign', 'reg', 'model_t', 'vic_t', 'vic_nm', 'vic_ft', 'min_ft', 'gs', 'pista', 'qnh']));
+}
+
 /** Tutto il periodo: ['passaggi' => dal piu' recente, 'ore' => [[epoch, classe, tipo, n]], 'dal', 'civili_dal']. */
 function campo_dati(array $campo, int $giorni): array {
     $da = $giorni ? time() - $giorni * 86400 : 0;
@@ -63,6 +70,7 @@ function campo_dati(array $campo, int $giorni): array {
         foreach ($r['passaggi'] as &$p) {
             $p['manovre'] = json_decode((string)$p['manovre'], true) ?: [];
             $p['punti'] = json_decode((string)@gzuncompress((string)$p['dati']), true) ?: [];
+            $p['tel'] = json_decode((string)($p['tel'] ?? ''), true) ?: [];
             unset($p['dati']);
         }
         unset($p);
@@ -74,18 +82,23 @@ function campo_dati(array $campo, int $giorni): array {
         if (!isset($x['vic_t'], $x['classe'], $x['tipo']) || $x['vic_t'] < $da) continue;
         $r['ore'][] = [(int)$x['vic_t'], $x['classe'], $x['tipo'], 1];
         if ($x['classe'] === 'gen') continue;
-        $r['passaggi'][] = ['hex' => $x['hex'], 'inizio' => $x['p'][0][0], 'fine' => end($x['p'])[0], 'interest' => $x['int'] ?? null, 'manovre' => $x['manovre'] ?? [], 'punti' => $x['p']]
-            + array_intersect_key($x, array_flip(['tipo', 'certo', 'classe', 'callsign', 'reg', 'model_t', 'vic_t', 'vic_nm', 'vic_ft', 'min_ft', 'gs', 'pista', 'qnh']));
+        $r['passaggi'][] = campo_da_ram($x);
     }
     usort($r['passaggi'], fn($a, $b) => $b['vic_t'] <=> $a['vic_t']);
+    $r['passaggi'] = campo_nomi($r['passaggi']);
+    return $r;
+}
+
+/** I passaggi con nominativo, marche e modello, dove mancano. */
+function campo_nomi(array $passaggi): array {
     // i passaggi ricavati dall'archivio non hanno nominativo e modello: si prendono dai contatti
-    if ($r['passaggi'] && is_file(EVENTS_DB_PATH)) {
+    if ($passaggi && is_file(EVENTS_DB_PATH)) {
         $e = new SQLite3(EVENTS_DB_PATH, SQLITE3_OPEN_READONLY);
         $e->busyTimeout(5000);
         vista_corretta($e, 'aircraft');
         $sa = $e->prepare('SELECT reg, model_t FROM aircraft WHERE hex = :h');
         $sc = $e->prepare("SELECT callsign FROM main.events WHERE hex = :h AND first_seen_utc BETWEEN :i AND :f AND callsign != '' ORDER BY first_seen_utc DESC LIMIT 1");
-        foreach ($r['passaggi'] as &$p) {
+        foreach ($passaggi as &$p) {
             if ($p['classe'] === 'civ' || hex_condiviso($p['hex'])) continue;
             $sa->bindValue(':h', $p['hex']);
             $a = $sa->execute()->fetchArray(SQLITE3_ASSOC) ?: [];
@@ -99,7 +112,7 @@ function campo_dati(array $campo, int $giorni): array {
         }
         unset($p);
     }
-    return $r;
+    return $passaggi;
 }
 
 /** I velivoli militari e seguiti visti in basso sul campo, dai contatti di sempre: hex => ['giorni', 'ultimo', 'reg', 'model_t']. */

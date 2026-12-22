@@ -132,8 +132,8 @@ function ci_tile(array $chiavi): array {
         foreach ($ch as $k => $h) {
             $dati = curl_multi_getcontent($h);
             if (curl_getinfo($h, CURLINFO_HTTP_CODE) === 200 && $dati && @imagecreatefromstring($dati)) {
-                @file_put_contents($mancano[$k][0], $dati);
-                $out[$k] = $mancano[$k][0];
+                // la cache e' di Apache: uno script lanciato da un altro utente usa la tile senza tenerla
+                $out[$k] = @file_put_contents($mancano[$k][0], $dati) ? $mancano[$k][0] : 'data://image/png;base64,' . base64_encode($dati);
             }
             curl_multi_remove_handle($mh, $h); curl_close($h);
         }

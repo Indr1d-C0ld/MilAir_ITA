@@ -105,8 +105,9 @@ foreach ([['33ffea', 'toccata', 'mil', null, null, '04', $man], ['300002', 'arri
 }
 $tr->exec('INSERT INTO campo_ore VALUES (\'LIRP\', ' . intdiv($t1, 3600) . ", 'gen', 'locale', 3), ('LIRP', " . intdiv($t1, 3600) . ", 'mil', 'toccata', 1)");
 $tr->exec("INSERT INTO campo_stato VALUES ('LIRP', $t1, $t1)");
+$vivoT = time();
 file_put_contents("$tmp/ram/campo-vivo.json", json_encode(['agg' => time(), 'icao' => 'LIRP', 'meteo' => [time(), 1023.0, null, 4], 'attesa' => [],
-    'vivi' => ['300abc' => ['hex' => '300abc', 'u' => time(), 'classe' => 'gen', 'p' => [[time(), 43.68, 10.39, 900, 90, 30]]], '33ffea' => ['hex' => '33ffea', 'callsign' => 'IAM77', 'u' => time(), 'classe' => 'mil', 'p' => [[time(), 43.68, 10.39, 1000, 90, 30]]]]]));
+    'vivi' => ['300abc' => ['hex' => '300abc', 'u' => time(), 'classe' => 'gen', 'p' => [[$vivoT, 43.68, 10.39, 900, 90, 30]]], '33ffea' => ['hex' => '33ffea', 'callsign' => 'IAM77', 'u' => time(), 'classe' => 'mil', 'p' => [[$vivoT, 43.68, 10.39, 1000, 90, 30]]]]]));
 $tr->close();
 
 // --- anomalie: funzioni pure
@@ -244,6 +245,25 @@ $b = http('campo.php?giorni=7&chi=tutti')[1]; prova('campo: civili e conto dei p
 prova('campo: filtro per manovra e parametri rotti', [http('campo.php?fa=touch_and_go')[0], http('campo.php?fa[]=1&chi[]=2&giorni[]=3')[0]], [200, 200]);
 $x = ia_testo(ia_richiesta(['tipo' => 'campo', 'filtro' => 'mil', 'giorni' => '7']))['testo'];
 prova('campo per IA: conteggi pronti, il volo seguito solo se richiesto', [str_contains($x, 'Touch and go: 1 certe, 0 probabili'), str_contains($x, 'SEGUITO1'), str_contains($x, 'non militari: 1')], [true, false, true]);
+// la scheda tecnica di un passaggio: l'immagine, il testo dell'annuncio, i privati che non esistono
+require_once "$radice/campo_scheda_lib.php";
+$png = fn(string $q) => array_slice(http("campo_scheda.php?$q"), 0, 2);
+[$rc, $b] = $png("v=33ffea-$t1"); $dim = @getimagesizefromstring($b) ?: [0, 0];
+prova('scheda tecnica: un PNG intero', [$rc, $dim[0], $dim[1]], [200, CS_L, CS_A]);
+prova('... in inglese, e per un volo seguito e una compagnia', [$png("v=33ffea-$t1&l=en")[0], $png("v=300002-$t1")[0], $png("v=300001-$t1")[0]], [200, 200, 200]);
+prova('... indirizzi inventati, rotti, e i privati', [$png('v=33ffea-1')[0], $png("v=33ffeb-$t1")[0], $png('v[]=1')[0], $png('v=../../etc')[0], $png('v=300abc-' . $vivoT)[0]], [404, 404, 404, 404, 404]);
+prova('la pagina del campo la collega', str_contains(http('campo.php?giorni=7')[1], "campo_scheda.php?v=33ffea-$t1"));
+$avvisa = function (string $arg) use ($radice): array { exec(PHP_BINARY . ' ' . escapeshellarg("$radice/campo_avvisa.php") . " $arg --prova 2>&1", $o, $rc); return [$rc, json_decode(implode("\n", $o), true)]; };
+[$rc, $x] = $avvisa("uscita 33ffea-$t1");
+prova('annuncio: che cosa ha fatto, e la traccia di quell\'ora', [$rc, $x['type'] ?? '', str_contains($x['title'] ?? '', 'IAM2'), str_contains($x['title'] ?? '', 'pista 04'), str_contains($x['detail'] ?? '', '• Touch and go'), str_contains($x['link'][0][1] ?? '', 'icao=33ffea&showTrace=' . gmdate('Y-m-d', $t1)), $x['img'] ?? ''],
+    [0, 'campo', true, true, true, true, "campo_scheda.php?v=33ffea-$t1"]);
+[$rc, $x] = $avvisa("ingresso 33ffea-$vivoT");
+prova('annuncio d\'ingresso: chi e\' in volo adesso', [$rc, str_contains($x['title'] ?? '', 'IAM77'), str_contains($x['link'][0][1] ?? '', 'showTrace')], [0, true, false]);
+prova('annuncio: privati, argomenti rotti, dal web', [$avvisa("ingresso 300abc-$vivoT")[0], $avvisa('altro x')[0], http('campo_avvisa.php')[0]], [1, 2, 404]);
+$tel = ['volo' => ['t' => $t1, 'd' => 0.1, 'ft' => 900, 'ias' => 138, 'mach' => 0.212, 'mag_heading' => -0.4], 'aria' => ['ft' => 1500, 'wd' => 361, 'ws' => 14, 'oat' => -4], 'roll' => -34.2, 'su' => 2112, 'giu' => -1408, 'sq' => ['4001', '7700']];
+$rg = array_column(campo_scheda_righe(['tel' => $tel, 'vic_nm' => 0.1, 'vic_ft' => 20, 'vic_t' => $t1, 'min_ft' => 20, 'gs' => 141, 'qnh' => 1016, 'meteo' => null]), 1, 0);
+prova('telemetria in righe', [$rg['Velocità in quel punto'] ?? '', $rg['Salita e discesa'] ?? '', $rg['Assetto'] ?? '', $rg['Vento in quota'] ?? '', $rg['Squawk'] ?? '', isset($rg['Impostato a bordo'])],
+    ['GS 141 · IAS 138 kt · Mach 0,21', '+2.112 / −1.408 ft/min', 'rollio massimo 34° · prua 000°', '001° / 14 kt · −4 °C · a 1.500 ft', '4001 → 7700', false]);
 rename("$tmp/dati/campo.json", "$tmp/dati/c.json"); prova('senza campo.json la pagina non c\'e\'', [http('campo.php')[0], str_contains(http('index.php')[1], 'campo.php')], [404, false]); rename("$tmp/dati/c.json", "$tmp/dati/campo.json");
 prova('analisi: solo dopo il login, e con il gettone', [http('analisi.php')[0], http('analisi.php', "$tmp/c", ['azione' => 'chiedi', 'tipo' => 'schemi', 'ajax' => '1'])[0]], [302, 403]);
 $j = json_decode($chiedi("$tmp/c", ['tipo' => 'scheda', 'hex' => '33ffea', 'extra' => 'note'])[1], true); $id = $j['id'] ?? 0;
@@ -265,6 +285,7 @@ prova('due tentativi, poi non riuscita', ia_db_riga("SELECT stato, tentativi, er
 $j3 = json_decode($chiedi("$tmp/a", ['tipo' => 'schemi', 'giorni' => '7'])[1], true)['id'];
 exec(PHP_BINARY . ' ' . escapeshellarg("$radice/ia_coda.php") . ' prendi --attendi 9 | true');
 prova('chi aspettava se n\'e\' andato: il lavoro resta in coda', ia_db_riga("SELECT stato FROM lavori WHERE id = $j3")['stato'], 'attesa');
+prova('il segno di vita dell\'analista sta in RAM, non nel database', [ia_analista()['stato'], is_file("$tmp/ram/analista.json"), ia_db_riga("SELECT name FROM sqlite_master WHERE name = 'analista'")], ['pronto', true, null]);
 prova('ia_coda.php dal web: 404', http('ia_coda.php')[0], 404);
 prova('ia.db non e\' leggibile da altri', substr(sprintf('%o', fileperms("$tmp/dati/ia.db")), -3), '660');
 $err = array_unique(preg_grep('/PHP (Fatal|Warning|Deprecated)/', @file("$tmp/err.log") ?: []));

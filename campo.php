@@ -206,7 +206,7 @@ $giorniNome = [1 => t('lun'), t('mar'), t('mer'), t('gio'), t('ven'), t('sab'), 
         <?php if ($fa !== ''): ?><p><a class="btn" href="<?= $e($link(['fa' => ''])) ?>">← <?= t('Tutti i passaggi') ?></a></p><?php endif; ?>
         <?php if (!$elenco): ?><p class="vuoto-msg"><?= t('Nessun passaggio con questi filtri.') ?></p><?php else: ?>
         <div class="scorri"><table>
-            <thead><tr><th><?= t('Quando') ?></th><th><?= t('Contatto') ?></th><th><?= t('Modello') ?></th><th><?= t('Che cosa') ?></th><th><?= t('Più vicino') ?></th><th><?= t('Quota minima') ?></th><th><?= t('Manovre') ?></th></tr></thead>
+            <thead><tr><th><?= t('Quando') ?></th><th><?= t('Contatto') ?></th><th><?= t('Modello') ?></th><th><?= t('Che cosa') ?></th><th><?= t('Più vicino') ?></th><th><?= t('Quota minima') ?></th><th><?= t('Manovre') ?></th><th><?= t('Scheda tecnica') ?></th></tr></thead>
             <tbody><?php foreach (array_slice($elenco, 0, CAMPO_RIGHE) as $p): $nome = $nomeDi($p); $condiviso = hex_condiviso($p['hex']); ?>
                 <tr><td><?= $e($ora((int)$p['vic_t'])) ?></td>
                     <td><a href="scheda.php?hex=<?= $e($p['hex']) ?>"><?= $e($nome) ?></a> <span class="vuoto-msg"><?= !$condiviso && $p['reg'] && $p['reg'] !== $nome ? $e($p['reg']) : '' ?><?= $p['interest'] ? ' ◆ ' . $e(watchlist_etichetta($p['interest'])) : '' ?></span></td>
@@ -214,7 +214,8 @@ $giorniNome = [1 => t('lun'), t('mar'), t('mer'), t('gio'), t('ven'), t('sab'), 
                     <td><?= $tipi[$p['tipo']][0] ?? '' ?> <?= (int)$p['certo'] ? '' : '<span title="' . t('Probabile') . '" style="cursor:help">≈</span> ' ?><?= $e($tipi[$p['tipo']][1] ?? $p['tipo']) ?><?= $p['pista'] ? ' <span class="vuoto-msg">' . t('pista') . ' ' . $e($p['pista']) . '</span>' : '' ?></td>
                     <td><?= milair_nf((float)$p['vic_nm'], 1) ?> NM</td>
                     <td><?= $p['min_ft'] === null ? '—' : $quota($p['min_ft'] - $campo['quota']) ?><?= $p['qnh'] ? '' : ' <span title="' . t('Pressione del campo non disponibile: quota non corretta') . '" style="cursor:help">*</span>' ?></td>
-                    <td><?php foreach ($p['manovre'] as $m): ?><span class="manovra"><?= $m['certo'] ? '' : '≈ ' ?><?= $e(campo_manovra_testo($m)) ?> <span class="vuoto-msg"><?= $e($ora((int)$m['t'], 'H:i')) ?></span></span><?php endforeach; ?></td></tr>
+                    <td><?php foreach ($p['manovre'] as $m): ?><span class="manovra"><?= $m['certo'] ? '' : '≈ ' ?><?= $e(campo_manovra_testo($m)) ?> <span class="vuoto-msg"><?= $e($ora((int)$m['t'], 'H:i')) ?></span></span><?php endforeach; ?></td>
+                    <td><a href="campo_scheda.php?<?= $e(http_build_query(['v' => $p['hex'] . '-' . $p['inizio'], 'l' => milair_lingua()])) ?>" target="_blank" title="<?= t('Cartina, telemetria e profilo del passaggio, in un\'immagine') ?>">🖼 <?= t('apri') ?></a></td></tr>
             <?php endforeach; ?></tbody>
         </table></div>
         <?php if (count($elenco) > CAMPO_RIGHE): ?><p class="vuoto-msg" style="margin:10px 0 0"><?= t('Mostrati i %d più recenti.', CAMPO_RIGHE) ?></p><?php endif; ?>

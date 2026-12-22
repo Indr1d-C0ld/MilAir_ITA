@@ -34,4 +34,4 @@ Gli script di scaricamento si presentano con il nome del progetto (`MILAIR_USER_
 
 ## Idee
 
-La pagina del campo osservato (`campo.php`) prende da [AboveTustin](https://github.com/kevinabrandon/AboveTustin) (MIT, © Kevin Brandon) l'idea di sorvegliare una zona attorno a un punto e di fissare il passaggio più vicino. Il codice è scritto da capo: nessun file viene da quel progetto.
+La pagina del campo osservato (`campo.php`) prende da [AboveTustin](https://github.com/kevinabrandon/AboveTustin) (MIT, © Kevin Brandon) l'idea di sorvegliare una zona attorno a un punto, di fissare il passaggio più vicino e di annunciare chi passa con un'immagine (la scheda tecnica, `campo_scheda.php`). Il codice è scritto da capo: nessun file viene da quel progetto.

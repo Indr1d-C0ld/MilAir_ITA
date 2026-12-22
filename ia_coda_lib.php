@@ -26,8 +26,7 @@ function ia_db(): SQLite3 {
         stato TEXT NOT NULL DEFAULT 'attesa', tentativi INTEGER NOT NULL DEFAULT 0, utente INTEGER, chiesto INTEGER NOT NULL, preso INTEGER, finito INTEGER,
         modello TEXT, secondi INTEGER, risposta TEXT, errore TEXT, approvata_da TEXT, approvata INTEGER);
         CREATE INDEX IF NOT EXISTS lavori_stato ON lavori (stato, id);
-        CREATE INDEX IF NOT EXISTS lavori_oggetto ON lavori (tipo, oggetto);
-        CREATE TABLE IF NOT EXISTS analista (uno INTEGER PRIMARY KEY CHECK (uno = 1), visto INTEGER NOT NULL, stato TEXT NOT NULL, modello TEXT)");
+        CREATE INDEX IF NOT EXISTS lavori_oggetto ON lavori (tipo, oggetto)");
     return $db;
 }
 
@@ -59,13 +58,18 @@ function ia_accoda(string $tipo, string $oggetto, string $titolo, string $dati, 
     } catch (Throwable $e) { @$db->exec('ROLLBACK'); throw $e; }
 }
 
+/** Il segno di vita sta in RAM: arriva ogni minuto, e sul disco sarebbero 1.440 scritture al giorno per niente. */
 function ia_segna_vivo(string $stato, ?string $modello): void {
-    ia_db_fai('INSERT INTO analista (uno, visto, stato, modello) VALUES (1, :v, :s, :m) ON CONFLICT(uno) DO UPDATE SET visto = :v, stato = :s, modello = coalesce(:m, modello)',
-        [':v' => time(), ':s' => $stato, ':m' => $modello]);
+    $f = MILAIR_RAM . '/analista.json';
+    $prima = json_decode((string)@file_get_contents($f), true);
+    @file_put_contents("$f.tmp", json_encode(['visto' => time(), 'stato' => $stato, 'modello' => $modello ?? $prima['modello'] ?? null]));
+    @chmod("$f.tmp", 0660);
+    @rename("$f.tmp", $f);
 }
 /** ['stato' => 'spento'|'pronto'|'lavora'|'occupato', 'visto', 'modello']. */
 function ia_analista(): array {
-    $a = ia_db_riga('SELECT visto, stato, modello FROM analista WHERE uno = 1') ?? ['visto' => 0, 'stato' => 'spento', 'modello' => null];
+    $a = json_decode((string)@file_get_contents(MILAIR_RAM . '/analista.json'), true);
+    if (!is_array($a) || !isset($a['visto'], $a['stato'])) $a = ['visto' => 0, 'stato' => 'spento', 'modello' => null];
     // mentre scrive non chiama: vale il tempo massimo di un lavoro
     if (time() - $a['visto'] > ($a['stato'] === 'lavora' ? IA_SCADENZA_S : IA_VIVO_S)) $a['stato'] = 'spento';
     return $a;
