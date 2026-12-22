@@ -1147,6 +1147,106 @@ class Tracce:
             print(f"[WARN] Scarico delle tracce fallito, riprovo: {e}", file=sys.stderr, flush=True)
 
 
+# --- Qualita' del GPS: dove gli aerei perdono precisione ---------------------
+# NIC < 7 o NACp < 8: sotto i minimi chiesti all'ADS-B in volo (14 CFR 91.227). In
+# condizioni normali capita a un aereo su cento; quando capita a molti nello stesso posto
+# e nella stessa ora, il segnale satellitare e' probabilmente disturbato.
+GPS_NIC, GPS_NACP = 7, 8
+GPS_CATEGORIE = ("A2", "A3", "A4", "A5")   # non i leggeri (A1) e gli elicotteri: strumenti spesso modesti
+GPS_RICORDO = 1800                         # secondi: oltre, un aereo che ricompare riparte da zero
+GPS_GIORNI = 90                            # le celle-ora senza degradi scadono; le altre restano
+GPS_SCHEMA = """CREATE TABLE IF NOT EXISTS gps (
+                    ora INTEGER NOT NULL, lat INTEGER NOT NULL, lon INTEGER NOT NULL,
+                    aerei INTEGER NOT NULL, scarsi INTEGER NOT NULL, persi INTEGER NOT NULL,
+                    PRIMARY KEY (ora, lat, lon)) WITHOUT ROWID"""
+
+
+class QualitaGps:
+    """Conta, per ora e per cella di un grado, gli aerei visti, quelli con la posizione
+    degradata per almeno due giri di fila (scarsi) e, fra questi, quelli che prima
+    l'avevano buona (persi): chi arriva gia' degradato puo' esserlo da migliaia di km.
+    Usa il traffico generale gia' scaricato per i voli d'interesse, nessuna richiesta in
+    piu'. Su disco vanno solo i conteggi, una volta l'ora: mai quali aerei erano."""
+
+    def __init__(self, db_path: str):
+        self.db_path = db_path
+        self.ora: Optional[int] = None
+        self.celle: Dict[Tuple[int, int], Tuple[set, set, set]] = {}
+        self.stato: Dict[str, list] = {}   # hex -> [ultimo giro, giri scarsi di fila, prima era buona?]
+        self.attesa: List[tuple] = []
+
+    @staticmethod
+    def misura(ac: dict) -> Optional[Tuple[float, float, bool]]:
+        """(lat, lon, degradato), o None se l'aereo non e' un buon testimone."""
+        if ac.get("type") != "adsb_icao" or ac.get("version") != 2 or ac.get("category") not in GPS_CATEGORIE:
+            return None
+        lat, lon, nic, nacp = ac.get("lat"), ac.get("lon"), ac.get("nic"), ac.get("nac_p")
+        if not all(isinstance(v, (int, float)) for v in (lat, lon, nic, nacp, ac.get("alt_baro"))):
+            return None                     # senza posizione, o a terra (alt_baro = "ground")
+        if (ac.get("seen_pos") or 0) > 60:
+            return None
+        return lat, lon, nic < GPS_NIC or nacp < GPS_NACP
+
+    def osserva(self, adesso: float, aerei: Iterable[dict]) -> None:
+        ora = int(adesso // 3600)
+        if self.ora is not None and ora != self.ora:
+            self.chiudi()
+        self.ora = ora
+        for ac in aerei:
+            m = self.misura(ac)
+            hx = str(ac.get("hex") or "").lower()
+            if m is None or not hx:
+                continue
+            lat, lon, scarso = m
+            st = self.stato.get(hx)
+            if st is None or adesso - st[0] > GPS_RICORDO:
+                st = self.stato[hx] = [adesso, 0, False]
+            st[0] = adesso
+            visti, scarsi, persi = self.celle.setdefault((math.floor(lat), math.floor(lon)), (set(), set(), set()))
+            visti.add(hx)
+            if not scarso:
+                st[1], st[2] = 0, True
+                continue
+            st[1] += 1
+            if st[1] >= 2:
+                scarsi.add(hx)
+                if st[2]:
+                    persi.add(hx)
+                    st[2] = False           # l'ha persa qui: nelle celle seguenti e' solo degradato
+        for hx in [h for h, st in self.stato.items() if adesso - st[0] > GPS_RICORDO]:
+            del self.stato[hx]
+        if self.attesa:
+            self.scrivi()
+
+    def chiudi(self) -> None:
+        """L'ora e' finita: i conteggi vanno su disco."""
+        self.attesa += [(self.ora, la, lo, len(v), len(s), len(p)) for (la, lo), (v, s, p) in self.celle.items()]
+        self.celle = {}
+
+    def scrivi(self) -> None:
+        try:
+            conn = sqlite3.connect(self.db_path, timeout=30)
+            try:
+                with conn:
+                    conn.execute(GPS_SCHEMA)
+                    # la stessa ora due volte (riavvio): gli aerei sono in parte gli stessi, vale il conto piu' alto
+                    conn.executemany("""INSERT INTO gps VALUES (?,?,?,?,?,?) ON CONFLICT (ora, lat, lon) DO UPDATE SET
+                                        aerei = MAX(aerei, excluded.aerei), scarsi = MAX(scarsi, excluded.scarsi),
+                                        persi = MAX(persi, excluded.persi)""", self.attesa)
+                    conn.execute("DELETE FROM gps WHERE scarsi = 0 AND ora < ?", (max(r[0] for r in self.attesa) - GPS_GIORNI * 24,))
+            finally:
+                conn.close()
+            self.attesa = []
+        except sqlite3.Error as e:
+            print(f"[WARN] Qualita' GPS non scritta, riprovo: {e}", file=sys.stderr, flush=True)
+
+    def ferma(self) -> None:
+        if self.ora is not None:
+            self.chiudi()
+        if self.attesa:
+            self.scrivi()
+
+
 def lancia_dopo(script: List[str]) -> None:
     """Gli script da eseguire dopo una registrazione, in ordine: la rarita'
     (update_rarity.php) e poi gli avvisi (alert_scan.php, incrementale con un
@@ -1210,15 +1310,18 @@ def main():
         raise KeyboardInterrupt
     signal.signal(signal.SIGTERM, ferma)
 
+    gps = None if args.no_tracce else QualitaGps(args.tracce_db)
     try:
-        ciclo(args, conn, polygons, zone, dopo, last_mil_alert, tracce)
+        ciclo(args, conn, polygons, zone, dopo, last_mil_alert, tracce, gps)
     finally:
+        if gps:
+            gps.ferma()
         if tracce:
             tracce.scarica(time.time(), chiusura=True)
             tracce.salva_ram(time.time())
 
 
-def ciclo(args, conn, polygons, zone, dopo, last_mil_alert, tracce):
+def ciclo(args, conn, polygons, zone, dopo, last_mil_alert, tracce, gps=None):
     giro = 0
     watchlist = Watchlist()
     vigilanza = Vigilanza()
@@ -1243,7 +1346,13 @@ def ciclo(args, conn, polygons, zone, dopo, last_mil_alert, tracce):
             watchlist.rileggi(conn)
         in_cerchio: Dict[str, dict] = {}        # voli riconosciuti in questo giro dalla Vigilanza
         if (regole or watchlist.gruppi) and not senza_zone and giro % max(1, args.interesse_ogni) == 0:
-            for ac in fetch_zone(zone):
+            generale = fetch_zone(zone)
+            if gps:
+                try:
+                    gps.osserva(t0, generale)
+                except Exception as e:      # un conteggio accessorio non deve fermare la raccolta
+                    print(f"[WARN] Qualita' GPS: {e}", file=sys.stderr, flush=True)
+            for ac in generale:
                 try:
                     if safe_int(ac.get("dbFlags")) and safe_int(ac.get("dbFlags")) & 1:
                         continue

@@ -162,6 +162,35 @@ class BasiERotte(unittest.TestCase):
         self.assertEqual(a.trova([0, 41.654, 12.445, None, 0, None], True), ("LIRE", 1))
 
 
+class Gps(unittest.TestCase):
+    @staticmethod
+    def ac(hx, nic=8, nacp=9, **altro):
+        return {"hex": hx, "type": "adsb_icao", "version": 2, "category": "A3", "lat": 44.5, "lon": -1.5, "alt_baro": 30000, "nic": nic, "nac_p": nacp, **altro}
+
+    def test_testimoni(self):
+        m = f.QualitaGps.misura
+        self.assertEqual(m(self.ac("a")), (44.5, -1.5, False))
+        self.assertTrue(m(self.ac("a", nic=6))[2])
+        self.assertTrue(m(self.ac("a", nacp=7))[2])
+        for no in ({"type": "mlat"}, {"version": 0}, {"category": "A1"}, {"alt_baro": "ground"}, {"lat": None}, {"nic": None}, {"seen_pos": 90}):
+            self.assertIsNone(m(self.ac("a", **no)), no)
+
+    def test_conteggi_e_scrittura(self):
+        with tempfile.TemporaryDirectory() as d:
+            db = os.path.join(d, "t.db")
+            g = f.QualitaGps(db)
+            for i in range(4):              # a buono; b lo perde; c arriva gia' degradato; d un solo giro scarso
+                g.osserva(7200 + i * 60, [self.ac("a"), self.ac("b", nic=8 if i < 2 else 0), self.ac("c", nacp=0), self.ac("d", nic=0 if i == 1 else 8)])
+            g.osserva(10800, [self.ac("a")])
+            c = sqlite3.connect(db)
+            self.assertEqual(c.execute("SELECT * FROM gps").fetchall(), [(2, 44, -2, 4, 2, 1)])
+            g.ferma()
+            h = f.QualitaGps(db)            # riavvio nella stessa ora: niente doppi conteggi
+            h.osserva(10900, [self.ac("a")]); h.ferma()
+            self.assertEqual(c.execute("SELECT * FROM gps WHERE ora = 3").fetchall(), [(3, 44, -2, 1, 0, 0)])
+            c.close()
+
+
 class Geometria(unittest.TestCase):
     def test_punto_nel_poligono(self):
         quadrato = [[11.0, 41.0], [13.0, 41.0], [13.0, 43.0], [11.0, 43.0], [11.0, 41.0]]

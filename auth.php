@@ -585,6 +585,7 @@ const ICONE_MENU = [
     'diario'     => '<path d="M5 4h11a3 3 0 0 1 3 3v13H8a3 3 0 0 1-3-3V4z"/><path d="M5 17a3 3 0 0 1 3-3h11M9 8h6"/>',
     'schemi'     => '<circle cx="12" cy="12" r="8" stroke-dasharray="5 3"/><circle cx="12" cy="12" r="3"/>',
     'basi'       => '<path d="M12 2.5c.8 0 1.3 1 1.3 2.4v4.3l7.2 4.6v2l-7.2-2.3v4.3l2.2 1.7v1.6L12 20l-3.5 1.1v-1.6l2.2-1.7v-4.3l-7.2 2.3v-2l7.2-4.6V4.9c0-1.4.5-2.4 1.3-2.4z"/>',
+    'gps'        => '<circle cx="12" cy="12" r="2"/><path d="M8.5 15.5a5 5 0 0 1 0-7M15.5 8.5a5 5 0 0 1 0 7M5.5 18.5a9.2 9.2 0 0 1 0-13M18.5 5.5a9.2 9.2 0 0 1 0 13"/>',
     'anomalie'   => '<circle cx="12" cy="12" r="9"/><path d="m15.5 8.5-2 5-5 2 2-5z"/>',
     'favoriti'   => '<path d="m12 3.5 2.6 5.3 5.9.9-4.3 4.1 1 5.8L12 16.8l-5.2 2.8 1-5.8-4.3-4.1 5.9-.9z"/>',
     'richieste'  => '<rect x="3" y="5" width="18" height="14" rx="1.5"/><path d="m3.5 6.5 8.5 6 8.5-6"/>',
@@ -647,6 +648,7 @@ function render_nav(string $current = ''): void {
         'diary.php'     => ['diario', t('Diario')],
         'schemi.php'    => ['schemi', t('Schemi')],
         'basi.php'      => ['basi', t('Basi')],
+        'gps.php'       => ['gps', 'GPS'],
         'favorites.php' => ['favoriti', t('Favoriti')],
         'metodo.php'    => ['metodo', t('Metodo')],
     ];

@@ -72,6 +72,8 @@ $en = milair_en();
         <dd>Velivoli non militari seguiti per scelta, divisi in gruppi (voli di Stato, intelligence, contractor, frontiere, privati…) con un colore che dice la gravità in cinque fasce. ◆ e cornice intera: volo d'interesse; ◈ e cornice tratteggiata: militare che compare anche nella watchlist. Le attribuzioni ai gruppi vengono da elenchi pubblici e possono essere presunte.</dd>
         <dt>Schemi di volo</dt>
         <dd>Orbita (giri entro 10 NM), circuito (più ampio), rilievo «a pettine» (tratti paralleli e alternati), ingresso in un'area sorvegliata. «Voli in cerchio»: un velivolo qualunque che gira per un'ora sullo stesso posto. I casi probabilmente ordinari (un aereo di linea in attesa, un volo scuola sotto 2.000 ft) restano registrati con una nota.</dd>
+        <dt>Interferenze GPS</dt>
+        <dd>Gli aerei trasmettono anche la qualità della propria posizione (indici NIC e NACp). MilAir conta, per ora e per celle di un grado, quanti aerei di linea e simili scendono sotto il minimo richiesto (NIC 7, NACp 8) per almeno due rilevamenti di fila. «Probabile disturbo»: almeno due hanno perso la precisione in quella cella; «da valutare»: sono degradati, ma lo erano già arrivando. Si conservano solo i conteggi, mai quali aerei fossero.</dd>
         <dt>Ore</dt>
         <dd>Le pagine mostrano l'ora italiana, salvo dove è scritto Z o UTC (ora universale). Il Diario segue il giorno di calendario italiano.</dd>
     </dl>
@@ -146,6 +148,8 @@ $en = milair_en();
         <dd>Non-military aircraft followed by choice, in groups (state flights, intelligence, contractors, borders, private…) with a colour that tells how serious it is, in five tiers. ◆ and solid frame: flight of interest; ◈ and dashed frame: military aircraft that is also on the watchlist. Group attributions come from public lists and may be presumed.</dd>
         <dt>Flight patterns</dt>
         <dd>Orbit (turns within 10 NM), circuit (wider), «lawnmower» survey (parallel alternating legs), entry into a watched area. «Circling flights»: any aircraft circling over the same place for an hour. Probably ordinary cases (an airliner in a holding, a training flight below 2,000 ft) stay recorded with a note.</dd>
+        <dt>GPS interference</dt>
+        <dd>Aircraft also broadcast the quality of their own position (the NIC and NACp indicators). For each hour and each one-degree cell, MilAir counts how many airliners and similar aircraft drop below the required minimum (NIC 7, NACp 8) for at least two readings in a row. "Probable interference": at least two lost accuracy in that cell; "to be assessed": they are degraded, but already were on arrival. Only the counts are kept, never which aircraft they were.</dd>
         <dt>Times</dt>
         <dd>Pages show Italian time, except where Z or UTC is written (universal time). The logbook follows the Italian calendar day.</dd>
     </dl>

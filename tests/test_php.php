@@ -88,6 +88,9 @@ $auth->exec("INSERT INTO alerts (alert_type, title) VALUES ('new_request', 'Segr
 
 // --- basi e rotte: un volo Pratica di Mare -> Pisa, uno mai decollato
 $tr = new SQLite3("$tmp/dati/tracce.db");
+$tr->exec('CREATE TABLE gps (ora INTEGER NOT NULL, lat INTEGER NOT NULL, lon INTEGER NOT NULL, aerei INTEGER NOT NULL, scarsi INTEGER NOT NULL, persi INTEGER NOT NULL, PRIMARY KEY (ora, lat, lon)) WITHOUT ROWID');
+$h = intdiv(time(), 3600) - 2;
+$tr->exec("INSERT INTO gps VALUES ($h, 44, -2, 12, 5, 4), ($h, 36, 20, 10, 3, 0), ($h, 50, 9, 4, 1, 1), ($h, 41, 12, 20, 0, 0)");
 $tr->exec("CREATE TABLE voli (hex TEXT, inizio INTEGER, fine INTEGER, interest TEXT, da TEXT, da_certo INTEGER, a TEXT, a_certo INTEGER, volato INTEGER, PRIMARY KEY (hex, inizio))");
 $t1 = strtotime($quando) - 60;
 $tr->exec("INSERT INTO voli VALUES ('33ffea', $t1, " . ($t1 + 3000) . ", NULL, 'LIRE', 1, 'LIRP', 0, 1), ('33fffb', $t1, " . ($t1 + 300) . ", NULL, NULL, NULL, NULL, NULL, 0)");
@@ -135,11 +138,13 @@ function entra(string $u, string $p, string $jar): void {
     [, $b] = http('login.php', $jar); preg_match('/name="csrf_token" value="([^"]+)"/', $b, $m);
     prova("accesso di $u", http('login.php', $jar, ['csrf_token' => $m[1] ?? '', 'username' => $u, 'password' => $p])[0], 302);
 }
-foreach (['index.php', 'map.php', 'heatmap.php', 'stats.php', 'schemi.php', 'basi.php', 'basi.php?base=LIRE&tipo=tutti&giorni=0', 'basi.php?base[]=1', 'basi.php?base=XXXX', 'diary.php', 'favorites.php', 'metodo.php', 'richieste.php', 'scheda.php?hex=33ffea',
+foreach (['index.php', 'map.php', 'heatmap.php', 'stats.php', 'schemi.php', 'basi.php', 'basi.php?base=LIRE&tipo=tutti&giorni=0', 'basi.php?base[]=1', 'basi.php?base=XXXX', 'gps.php', 'gps.php?giorni[]=1', 'diary.php', 'favorites.php', 'metodo.php', 'richieste.php', 'scheda.php?hex=33ffea',
           'index.php?hex[]=1', 'index.php?date_from[]=1', 'heatmap.php?hex[]=1', 'diary.php?day[]=1', "diary.php?p=2"] as $u) prova("$u risponde", http($u)[0], 200);
 foreach (['track.php', 'scheda.php'] as $u) prova("$u con un array: 400, non 500", http("$u?hex[]=1")[0], 400);
 $b = http('basi.php')[1];
 prova('la rotta compare, con il nominativo di quel volo', array_values(array_filter(['Pratica di Mare', 'Pisa', 'IAM2', '≈'], fn($x) => !str_contains($b, $x))), []);
+$b = http('gps.php?giorni=1')[1];
+prova('GPS: due episodi, un giudizio per ciascuno, un aereo solo non basta', [substr_count($b, '<td>Probabile disturbo</td>'), substr_count($b, '<td>Da valutare</td>'), str_contains($b, '44–45° N, 1–2° O'), str_contains($b, '50–51°')], [1, 1, true, false]);
 prova('chi resta a terra non e\' un volo', str_contains($b, 'TIGER1'), false);
 prova('messaggio inventato nel Diario non mostrato', str_contains(strip_tags(http('diary.php?m=SitoTrasferito')[1]), 'SitoTrasferito'), false);
 $b = http('condividi.php/it/30/33ffea', '', null, ['Host: sito-falso.example'])[1];
