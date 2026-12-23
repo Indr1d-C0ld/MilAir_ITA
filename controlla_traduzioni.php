@@ -8,7 +8,7 @@
 // Legge i file .php della cartella: le frasi sono il primo argomento, scritto
 // per esteso, di t(), e gli elementi degli elenchi passati a lingua_script() e
 // t_js(). Le frasi che arrivano da una variabile (i significati degli squawk di
-// emergenza) si dichiarano in FRASI_DINAMICHE qui sotto.
+// emergenza) si dichiarano in FRASI_DINAMICHE qui sotto; i motivi delle anomalie sono in anomalie_lib.php.
 if (php_sapi_name() !== 'cli') { http_response_code(403); exit; }
 
 const FRASI_DINAMICHE = [
@@ -38,7 +38,8 @@ foreach (glob(__DIR__ . '/*.php') as $file) {
         foreach ($v[0] as $l) $usate[valore($l)][basename($file)] = true;
     }
 }
-foreach (FRASI_DINAMICHE as $f) $usate[$f]['(dinamica)'] = true;
+require_once __DIR__ . '/anomalie_lib.php';
+foreach ([...FRASI_DINAMICHE, ...ANOMALIE_MOTIVI] as $f) $usate[$f]['(dinamica)'] = true;
 
 $en = (array)(require __DIR__ . '/lingua_en.php');
 $mancanti = array_diff_key($usate, $en);

@@ -4,7 +4,8 @@
 // stesso operatore). Sono indizi, non accuse: un prefisso nuovo puo' essere un nominativo
 // «paravento» o un cambio di missione. Nessun contatto si modifica o si nasconde.
 //
-// Le chiama alert_scan.php; le mostrano anomalie.php e la scheda, solo dopo il login.
+// Le chiama alert_scan.php; le mostrano anomalie.php e la scheda, solo dopo il login, e il canale
+// Telegram se la sua configurazione le chiede (canale_telegram.php, tipo «anomalia»).
 // Soglie provate sui 30 giorni fino al 22/12/2026: 2-3 segnalazioni al giorno in tutto.
 // Esclusi gli indirizzi condivisi (000001...): li usano velivoli diversi, senza abitudini proprie.
 require_once __DIR__ . '/percorsi.php';
@@ -15,6 +16,14 @@ const ANOMALIE_TIPI = [
     'assenza'    => '⏳ Ritorno dopo lunga assenza',
     'orario'     => '🕒 Orario mai visto',
     'picco'      => '📈 Picco di un operatore',
+];
+// I motivi, come li scrive anomalie_contatto(): si registrano in italiano e si traducono a leggerli
+const ANOMALIE_MOTIVI = [
+    'usa %s; di solito %s (%s volte su %s)',
+    'vola senza nominativo da %s minuti almeno; in %s contatti non era mai successo (di solito %s)',
+    'torna dopo %s giorni; la sua assenza più lunga era di %s',
+    'vola alle %s circa (ora italiana); in %s contatti mai entro due ore da quest\'orario',
+    '%s velivoli %s in un giorno; di solito %s',
 ];
 const ANOMALIE_CONTATTI = 20;            // contatti con nominativo prima di dire «di solito»
 const ANOMALIE_PREVALENTE = 0.9;         // ... e quota del prefisso abituale
@@ -189,7 +198,7 @@ function anomalie_esamina(SQLite3 $db, SQLite3 $auth, array $eventi): array {
             $media = anomalie_picco($oggi, array_map(fn($x) => count($operatori[$op][$x] ?? []), $confronto));
             if ($media === null) continue;
             $motivo = "$oggi velivoli $op in un giorno; di solito " . str_replace('.', ',', (string)round($media, 1));
-            if ($registra($quando, null, $op, 'picco', $cs, $motivo)) $nuove[] = ['hex' => null, 'operatore' => $op, 'quando' => $quando, 'motivi' => ['picco' => $motivo]];
+            if ($registra($quando, null, $op, 'picco', $cs, $motivo)) $nuove[] = ['hex' => null, 'contatto' => $hex, 'operatore' => $op, 'quando' => $quando, 'motivi' => ['picco' => $motivo]];
         }
     }
     if ($c && !$righe) return [];
@@ -213,6 +222,48 @@ function anomalie_esamina(SQLite3 $db, SQLite3 $auth, array $eventi): array {
         throw $e;
     }
     return $nuove;
+}
+
+/** Un motivo registrato, nella lingua in uso. Se la frase non e' fra ANOMALIE_MOTIVI resta com'e'. */
+function anomalie_motivo(string $motivo): string {
+    foreach (ANOMALIE_MOTIVI as $f) {
+        if (!preg_match('/^' . str_replace('%s', '(\S+)', preg_quote($f, '/')) . '$/u', $motivo, $m)) continue;
+        $valori = array_slice($m, 1);
+        if (milair_en()) $valori = array_map(fn($v) => preg_replace('/^(\d+),(\d+)$/', '$1.$2', $v), $valori);
+        return t($f, ...$valori);
+    }
+    return $motivo;
+}
+
+/**
+ * Perche' un velivolo e' uscito dalle sue abitudini da $da in poi, in righe brevi per un post:
+ * l'ultima anomalia di ogni tipo. Il picco e' di un operatore: lo racconta il velivolo che l'ha
+ * fatto scattare. $cs: per un indirizzo condiviso, il nominativo del velivolo.
+ */
+function anomalie_recenti(SQLite3 $db, string $hex, ?string $cs, int $da): array {
+    $auth = new SQLite3(AUTH_DB_PATH, SQLITE3_OPEN_READONLY);
+    $auth->busyTimeout(5000);
+    if (!anomalie_disponibili($auth)) return [];
+    $st = $auth->prepare("SELECT tipo, motivo, hex, callsign, rilevata_utc FROM anomalie
+                          WHERE rilevata_utc >= :da AND (hex = :h OR operatore IS NOT NULL) ORDER BY id DESC");
+    $st->bindValue(':da', gmdate('Y-m-d H:i:s', $da));
+    $st->bindValue(':h', $hex);
+    $suo = $db->prepare("SELECT 1 FROM main.events WHERE hex = :h AND first_seen_utc = :t AND callsign = :c");
+    $r = $st->execute();
+    $righe = [];
+    while ($x = $r->fetchArray(SQLITE3_ASSOC)) {
+        if (isset($righe[$x['tipo']])) continue;
+        if ($x['hex'] === null) {
+            if ($cs !== null && $x['callsign'] !== $cs) continue;
+            foreach ([':h' => $hex, ':t' => $x['rilevata_utc'], ':c' => $x['callsign']] as $n => $v) $suo->bindValue($n, $v);
+            $ok = $suo->execute()->fetchArray(SQLITE3_NUM);
+            $suo->reset();
+            if (!$ok) continue;
+        }
+        $righe[$x['tipo']] = '🔎 ' . t('Comportamento insolito: %s', anomalie_motivo($x['motivo']));
+    }
+    if ($righe) $righe[array_key_last($righe)] .= ' — ' . t('un indizio, non una conclusione');
+    return array_values($righe);
 }
 
 /** La prima volta: gli ultimi ANOMALIE_STORICO giorni, registrati senza avvisi. Ritorna quante. */

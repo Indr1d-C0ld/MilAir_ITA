@@ -139,6 +139,12 @@ foreach (['33aaaa', '000001'] as $h) $db->exec("INSERT INTO events (first_seen_u
 $scan(); $scan();
 prova('un solo avviso, con il motivo', $auth->querySingle("SELECT COUNT(*) || '|' || MAX(hex) || '|' || MAX(detail LIKE 'Usa NUOVO1; di solito SOLITO (25 volte su 25)%') FROM alerts WHERE alert_type = 'anomalia'"), '1|33aaaa|1');
 
+prova('motivo: riconosciuto, tradotto e con i numeri all\'inglese', array_map(fn($l) => trim((string)shell_exec(PHP_BINARY . ' -r ' . escapeshellarg("define('MILAIR_LINGUA_FORZATA', '$l'); require '$radice/lingua_lib.php'; require '$radice/anomalie_lib.php'; echo anomalie_motivo('5 velivoli RCH in un giorno; di solito 1,3'), '|', anomalie_motivo('torna dopo 72 giorni; la sua assenza più lunga era di 21'), '|', anomalie_motivo('altro');"))), ['it', 'en']),
+    ['5 velivoli RCH in un giorno; di solito 1,3|torna dopo 72 giorni; la sua assenza più lunga era di 21|altro', '5 RCH aircraft in one day; usually 1.3|back after 72 days; its longest absence so far was 21|altro']);
+$mm = array_merge($st, [anomalie_voce($dopo(40), '')]);
+foreach ([anomalie_contatto($st, $dopo(40), 'IAM1482', $gg), anomalie_contatto($mm, $dopo(40) + 1800, '', $gg), anomalie_contatto($st, $dopo(59), 'FLTCK9', $gg), anomalie_contatto($st, $dopo(40, 12), 'FLTCK9', $gg)] as $x) foreach ($x as $k => $m)
+    prova("il motivo «{$k}» ha la sua frase da tradurre", count(array_filter(ANOMALIE_MOTIVI, fn($f) => preg_match('/^' . str_replace('%s', '\S+', preg_quote($f, '/')) . '$/u', $m))), 1);
+
 // --- pagine, via HTTP
 $porta = random_int(20000, 40000);
 file_put_contents("$tmp/dati/base_url", 'https://esempio.test/milair/');
@@ -277,7 +283,7 @@ prova('telemetria che manca: non raccolta, non trasmessa, completa', [campo_sche
     ['Telemetria non raccolta per questo passaggio', 'Non trasmessi: impostazioni di bordo', '']);
 // --- le schede nel canale pubblico: un Telegram finto annota le richieste
 $portaT = $porta + 1; mkdir("$tmp/tg");
-file_put_contents("$tmp/tg/index.php", '<?php file_put_contents(__DIR__ . "/richieste", json_encode([basename($_SERVER["REQUEST_URI"]), $_POST, isset($_FILES["photo"]) ? getimagesize($_FILES["photo"]["tmp_name"])[0] : 0]) . "\n", FILE_APPEND);
+file_put_contents("$tmp/tg/index.php", '<?php file_put_contents(__DIR__ . "/richieste", json_encode([basename($_SERVER["REQUEST_URI"]), $_POST ?: json_decode((string)file_get_contents("php://input"), true), isset($_FILES["photo"]) ? getimagesize($_FILES["photo"]["tmp_name"])[0] : 0]) . "\n", FILE_APPEND);
     if (is_file(__DIR__ . "/rotto")) { http_response_code(429); exit(\'{"ok":false,"description":"piano","parameters":{"retry_after":9}}\'); } echo \'{"ok":true,"result":{"message_id":77}}\';');
 $tg = proc_open([PHP_BINARY, '-S', "127.0.0.1:$portaT", "$tmp/tg/index.php"], [1 => ['file', '/dev/null', 'w'], 2 => ['file', '/dev/null', 'w']], $tubiT); usleep(400000);
 file_put_contents("$tmp/dati/canale_telegram.json", '{"token": "1:FINTO", "chat": "@prova", "base": "https://esempio.test/milair/"}');
@@ -313,6 +319,31 @@ $scrivi([$passa('33ffea', 'mil', 3300, null, 'IAM8')], true); $n0 = count($richi
 prova('canale: cartina incompleta, si aspetta e poi si pubblica comunque', [$n2 - $n0, count($r) - $n0, str_contains($r[$n0][1]['caption'] ?? '', 'IAM8'), str_contains($x, 'pubblicata la scheda')], [0, 1, true, true]);
 foreach ($buchi as $f) rename("$f.via", $f);
 prova('canale: niente file dimenticati in RAM', glob("$tmp/ram/scheda*"), []);
+// i comportamenti insoliti: solo se la configurazione li chiede, con il motivo nelle due lingue
+$tgConf = fn(array $tipi) => file_put_contents("$tmp/dati/canale_telegram.json", json_encode(['token' => '1:FINTO', 'chat' => '@prova', 'base' => 'https://esempio.test/milair/', 'tipi' => $tipi]));
+$testi = fn() => array_values(array_map(fn($r) => (string)($r[1]['text'] ?? ''), array_filter($richieste(), fn($r) => $r[0] === 'sendMessage')));
+file_put_contents("$tmp/dati/campo.json", $campoPrima);
+$st->exec("UPDATE meta SET v = '" . (time() - 7200) . "' WHERE k = 'inizio'"); $st->exec('DELETE FROM pubblicati');
+$auth->exec('DELETE FROM alerts'); $auth->exec('DELETE FROM anomalie');
+$fa = fn(int $s, string $f = 'Y-m-d H:i:s') => gmdate($f, time() - $s);
+$avviso = fn(string $tipo, string $hx, int $s) => $auth->exec("INSERT INTO alerts (created_at, alert_type, hex, title) VALUES ('" . $fa($s) . "', '$tipo', '$hx', 'x')");
+$strano = fn(string $quando, ?string $hx, ?string $op, string $tipo, string $cs, string $m) => $auth->exec("INSERT INTO anomalie (rilevata_utc, hex, operatore, tipo, callsign, motivo) VALUES ('$quando', " . ($hx ? "'$hx'" : 'NULL') . ', ' . ($op ? "'$op'" : 'NULL') . ", '$tipo', '$cs', '$m')");
+$strano($fa(3600) . ' UTC', '33ffea', null, 'assenza', 'IAM2', 'torna dopo 72 giorni; la sua assenza più lunga era di 21'); $avviso('anomalia', '33ffea', 3600);
+$base5 = ['interest', 'watchlist', 'pattern', 'rare_contact', 'emergency_squawk']; $n0 = count($testi());
+$tgConf($base5); $canale(); prova('canale: le anomalie non richieste restano sul sito', [count($testi()) - $n0, str_contains($canale('--prova 33ffea'), 'insolito')], [0, false]);
+$tgConf([...$base5, 'anomalia', 'pattern_dubbio', 'custom_rule', 'new_request']); $canale(); $canale(); $x = $testi();
+prova('canale: un\'anomalia, un post solo con il motivo nelle due lingue', [count($x) - $n0, array_map(fn($k) => str_contains(end($x), $k), ['Comportamento insolito: torna dopo 72 giorni', 'un indizio, non una conclusione', 'Unusual behaviour: back after 72 days', 'a clue, not a conclusion'])], [1, [true, true, true, true]]);
+// un'altra, scattata dopo il post del giorno: merita il suo; una scattata prima era gia' dentro
+$oggi = date('Y-m-d', time() - 3000); $st->exec("UPDATE pubblicati SET inviato = " . (time() - 3500) . ", giorno = '$oggi'");
+$strano($fa(3000) . ' UTC', '33ffea', null, 'nominativo', 'XYZ1', 'usa XYZ1; di solito IAM (74 volte su 74)'); $avviso('anomalia', '33ffea', 3000); $avviso('interest', '33ffea', 2990);
+$canale(); $canale(); $x = $testi();
+prova('canale: l\'anomalia dopo il post del giorno ne ha uno suo, uno solo', [count($x) - $n0, str_contains(end($x), 'using XYZ1; usually IAM (74 times out of 74)'), $st->querySingle("SELECT COUNT(*) FROM pubblicati WHERE hex = '33ffea+anomalia'"), json_decode($canale('--stato'), true)['ultimo']['hex'] ?? ''], [2, true, 1, '33ffea']);
+// il picco di un operatore lo racconta il velivolo che l'ha fatto scattare, non un altro
+$t9 = $fa(2900) . ' UTC'; $ev('33fffc', $t9, 'RCH5', '05-5146', 'C17'); $strano($t9, null, 'RCH', 'picco', 'RCH5', '5 velivoli RCH in un giorno; di solito 1'); $avviso('anomalia', '33fffc', 2900); $canale(); $x = $testi();
+prova('canale: il picco di un operatore', [count($x) - $n0, str_contains(end($x), '5 velivoli RCH in un giorno'), str_contains(end($x), '5 RCH aircraft in one day; usually 1'), str_contains($canale('--prova 33ffea'), 'RCH')], [3, true, true, false]);
+$auth->exec("INSERT INTO alerts (created_at, alert_type, hex, title) VALUES ('" . $fa(2950) . "', 'new_request', '33fffb', 'x')"); $canale();
+prova('canale: una richiesta di accesso non esce mai, nemmeno se elencata', count($testi()) - $n0, 3);
+$avviso('custom_rule', '33fffb', 2950); $canale(); prova('canale: le regole di notifica, se richieste', count($testi()) - $n0, 4);
 require_once "$radice/canale_campo_lib.php";
 $parti = fn(string $l, int $n) => ['testo' => "<b>$l</b>\n• " . str_repeat('è', $n), 'corto' => "<b>$l</b>", 'link' => '<a href="https://esempio.test/' . str_repeat('x', 900) . '">a &amp; b</a>', 'tag' => ['#Uno', "#$l"], 'testa' => '📍 X', 'nome' => 'X'];
 $lung = [scheda_didascalia(['it' => $parti('it', 100), 'en' => $parti('en', 100)]), scheda_didascalia(['it' => $parti('it', 700), 'en' => $parti('en', 700)]), scheda_didascalia(['it' => $parti('it', 9), 'en' => null])];

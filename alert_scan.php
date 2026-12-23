@@ -229,7 +229,7 @@ try {
                        . ' — rilevato alle ' . format_date_it($s['rilevato_utc']) . '.';
         }
         // Un caso probabilmente ordinario (attesa di un aereo di linea, volo scuola): l'avviso
-        // resta, con la nota, ma di un tipo a parte che il canale pubblico non pubblica
+        // resta, con la nota, ma di un tipo a parte: il canale lo pubblica solo se glielo si chiede
         $nota = trim((string)($s['nota'] ?? ''));
         if ($nota !== '') $dettaglio .= ' Nota: ' . $nota . '.';
         if (onCooldown($authDb, $hex, $chiave)) continue;
@@ -244,15 +244,16 @@ if ($maxSchema > $ultimoSchema) {
 }
 
 // --- 1c. Anomalie: contatti diversi dalle abitudini del velivolo (anomalie_lib.php) ---
-// Un tipo di alert a parte: campanella e bot privato, mai il canale pubblico, che pubblica
-// solo i tipi elencati nella sua configurazione. Un errore qui non ferma gli altri avvisi.
+// Un tipo di alert a parte: campanella, journal e, se la sua configurazione le chiede, il canale
+// Telegram. Il picco di un operatore porta l'hex del velivolo che l'ha fatto scattare.
+// Un errore qui non ferma gli altri avvisi.
 try {
     if (!anomalie_disponibili($authDb)) {
         $n = anomalie_storico($eventsDb, $authDb, $ultimoUtc);
         echo "Anomalie: $n negli ultimi " . ANOMALIE_STORICO . " giorni, registrate senza avvisi.\n";
     }
     foreach (anomalie_esamina($eventsDb, $authDb, $perAnomalie) as $an) {
-        create_alert('anomalia', $an['hex'], null,
+        create_alert('anomalia', $an['hex'] ?? $an['contatto'] ?? null, null,
             'Comportamento insolito: ' . ($an['hex'] ? hexLabel($eventsDb, $an['hex']) : 'operatore ' . $an['operatore']),
             ucfirst(implode('; inoltre ', $an['motivi'])) . ' — rilevato alle ' . format_date_it($an['quando']) . '.');
     }

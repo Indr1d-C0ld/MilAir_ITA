@@ -17,6 +17,9 @@
  *     "chat": "@nome_del_canale",                     il bot e' amministratore del canale
  *     "base": "https://esempio.org/milair_ita/",      indirizzo pubblico di MilAir
  *     "tipi": ["interest", "watchlist", "pattern", "rare_contact", "emergency_squawk"],
+ *                                                     altri: "anomalia" (velivoli fuori dalle loro abitudini, con
+ *                                                     il motivo), "pattern_dubbio" (schemi probabilmente ordinari,
+ *                                                     con la nota), "custom_rule" (le regole di rules.php)
  *     "attesa_min": 45,
  *     "lingua_link": "it",                            lingua del link e dell'immagine
  *     "attivo": true                                  false: il canale tace
@@ -35,7 +38,7 @@
  *   php canale_telegram.php --prova HEX-INIZIO, --invia HEX-INIZIO   la scheda di quel passaggio
  *   (per un indirizzo condiviso, HEX/NOMINATIVO: «--prova 000001/IEI1576»)
  *   php canale_telegram.php --stato       JSON per il bot di amministrazione
- *   php canale_telegram.php --testo it|en HEX BASE
+ *   php canale_telegram.php --testo it|en HEX BASE NOMINATIVO|- [insoliti]
  *                                         (interno) il testo in una lingua sola: la lingua
  *                                         di MilAir e' fissata per tutto il processo
  *   php canale_telegram.php --campo it|en HEX-INIZIO BASE [PNG [comunque]]
@@ -64,6 +67,7 @@ date_default_timezone_set('Europe/Rome');
 if (defined('MILAIR_LINGUA_FORZATA')) {
     require_once __DIR__ . '/condividi_lib.php';
     require_once __DIR__ . '/ps_lib.php';
+    require_once __DIR__ . '/anomalie_lib.php';
     $hex = strtolower((string)($argv[3] ?? ''));
     $base = parse_url((string)($argv[4] ?? ''));
     if (empty($base['host'])) exit(2);
@@ -85,8 +89,11 @@ if (defined('MILAIR_LINGUA_FORZATA')) {
     if (!$c) exit(3);
     $cs = $c['nominativo'];
     $posizioni = count(traccia_punti($db, $hex, time() - CANALE_GIORNI * 86400, $cs));
+    $perche = condividi_perche($db, $c, CANALE_GIORNI);
+    // i comportamenti insoliti per primi, e solo se il canale li pubblica: sul sito sono riservati
+    if (($argv[6] ?? '') === 'insoliti') array_unshift($perche, ...anomalie_recenti($db, $hex, $cs, time() - CANALE_GIORNI * 86400));
     echo json_encode([
-        'testo' => condividi_testo($c, CANALE_GIORNI, $posizioni, '%LINK%', ps_foto($hex), condividi_perche($db, $c, CANALE_GIORNI)),
+        'testo' => condividi_testo($c, CANALE_GIORNI, $posizioni, '%LINK%', ps_foto($hex), $perche),
         'link' => condividi_link(milair_lingua(), CANALE_GIORNI, $hex, $cs),
         'nome' => $c['nome'],
         'posizioni' => $posizioni,
@@ -101,12 +108,13 @@ if (defined('MILAIR_LINGUA_FORZATA')) {
  * Un indirizzo condiviso (000001...) non e' un velivolo: lo e' il nominativo registrato all'ora
  * dell'alert, e la chiave dello stato diventa «000001/IEI1576» (prima un post al giorno per
  * l'indirizzo sommava 49 velivoli e taceva tutti gli altri).
+ * Un'anomalia che scatta quando il post del giorno e' gia' uscito ne merita un altro, perche'
+ * quello non la diceva: la chiave diventa «33fc77+anomalia», anche lei una volta al giorno.
  */
 function candidati(array $conf, SQLite3 $stato, int $dal): array {
     $auth = new SQLite3(AUTH_DB_PATH, SQLITE3_OPEN_READONLY);
     $auth->busyTimeout(5000);
-    // le anomalie sono indizi da valutare: nel canale pubblico mai, qualunque cosa dica la configurazione
-    $tipi = array_values(array_filter($conf['tipi'], fn($t) => is_string($t) && $t !== 'anomalia' && preg_match('/^[a-z_]+$/', $t)));
+    $tipi = array_values(array_filter($conf['tipi'], fn($t) => is_string($t) && $t !== 'new_request' && preg_match('/^[a-z_]+$/', $t)));
     if (!$tipi) return [];
     $segnaposto = implode(',', array_map(fn($i) => ":t$i", array_keys($tipi)));
     $st = $auth->prepare("SELECT id, created_at, alert_type, hex FROM alerts
@@ -118,6 +126,13 @@ function candidati(array $conf, SQLite3 $stato, int $dal): array {
     $eventi = null;
     $visti = [];
     $c = [];
+    $gia = function (string $chiave, string $giorno) use ($stato): ?array {
+        $p = $stato->prepare('SELECT inviato, tentativi FROM pubblicati WHERE hex = :h AND giorno = :g');
+        if (!$p) return null;
+        $p->bindValue(':h', $chiave);
+        $p->bindValue(':g', $giorno);
+        return $p->execute()->fetchArray(SQLITE3_ASSOC) ?: null;
+    };
     while ($a = $r->fetchArray(SQLITE3_ASSOC)) {
         $hex = strtolower((string)$a['hex']);
         if (!preg_match('/^[0-9a-f]{6}$/', $hex)) continue;
@@ -133,15 +148,14 @@ function candidati(array $conf, SQLite3 $stato, int $dal): array {
         }
         $chiave = $cs === null ? $hex : "$hex/$cs";
         $giorno = date('Y-m-d', utc_epoch($a['created_at']));
+        $fatto = $gia($chiave, $giorno);
+        if ($a['alert_type'] === 'anomalia' && !empty($fatto['inviato']) && $fatto['inviato'] < utc_epoch($a['created_at'])) {
+            $chiave .= '+anomalia';
+            $fatto = $gia($chiave, $giorno);
+        }
         if (isset($visti["$chiave $giorno"])) continue;
         $visti["$chiave $giorno"] = true;
-        $p = $stato->prepare('SELECT inviato, tentativi FROM pubblicati WHERE hex = :h AND giorno = :g');
-        if ($p) {
-            $p->bindValue(':h', $chiave);
-            $p->bindValue(':g', $giorno);
-            $fatto = $p->execute()->fetchArray(SQLITE3_ASSOC);
-            if ($fatto && ($fatto['inviato'] || $fatto['tentativi'] >= CANALE_TENTATIVI)) continue;
-        }
+        if ($fatto && ($fatto['inviato'] || $fatto['tentativi'] >= CANALE_TENTATIVI)) continue;
         $c[] = ['hex' => $hex, 'cs' => $cs, 'chiave' => $chiave, 'giorno' => $giorno] + $a;
     }
     return $c;
@@ -153,7 +167,7 @@ function post(array $conf, string $hex, ?string $cs = null): ?array {
     $seconda = $prima === 'it' ? 'en' : 'it';
     $d = [];
     foreach ([$prima, $seconda] as $l) {
-        $d[$l] = canale_processo(array_merge([__FILE__, '--testo', $l, $hex, $conf['base']], $cs ? [$cs] : []), "testo $l di $hex" . ($cs ? "/$cs" : ''));
+        $d[$l] = canale_processo(array_merge([__FILE__, '--testo', $l, $hex, $conf['base'], $cs ?? '-'], in_array('anomalia', $conf['tipi'], true) ? ['insoliti'] : []), "testo $l di $hex" . ($cs ? "/$cs" : ''));
     }
     $p = canale_bilingue($d, $prima);
     return $p ? $p + ['nome' => $d[$prima]['nome'], 'posizioni' => $d[$prima]['posizioni']] : null;
@@ -198,7 +212,7 @@ try {
             'oggi' => $esiste ? (int)$db->querySingle("SELECT COUNT(*) FROM pubblicati WHERE giorno = '$oggi' AND inviato IS NOT NULL") : 0,
             'schede_oggi' => (int)@$db->querySingle('SELECT COUNT(*) FROM schede WHERE inviato >= ' . strtotime('today')),
             'errori_oggi' => $esiste ? (int)$db->querySingle("SELECT COUNT(*) FROM pubblicati WHERE giorno = '$oggi' AND inviato IS NULL") : 0,
-            'ultimo' => $esiste ? $q('SELECT hex, tipo, inviato, message_id FROM pubblicati WHERE inviato IS NOT NULL ORDER BY inviato DESC LIMIT 1') : [],
+            'ultimo' => $esiste ? $q("SELECT replace(hex, '+anomalia', '') AS hex, tipo, inviato, message_id FROM pubblicati WHERE inviato IS NOT NULL ORDER BY inviato DESC LIMIT 1") : [],
             'ultimo_errore' => $esiste ? $q('SELECT hex, errore, tentativi FROM pubblicati WHERE errore IS NOT NULL ORDER BY rowid DESC LIMIT 1') : [],
         ], JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES) . "\n";
         exit;

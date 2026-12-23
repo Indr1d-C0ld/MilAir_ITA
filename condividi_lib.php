@@ -280,12 +280,27 @@ function condividi_perche(SQLite3 $db, array $c, int $giorni): array {
             $nome = $nomi[$s['tipo']] ?? [$s['tipo'], $s['tipo']];
             $parti[] = $s['n'] . ' ' . $nome[(int)$s['n'] === 1 ? 0 : 1];
         }
-        if ($parti) $out[] = t('Schemi di volo riconosciuti, %s: %s', condividi_periodo($giorni), implode(', ', $parti));
+        if ($parti) $out[] = t('Schemi di volo riconosciuti, %s: %s', condividi_periodo($giorni), implode(', ', $parti)) . condividi_nota_schemi($db, $c, $giorni);
     }
     $emerg = ['7500' => t('Interferenza illecita (dirottamento)'), '7600' => t('Guasto radio / perdita comunicazioni'), '7700' => t('Emergenza generale')];
     if (isset($emerg[$c['squawk']])) $out[] = t('Ultimo squawk %s: %s', $c['squawk'], $emerg[$c['squawk']]);
     if ($c['in_volo']) $out[] = t('In volo adesso');
     return $out;
+}
+
+/** « (probabile volo scuola…)»: la nota degli schemi ordinari, se ce ne sono; «in parte» se non lo sono tutti. */
+function condividi_nota_schemi(SQLite3 $db, array $c, int $giorni): string {
+    if (!colonna_disponibile($db, 'schemi', 'nota')) return '';
+    $st = $db->prepare('SELECT nota FROM main.schemi WHERE hex = :h AND rilevato_utc >= :da' . (!empty($c['nominativo']) ? ' AND callsign = :c' : ''));
+    $st->bindValue(':h', $c['hex']);
+    if (!empty($c['nominativo'])) $st->bindValue(':c', $c['nominativo']);
+    $st->bindValue(':da', $giorni > 0 ? gmdate('Y-m-d H:i:s', time() - $giorni * 86400) . ' UTC' : '0');
+    $r = $st->execute();
+    $note = [];
+    while ($x = $r->fetchArray(SQLITE3_NUM)) $note[] = schema_nota($x[0]);
+    $con = array_unique(array_filter($note, fn($n) => $n !== ''));
+    if (!$con) return '';
+    return ' (' . (in_array('', $note, true) ? t('in parte') . ': ' : '') . implode('; ', $con) . ')';
 }
 
 function lcfirst_u(string $s): string {
