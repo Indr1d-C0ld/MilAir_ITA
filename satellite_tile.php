@@ -97,7 +97,7 @@ if (!tile_rate_ok('satellite', 500)) {
 function tile_rate_ok(string $bucket, int $maxPerHour): bool {
     $dir = MILAIR_RAM . '/cache/ratelimit';
     if (!is_dir($dir) && !@mkdir($dir, 0775, true)) {
-        return true; // in caso di problemi sul filesystem non blocchiamo il servizio
+        return false; // senza un conto non si consuma una quota a pagamento
     }
     $slot = $bucket . '_' . date('YmdH') . '_' . chiave_visitatore();
     $file = "$dir/$slot";
@@ -110,37 +110,12 @@ function tile_rate_ok(string $bucket, int $maxPerHour): bool {
         }
     }
 
-    return contatore_sotto($file, $maxPerHour);
+    return contatore_sotto($file, $maxPerHour, 1, true);
 }
 
-/**
- * Eviction della cache delle tile (finora inesistente: il TTL era controllato
- * solo in lettura, quindi una tile richiesta una volta e mai più restava su
- * disco per sempre). Qui la soglia è più alta che per il meteo: le immagini
- * satellitari cambiano di rado e ricrearle costa quota. Probabilistica, 1 su 500.
- */
-function tile_cache_evict(string $subdir, int $olderThan = 2592000): void {
-    if (random_int(1, 500) !== 1) {
-        return;
-    }
-    $root = MILAIR_RAM . '/cache/' . $subdir;
-    if (!is_dir($root)) {
-        return;
-    }
-    $it = new RecursiveIteratorIterator(
-        new RecursiveDirectoryIterator($root, FilesystemIterator::SKIP_DOTS),
-        RecursiveIteratorIterator::CHILD_FIRST
-    );
-    $now = time();
-    foreach ($it as $f) {
-        if ($f->isFile() && ($now - $f->getMTime()) > $olderThan) {
-            @unlink($f->getPathname());
-        } elseif ($f->isDir()) {
-            @rmdir($f->getPathname()); // riesce solo se rimasta vuota
-        }
-    }
-}
-tile_cache_evict('satellite');
+// La cache in RAM entro un tetto, una volta ogni 10 tile nuove: la scadenza da sola non bastava,
+// 500 tile all'ora per visitatore la riempivano prima. (cache_contieni() in percorsi.php)
+if (random_int(1, 10) === 1) cache_contieni(MILAIR_RAM . '/cache/satellite', 16 * 1048576, 2592000);
 
 $token = getSentinelHubToken();
 if (!$token) {

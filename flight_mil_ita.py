@@ -187,8 +187,8 @@ def in_any_polygon(lat, lon, polygons):
 RACCOLTA: dict = {"avvio": 0, "fonti": {}, "db_errore": None}
 
 
-def segna_fonte(cosa: str, contatti: Optional[List[dict]]) -> None:
-    f = RACCOLTA["fonti"].setdefault(cosa, {"ok": None, "falliti": 0, "n": 0})
+def segna_fonte(cosa: str, contatti: Optional[List[dict]], dove: str = "fonti") -> None:
+    f = RACCOLTA.setdefault(dove, {}).setdefault(cosa, {"ok": None, "falliti": 0, "n": 0})
     f["n"] = len(contatti or [])
     if contatti:
         f["ok"], f["falliti"] = int(time.time()), 0
@@ -209,10 +209,23 @@ def salva_raccolta(ram: Optional[str]) -> None:
         print(f"[WARN] stato della raccolta non scritto: {e}", file=sys.stderr, flush=True)
 
 
-def fetch_adsb(url: str, cosa: str) -> Optional[List[dict]]:
+def segna_zone() -> None:
+    """Lo stato del traffico generale e' quello del cerchio messo peggio: con un indicatore solo,
+    un cerchio muto non si vedeva finche' gli altri rispondevano."""
+    zone = RACCOLTA.get("zone", {}).values()
+    if zone:
+        peggio = max(zone, key=lambda z: z["falliti"])
+        RACCOLTA["fonti"]["zona"] = {"ok": peggio["ok"], "falliti": peggio["falliti"], "n": sum(z["n"] for z in zone)}
+
+
+def fetch_adsb(url: str, cosa: str, zona: Optional[str] = None) -> Optional[List[dict]]:
     """Una richiesta ad adsb.fi, con l'esito segnato nello stato della raccolta."""
     contatti = _fetch_adsb(url, cosa)
-    segna_fonte(cosa, contatti)
+    if zona:
+        segna_fonte(zona, contatti, "zone")
+        segna_zone()
+    else:
+        segna_fonte(cosa, contatti)
     return contatti
 
 
@@ -265,7 +278,7 @@ def fetch_zone(zone: List[Tuple[float, float, int]]) -> List[dict]:
     """Il traffico generale nelle zone, senza doppioni (i cerchi si sovrappongono)."""
     visti: Dict[str, dict] = {}
     for lat, lon, nm in zone:
-        for ac in fetch_adsb(API_ZONA.format(lat=lat, lon=lon, nm=nm), "zona") or []:
+        for ac in fetch_adsb(API_ZONA.format(lat=lat, lon=lon, nm=nm), "zona", f"{lat:g},{lon:g},{nm}") or []:
             hx = str(ac.get("hex") or "").lower()   # un hex numerico dall'API fermava il ciclo
             if hx and hx not in visti:
                 visti[hx] = ac
@@ -338,15 +351,38 @@ def chiave_velivolo(hx: str, callsign: Optional[str]) -> str:
     return f"{hx}/{(callsign or '').strip()}" if hx in HEX_CONDIVISI else hx
 
 
+class NonIcao(ValueError):
+    """Non e' un indirizzo ICAO (TIS-B, ADS-R): nel traffico generale capita di continuo, si salta e basta."""
+
+
+def testo(v) -> Optional[str]:
+    """Un campo di testo della fonte: un numero diventa testo, ogni altra cosa vale come assente.
+    Con un «category» numerico il resto del programma, che ne guarda la prima lettera, si fermava."""
+    if isinstance(v, bool) or not isinstance(v, (str, int, float)):
+        return None
+    return str(v).strip() or None
+
+
+MALFORMATI: set = set()
+
+
+def malformato(ac: dict, e: Exception) -> None:
+    """Un contatto che non si riesce a trattare si salta e si dice, una volta per indirizzo."""
+    hx = str(ac.get("hex"))[:12]
+    if hx not in MALFORMATI and len(MALFORMATI) < 1000:
+        MALFORMATI.add(hx)
+        print(f"[WARN] contatto {hx!r} saltato: {type(e).__name__}: {e}", file=sys.stderr, flush=True)
+
+
 def da_adsb(ac: dict, is_mil: bool) -> "Aircraft":
     """Un contatto come lo da' adsb.fi (formato readsb) -> Aircraft.
 
-    Solleva ValueError per un indirizzo che non e' ICAO (TIS-B/ADS-R con il
+    Solleva NonIcao per un indirizzo che non e' ICAO (TIS-B/ADS-R con il
     prefisso «~», valori non esadecimali): i chiamanti saltano il contatto.
     """
     hx = str(ac.get("hex") or "").strip().lower()
     if not HEX_RE.match(hx):
-        raise ValueError(f"hex non ICAO: {hx!r}")
+        raise NonIcao(f"hex non ICAO: {hx!r}")
     # readsb/tar1090 non hanno un campo "ground": un aereo a terra ha
     # alt_baro == "ground".
     alt_raw = ac.get("alt_baro")
@@ -358,18 +394,18 @@ def da_adsb(ac: dict, is_mil: bool) -> "Aircraft":
         on_ground = safe_bool(ac.get("ground"))
     return Aircraft(
         hx,
-        (ac.get("flight") or "").strip(),
+        testo(ac.get("flight")) or "",
         safe_float(ac.get("lat")),
         safe_float(ac.get("lon")),
         safe_int(ac.get("alt_baro")),
         safe_float(ac.get("gs")),
         safe_float(ac.get("seen_pos_timestamp") or ac.get("seen_timestamp")),
-        (ac.get("r") or ac.get("reg") or "").strip() or None,
-        str(ac.get("squawk")).strip() if ac.get("squawk") else None,
+        testo(ac.get("r")) or testo(ac.get("reg")),
+        testo(ac.get("squawk")) if ac.get("squawk") else None,
         on_ground,
-        (ac.get("desc") or None),
-        (ac.get("t") or None),
-        (ac.get("category") or None),
+        testo(ac.get("desc")),
+        testo(ac.get("t")),
+        testo(ac.get("category")),
         is_mil,
         None,
         # in volo la rotta al suolo; a terra spesso c'e' solo la prua vera
@@ -921,7 +957,8 @@ class Tracce:
         self.vivi: Dict[str, dict] = {}     # hex -> {"i": inizio, "u": ultimo visto, "int": lista, "p": [punti]}
         self.chiuse: List[dict] = []        # voli finiti, da scaricare: {"hex", "i", "int", "p", "c": chiuso alle}
         self.cambiato = False
-        self.rilevati: List[dict] = []      # schemi riconosciuti in questo giro, da registrare
+        self.rilevati: List[dict] = []      # schemi riconosciuti in questo giro
+        self.da_registrare: List[dict] = []     # ... e quelli non ancora scritti, anche dei giri prima
         self.durate: List[tuple] = []       # (hex, rilevato_utc, minuti): durata vera di uno schema, a volo finito
         # Dopo un riavvio del servizio si riparte da dov'eravamo (la RAM resta)
         if self.f_tracce and os.path.isfile(self.f_tracce):
@@ -2109,6 +2146,9 @@ class Stazione:
             self.scrivi()
 
 
+SCHEMI_IN_ATTESA = 500      # con il database fermo a lungo: i piu' recenti
+
+
 def lancia_dopo(script: List[str]) -> None:
     """Gli script da eseguire dopo una registrazione, in ordine: la rarita'
     (update_rarity.php) e poi gli avvisi (alert_scan.php, incrementale con un
@@ -2203,7 +2243,10 @@ def ciclo(args, conn, polygons, zone, dopo, last_mil_alert, tracce, gps=None, st
         for ac in merged:
             try:
                 a = da_adsb(ac, True)
-            except Exception:
+            except NonIcao:
+                continue
+            except Exception as e:
+                malformato(ac, e)
                 continue
             aircraft.append(a)
             militari.add(a.hex)
@@ -2224,24 +2267,35 @@ def ciclo(args, conn, polygons, zone, dopo, last_mil_alert, tracce, gps=None, st
                 except Exception as e:      # un conteggio accessorio non deve fermare la raccolta
                     print(f"[WARN] Qualita' GPS: {e}", file=sys.stderr, flush=True)
             for ac in generale:
+                # tutto il trattamento di un velivolo sta qui dentro: uno malformato si salta, e
+                # non ferma la raccolta di tutti gli altri a ogni giro
                 try:
-                    if safe_int(ac.get("dbFlags")) and safe_int(ac.get("dbFlags")) & 1:
+                    flags = safe_int(ac.get("dbFlags")) or 0
+                    if flags & 1:
+                        # l'elenco dei militari non ha risposto: quelli che si vedono da qui sono
+                        # comunque militari. Se ha risposto, li ha gia' lui
+                        if not merged:
+                            a = da_adsb(ac, True)
+                            aircraft.append(a)
+                            militari.add(a.hex)
                         continue
                     a = da_adsb(ac, False)
-                except Exception:
+                    if not a.hex or a.hex in militari:
+                        continue
+                    # una regola scritta a mano vale prima della watchlist
+                    a.interest = lista_interesse(a, regole) or watchlist.lista(a, flags)
+                    if not a.interest and "comportamento" in watchlist.gruppi:
+                        s = vigilanza.osserva(t0, a)
+                        if s:
+                            in_cerchio[a.hex] = s
+                        if a.hex in vigilanza.segnalati:
+                            a.interest = watchlist.gruppi["comportamento"]
+                    if a.interest:
+                        aircraft.append(a)
+                except NonIcao:
                     continue
-                if not a.hex or a.hex in militari:
-                    continue
-                # una regola scritta a mano vale prima della watchlist
-                a.interest = lista_interesse(a, regole) or watchlist.lista(a, safe_int(ac.get("dbFlags")) or 0)
-                if not a.interest and "comportamento" in watchlist.gruppi:
-                    s = vigilanza.osserva(t0, a)
-                    if s:
-                        in_cerchio[a.hex] = s
-                    if a.hex in vigilanza.segnalati:
-                        a.interest = watchlist.gruppi["comportamento"]
-                if a.interest:
-                    aircraft.append(a)
+                except Exception as e:
+                    malformato(ac, e)
             vigilanza.dimentica(t0)
             if watchlist.senza_hex:
                 watchlist.impara(conn, aircraft)
@@ -2259,16 +2313,20 @@ def ciclo(args, conn, polygons, zone, dopo, last_mil_alert, tracce, gps=None, st
             tracce.aggiorna(t0, aircraft, dentro, [] if args.no_schemi else aree_sorvegliate(conn))
             tracce.rilevati += [{"quando": quando, "hex": ac.hex, "callsign": ac.flight or None, "interest": ac.interest, **in_cerchio[ac.hex]}
                                 for ac in aircraft if ac.hex in in_cerchio and ac.hex in dentro]
-            if tracce.rilevati and not args.no_schemi:
+            if not args.no_schemi:
+                # si riconoscono una volta per volo: quelli non scritti restano in lista (prima si perdevano)
+                tracce.da_registrare = (tracce.da_registrare + tracce.rilevati)[-SCHEMI_IN_ATTESA:]
+            if tracce.da_registrare:
                 try:
-                    registra_schemi(conn, tracce.rilevati)
+                    registra_schemi(conn, tracce.da_registrare)
                     schemi_nuovi = True
-                    print(f"{len(tracce.rilevati)} schemi: " + ", ".join(
+                    print(f"{len(tracce.da_registrare)} schemi: " + ", ".join(
                         f"{s['hex']} {s['callsign'] or '-'} {s['tipo']}" + (f" «{s['zona']}»" if s['zona'] else "")
-                        for s in tracce.rilevati[:8]), flush=True)
+                        for s in tracce.da_registrare[:8]), flush=True)
+                    tracce.da_registrare = []
                 except sqlite3.Error as e:
-                    print(f"[WARN] Schemi non registrati: {e}", file=sys.stderr, flush=True)
-            if tracce.durate:
+                    print(f"[WARN] {len(tracce.da_registrare)} schemi non registrati, riprovo al prossimo giro: {e}", file=sys.stderr, flush=True)
+            if tracce.durate and not tracce.da_registrare:      # la durata va su una riga gia' scritta
                 try:
                     with conn:
                         conn.executemany("UPDATE schemi SET minuti = ? WHERE hex = ? AND rilevato_utc = ? AND tipo != 'area'",

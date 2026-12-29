@@ -13,6 +13,7 @@ header('Cache-Control: private, no-store');
 $fine = function (int $stato, array $x): never { http_response_code($stato); echo json_script($x); exit; };
 
 if (($_SERVER['REQUEST_METHOD'] ?? '') !== 'POST') $fine(405, ['ok' => false]);
+if (random_int(1, 50) === 1) foreach (glob(MILAIR_RAM . '/ia/.ora-*') ?: [] as $v) if (time() - (int)@filemtime($v) > 7200) @unlink($v);
 if (!contatore_sotto(MILAIR_RAM . '/ia/.ora-' . gmdate('YmdH') . '-' . chiave_visitatore(), IA_MAX_ORA)) {
     $fine(429, ['ok' => false, 'errore' => t('Troppe richieste: riprova più tardi.')]);
 }

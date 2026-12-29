@@ -7,7 +7,8 @@
  * che aprissero la pagina nello stesso istante.
  */
 require_once __DIR__ . '/auth.php';
-auth_bootstrap();
+// Niente auth_bootstrap(): qui non serve una sessione, e prima ne nasceva una a ogni visita,
+// anche a quelle respinte.
 
 $db = get_auth_db();
 

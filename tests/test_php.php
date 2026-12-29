@@ -432,6 +432,58 @@ $auth->exec("UPDATE users SET password_hash = '" . password_hash('nuova-nuova-2'
 prova('API: cambiata la password, la chiave cade', [$api('avvisi', null, $chC)[0], $api('avvisi', null, $chA)[0]], [401, 200]);
 $api('esci', ['si' => 1], $chA); prova('API: dopo l\'uscita la chiave non vale', $api('avvisi', null, $chA)[0], 401);
 
+// --- avvisi che non si perdono: indirizzi condivisi, emergenze che cambiano, database occupato
+$passo = 5; $tra = function () use (&$passo) { $passo += 2; return gmdate('Y-m-d H:i:s', time() + $passo) . ' UTC'; };      // sempre dopo il segno
+$conta = fn(string $dove) => (int)$auth->querySingle("SELECT COUNT(*) FROM alerts WHERE $dove");
+$scansione = function () use ($radice): array { $o = []; exec('cd ' . escapeshellarg($radice) . ' && ' . PHP_BINARY . ' alert_scan.php 2>&1', $o, $rc); return [$rc, implode("\n", $o)]; };
+$scansione();
+$db->exec("INSERT OR REPLACE INTO markers (hex, emoji) VALUES ('000001', '❓'), ('33bbbb', '❓')");
+$ev('000001', $tra(), 'ZABEEL04'); $ev('000001', $tra(), 'TIGER01'); $ev('33bbbb', $tra(), 'IAM10'); $ev('33bbbb', $tra(), 'IAM11');
+$scansione(); $scansione(); $ev('000001', $tra(), 'ZABEEL04'); $scansione();
+$chi = []; $r = $auth->query("SELECT nominativo, title FROM alerts WHERE alert_type = 'watchlist' AND hex = '000001' ORDER BY id"); while ($x = $r->fetchArray(SQLITE3_NUM)) $chi[] = $x;
+prova('indirizzo condiviso: un avviso per nominativo, ognuno con il suo', $chi, [['ZABEEL04', 'Contatto in watchlist rilevato: 000001 (ZABEEL04)'], ['TIGER01', 'Contatto in watchlist rilevato: 000001 (TIGER01)']]);
+prova('... un velivolo con un hex suo resta uno, anche se cambia nominativo', $conta("alert_type = 'watchlist' AND hex = '33bbbb'"), 1);
+foreach (['7600', '7700', '7700'] as $sq) $db->exec("INSERT INTO events (first_seen_utc, hex, callsign, squawk) VALUES ('" . $tra() . "', '33cccc', 'IAM12', '$sq')");
+$scansione();
+prova('un 7600 che diventa 7700 avvisa di nuovo, una volta', $conta("alert_type = 'emergency_squawk' AND hex = '33cccc'"), 2);
+$schema = fn(string $hex, string $tipo, ?string $zona) => $db->exec("INSERT INTO schemi (rilevato_utc, hex, tipo, lat, lon, raggio_nm, minuti, quota_ft, zona, callsign) VALUES ('" . $tra() . "', '$hex', '$tipo', 42, 12, 3, 20, 9000, " . ($zona ? "'$zona'" : 'NULL') . ", 'IAM12')");
+$segno = fn() => (int)$auth->querySingle('SELECT last_schema_id FROM alert_schemi_checkpoint');
+$schema('33cccc', 'orbita', null); $scansione(); $prima = $segno();
+prova('schema di chi non conta: visto, senza avviso', [$prima === (int)$db->querySingle('SELECT MAX(id) FROM schemi'), $conta("alert_type = 'pattern'")], [true, 0]);
+$auth->exec("CREATE TRIGGER occupato BEFORE INSERT ON alerts BEGIN SELECT RAISE(ABORT, 'database is locked'); END");
+$schema('33cccc', 'area', 'Prova'); $schema('33dddd', 'area', 'Prova'); [$rc, $detto] = $scansione();
+prova('avviso di uno schema non scritto: il segno resta li\', e si dice', [$segno(), $conta("alert_type = 'pattern'"), str_contains($detto, 'database is locked')], [$prima, 0, true]);
+$auth->exec('DROP TRIGGER occupato'); $scansione(); $scansione();
+prova('... e al giro dopo arrivano tutti, una volta sola', [$segno(), $conta("alert_type = 'pattern'")], [$prima + 2, 2]);
+$db->exec("INSERT INTO events (first_seen_utc, hex, callsign, squawk) VALUES ('" . $tra() . "', '33eeee', 'IAM13', '7500')");
+$utc = $auth->querySingle('SELECT ultimo_utc FROM alert_scan_checkpoint');
+$db->exec('BEGIN EXCLUSIVE'); [$rc] = $scansione(); $db->exec('COMMIT');
+prova('archivio occupato: la scansione si ferma senza segnare niente', [$rc !== 0, $auth->querySingle('SELECT ultimo_utc FROM alert_scan_checkpoint') === $utc, $conta("hex = '33eeee'")], [true, true, 0]);
+$scansione(); prova('... e al giro dopo l\'avviso c\'e\'', $conta("hex = '33eeee' AND alert_type = 'emergency_squawk'"), 1);
+file_put_contents("$tmp/dati/canale_telegram.json", json_encode(['token' => 'finto', 'chat' => '@finto', 'base' => 'https://esempio.test/milair/', 'tipi' => ['watchlist'], 'attesa_min' => 0, 'lingua_link' => 'it', 'attivo' => true]));
+sleep(1); $o = []; exec('cd ' . escapeshellarg($radice) . ' && ' . PHP_BINARY . ' canale_telegram.php --prova 2>&1', $o);
+preg_match_all('#===== (\S+) · watchlist#u', implode("\n", $o), $m); sort($m[1]);
+prova('canale: due velivoli sullo stesso indirizzo, due post', array_values(preg_grep('/^000001/', $m[1])), ['000001/TIGER01', '000001/ZABEEL04']);
+
+// --- la RAM non si riempie da fuori
+$sessioni = fn() => count(glob("$tmp/ram/sessions/sess_*") ?: []);
+$n0 = $sessioni(); $x = []; for ($i = 0; $i < 5; $i++) $x[] = http('setup.php')[0];
+prova('setup.php dopo il primo avvio: 403 e nessuna sessione', [array_unique($x), $sessioni() - $n0], [[403], 0]);
+$x = []; for ($i = 0; $i < 60; $i++) $x[] = http($i % 2 ? 'login.php' : 'richieste.php')[0];
+$x = array_count_values($x);
+prova('pagine con un modulo: oltre 40 sessioni nuove all\'ora si risponde 429', [($x[200] ?? 0) <= SESSIONI_NUOVE_ORA, ($x[200] ?? 0) + ($x[429] ?? 0), $sessioni() - $n0 <= SESSIONI_NUOVE_ORA], [true, 60, true]);
+prova('... ma chi ha gia\' una sessione continua, e le altre pagine rispondono', [http('richieste.php', "$tmp/a")[0], http('index.php')[0], http('login.php')[0]], [200, 200, 429]);
+foreach (['vecchia' => ['creata|i:1;', 4], 'nuova' => ['creata|i:1;', 0], 'nuova2' => ['creata|i:1;', 1], 'accesso' => ['creata|i:1;user|a:1:{s:2:"id";i:1;}', 9]] as $k => [$c, $ore]) { file_put_contents("$tmp/ram/sessions/sess_prova$k", $c); touch("$tmp/ram/sessions/sess_prova$k", time() - $ore * 3600); }
+$restano = fn() => array_values(array_map(fn($f) => substr(basename($f), 10), glob("$tmp/ram/sessions/sess_prova*") ?: []));
+sessioni_contieni(100000); prova('sessioni anonime vecchie via, quelle con accesso mai', $restano(), ['accesso', 'nuova', 'nuova2']);
+sessioni_contieni(0); prova('... e oltre il tetto, via tutte le anonime ma non gli accessi', [$restano(), http('richieste.php', "$tmp/a")[0]], [['accesso'], 200]);
+prova('contatore non scrivibile: passa, o rifiuta dove costa', [contatore_sotto("$tmp/dati", 5), contatore_sotto("$tmp/dati", 5, 1, true)], [true, false]);
+mkdir("$tmp/cache-prova/a/b", 0700, true); mkdir("$tmp/cache-prova/vuota");
+for ($i = 0; $i < 10; $i++) { $f = "$tmp/cache-prova/" . ($i % 2 ? 'a/b/' : '') . "f$i"; file_put_contents($f, str_repeat('x', 5000)); touch($f, time() - 100 + $i); }
+file_put_contents("$tmp/cache-prova/.conto", '7'); touch("$tmp/cache-prova/.conto", 1); file_put_contents("$tmp/cache-prova/scaduto", 'x'); touch("$tmp/cache-prova/scaduto", time() - 9999);
+$resto = cache_contieni("$tmp/cache-prova", 40960, 3600); $nomi = array_map('basename', [...glob("$tmp/cache-prova/f*"), ...glob("$tmp/cache-prova/a/b/*")]); sort($nomi);
+prova('cache: via i file scaduti, poi i piu\' vecchi fino al tetto; i contatori restano', [$resto <= 40960, $nomi, is_file("$tmp/cache-prova/.conto"), is_file("$tmp/cache-prova/scaduto"), is_dir("$tmp/cache-prova/vuota")], [true, ['f6', 'f7', 'f8', 'f9'], true, false, false]);
+
 $err = array_unique(preg_grep('/PHP (Fatal|Warning|Deprecated)/', @file("$tmp/err.log") ?: []));
 prova('nessun errore PHP nelle pagine', array_values(array_map(fn($x) => substr(trim($x), 0, 220), $err)), []);
 echo "\n$n prove, $ko rotte\n";

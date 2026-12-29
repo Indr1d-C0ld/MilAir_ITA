@@ -117,7 +117,10 @@ function candidati(array $conf, SQLite3 $stato, int $dal): array {
     $tipi = array_values(array_filter($conf['tipi'], fn($t) => is_string($t) && $t !== 'new_request' && preg_match('/^[a-z_]+$/', $t)));
     if (!$tipi) return [];
     $segnaposto = implode(',', array_map(fn($i) => ":t$i", array_keys($tipi)));
-    $st = $auth->prepare("SELECT id, created_at, alert_type, hex FROM alerts
+    // il nominativo scritto con l'avviso: due velivoli di 000001 nello stesso minuto hanno due post.
+    // Per gli avvisi di prima si ricava dall'ultimo evento, come si faceva per tutti
+    $nominativo = $auth->querySingle("SELECT 1 FROM pragma_table_info('alerts') WHERE name = 'nominativo'") ? 'nominativo' : 'NULL';
+    $st = $auth->prepare("SELECT id, created_at, alert_type, hex, $nominativo AS nominativo FROM alerts
         WHERE alert_type IN ($segnaposto) AND hex IS NOT NULL AND created_at >= :dal AND created_at <= :fino ORDER BY id");
     foreach ($tipi as $i => $t) $st->bindValue(":t$i", $t);
     $st->bindValue(':dal', gmdate('Y-m-d H:i:s', $dal));
@@ -137,7 +140,10 @@ function candidati(array $conf, SQLite3 $stato, int $dal): array {
         $hex = strtolower((string)$a['hex']);
         if (!preg_match('/^[0-9a-f]{6}$/', $hex)) continue;
         $cs = null;
-        if (hex_condiviso($hex)) {
+        if (hex_condiviso($hex) && $a['nominativo'] !== null) {
+            $cs = nominativo_valido($a['nominativo']);
+            if ($cs === null) continue;                // senza un nominativo non si sa chi sia
+        } elseif (hex_condiviso($hex)) {
             $eventi ??= new SQLite3(EVENTS_DB_PATH, SQLITE3_OPEN_READONLY);
             $eventi->busyTimeout(5000);
             $q = $eventi->prepare('SELECT callsign FROM events WHERE hex = :h AND first_seen_utc <= :t ORDER BY first_seen_utc DESC LIMIT 1');

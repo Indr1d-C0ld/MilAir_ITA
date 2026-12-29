@@ -28,20 +28,22 @@ function ci_conta(string $nome, int $max, int $quanti = 1): bool {
     $dir = MILAIR_RAM . '/cache/condividi';
     $ora = gmdate('YmdH');
     if (random_int(1, 50) === 1) foreach (glob("$dir/.*-20*") ?: [] as $v) if (!str_contains($v, "-$ora")) @unlink($v);
-    if ($nome === 'nuove' && !contatore_sotto("$dir/.nuove-ip-$ora-" . chiave_visitatore(), CI_MAX_NUOVE_IP)) return false;
-    return contatore_sotto("$dir/.$nome-$ora", $max, $quanti);
+    // dal web, senza un conto non si disegna; da riga di comando (il canale Telegram) i contatori
+    // possono essere di Apache e non scrivibili, e li' chi chiede siamo noi
+    $chiuso = PHP_SAPI !== 'cli';
+    if ($nome === 'nuove' && !contatore_sotto("$dir/.nuove-ip-$ora-" . chiave_visitatore(), CI_MAX_NUOVE_IP, 1, $chiuso)) return false;
+    return contatore_sotto("$dir/.$nome-$ora", $max, $quanti, $chiuso);
 }
 
+const CI_TETTO = 20 * 1048576;                        // byte in RAM per le immagini finite di ogni cartella
+const CI_TETTO_TILE = 16 * 1048576;                   // ... e per le tile del fondo
+
 /**
- * Toglie dalla cache le immagini finite scadute: prima non le cancellava nessuno e,
- * al ritmo consentito, crescevano di centinaia di MB al giorno in RAM. Gira una
- * volta ogni 20 immagini nuove; 6 ore è la durata più lunga (quella del Diario).
+ * Le immagini finite entro il loro tetto, a ogni immagine nuova: al ritmo consentito (150
+ * all'ora, circa 300 KB l'una) in 6 ore, la durata più lunga, sarebbero più della RAM che c'è.
  */
 function ci_pulisci(string $cartella, int $eta = 21600): void {
-    if (random_int(1, 20) !== 1) return;
-    foreach (glob($cartella . '/*.png') ?: [] as $f) {
-        if (time() - (int)@filemtime($f) > $eta) @unlink($f);
-    }
+    cache_contieni($cartella, CI_TETTO, $eta, false);
 }
 
 function ci_manda(string $f, int $durata = 600): never {
@@ -152,6 +154,7 @@ function ci_tile(array $chiavi): array {
             $out[$k] = @file_put_contents($tmp, $dati) === strlen($dati) && @rename($tmp, $f) ? $f : 'data://image/png;base64,' . base64_encode($dati);
         };
         ci_scarica(array_map(fn($x) => $x[1], $mancano), $tieni);
+        cache_contieni(MILAIR_RAM . '/cache/condividi/tile', CI_TETTO_TILE, 7 * 86400);
         // una seconda volta, solo se la fonte risponde: ferma del tutto, si resta senza fondo
         if ($restano = array_diff_key($mancano, $out)) if (count($restano) < count($mancano)) ci_scarica(array_map(fn($x) => $x[1], $restano), $tieni);
     }

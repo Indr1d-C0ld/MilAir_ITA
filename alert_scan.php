@@ -47,16 +47,52 @@ $emergencySquawks = [
 $eventsDb = new SQLite3(EVENTS_DB_PATH, SQLITE3_OPEN_READONLY);
 $eventsDb->enableExceptions(true);
 $eventsDb->busyTimeout(5000);
+// Una lettura sola per tutta la scansione: se il database e' occupato ci si ferma qui, prima di
+// segnare qualcosa come guardato, e si riprova al giro dopo. Una volta cominciata nessuno la blocca,
+// e un errore piu' avanti vuol dire davvero che una tabella manca.
+$eventsDb->exec('BEGIN');
+$eventsDb->querySingle('SELECT COUNT(*) FROM sqlite_master');
 
 $authDb = get_auth_db();
+// il nominativo di chi ha fatto scattare l'avviso: su un indirizzo condiviso e' lui il velivolo
+if (!colonna_disponibile($authDb, 'alerts', 'nominativo')) $authDb->exec("ALTER TABLE alerts ADD COLUMN nominativo TEXT");
 $primoAlert = (int)$authDb->querySingle("SELECT COALESCE(MAX(id), 0) FROM alerts");
-function hexLabel(SQLite3 $eventsDb, string $hex): string {
+function hexLabel(SQLite3 $eventsDb, string $hex, ?string $callsign = null): string {
+    // `aircraft` tiene un nominativo solo, l'ultimo: su un indirizzo condiviso sarebbe quello di un altro
+    if (hex_condiviso($hex)) return $hex . (trim((string)$callsign) !== '' ? ' (' . trim((string)$callsign) . ')' : '');
     $stmt = $eventsDb->prepare("SELECT callsign, reg, model_t FROM aircraft WHERE hex = ?");
     $stmt->bindValue(1, $hex);
     $a = $stmt->execute()->fetchArray(SQLITE3_ASSOC);
     if (!$a) return $hex;
     $bits = array_filter([$a['callsign'], $a['reg'], $a['model_t']]);
     return $hex . ($bits ? ' (' . implode(' / ', $bits) . ')' : '');
+}
+
+/**
+ * Il velivolo a cui vale il silenzio: l'hex o, per un indirizzo condiviso, hex/nominativo, come
+ * chiave_velivolo() nel logger. Prima il primo velivolo su 000001 zittiva per un'ora tutti gli altri.
+ */
+function chiaveVelivolo(string $hex, ?string $callsign): string {
+    return hex_condiviso($hex) ? $hex . '/' . trim((string)$callsign) : $hex;
+}
+
+/**
+ * Un avviso e il suo silenzio, insieme ($anche: altro da scrivere con loro): se una scrittura non
+ * riesce non resta niente, e il giro dopo riprova senza perderlo ne' ripeterlo. Esce dal sito solo
+ * quando e' scritto davvero.
+ */
+function avvisa(SQLite3 $authDb, string $tipo, string $hex, ?string $callsign, string $titolo, string $dettaglio, string $silenzio, ?callable $anche = null): void {
+    $authDb->exec('BEGIN IMMEDIATE');
+    try {
+        $id = alert_scrivi($tipo, $hex, null, $titolo, $dettaglio, trim((string)$callsign) ?: null);
+        touchCooldown($authDb, chiaveVelivolo($hex, $callsign), $silenzio);
+        if ($anche) $anche();
+        $authDb->exec('COMMIT');
+    } catch (Throwable $e) {
+        try { $authDb->exec('ROLLBACK'); } catch (Throwable) { }
+        throw $e;
+    }
+    notifica_alert($id, $tipo, $hex, $titolo, $dettaglio);
 }
 
 function onCooldown(SQLite3 $authDb, string $hex, string $type): bool {
@@ -88,15 +124,13 @@ if ($ultimoUtc === '') {
 }
 
 // Regole di notifica personalizzate (gestite in rules.php) — caricate una volta per run.
-// La tabella potrebbe non esistere ancora se rules.php non è mai stata aperta dopo il deploy.
+// La tabella potrebbe non esistere ancora se rules.php non è mai stata aperta dopo il deploy:
+// allora nessuna regola. Ogni altro errore ferma la scansione, che si ripete al giro dopo.
+$tabella = fn(string $nome): bool => (bool)$eventsDb->querySingle("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = '$nome'");
 $alertRules = [];
-try {
+if ($tabella('alert_rules')) {
     $resRules = $eventsDb->query("SELECT id, field, pattern, description FROM alert_rules");
-    while ($r = $resRules->fetchArray(SQLITE3_ASSOC)) {
-        $alertRules[] = $r;
-    }
-} catch (Exception $e) {
-    // tabella assente: nessuna regola personalizzata da valutare in questo run
+    while ($r = $resRules->fetchArray(SQLITE3_ASSOC)) $alertRules[] = $r;
 }
 
 // Le liste d'interesse e i gruppi della watchlist che chiedono una notifica
@@ -121,34 +155,36 @@ while ($row = $res->fetchArray(SQLITE3_ASSOC)) {
     $maxRowid = max($maxRowid, (int)$row['rowid']);
     $hex = $row['hex'];
     if (!$hex) continue;
+    $cs = $row['callsign'];
+    $chi = chiaveVelivolo($hex, $cs);
 
     // --- Watchlist: hex marcato ❓ che produce un nuovo evento ---
     $stmtM = $eventsDb->prepare("SELECT 1 FROM markers WHERE hex = ? AND emoji = '❓'");
     $stmtM->bindValue(1, $hex);
-    if ($stmtM->execute()->fetchArray(SQLITE3_ASSOC) && !onCooldown($authDb, $hex, 'watchlist')) {
-        create_alert('watchlist', $hex, null,
-            'Contatto in watchlist rilevato: ' . hexLabel($eventsDb, $hex),
-            'Nuovo evento alle ' . format_date_it($row['first_seen_utc']) . ' per un contatto contrassegnato "da tenere d\'occhio".');
-        touchCooldown($authDb, $hex, 'watchlist');
+    if ($stmtM->execute()->fetchArray(SQLITE3_ASSOC) && !onCooldown($authDb, $chi, 'watchlist')) {
+        avvisa($authDb, 'watchlist', $hex, $cs,
+            'Contatto in watchlist rilevato: ' . hexLabel($eventsDb, $hex, $cs),
+            'Nuovo evento alle ' . format_date_it($row['first_seen_utc']) . ' per un contatto contrassegnato "da tenere d\'occhio".',
+            'watchlist');
     }
 
-    // --- Emergency squawk ---
+    // --- Emergency squawk: il silenzio vale per quel codice (un 7600 che diventa 7700 avvisa di nuovo) ---
     $squawk = trim((string)($row['squawk'] ?? ''));
-    if (isset($emergencySquawks[$squawk]) && !onCooldown($authDb, $hex, 'emergency_squawk')) {
-        create_alert('emergency_squawk', $hex, null,
-            'Squawk di emergenza ' . $squawk . ': ' . hexLabel($eventsDb, $hex),
-            $emergencySquawks[$squawk] . ' — rilevato alle ' . format_date_it($row['first_seen_utc']) . '.');
-        touchCooldown($authDb, $hex, 'emergency_squawk');
+    if (isset($emergencySquawks[$squawk]) && !onCooldown($authDb, $chi, 'emergency_squawk:' . $squawk)) {
+        avvisa($authDb, 'emergency_squawk', $hex, $cs,
+            'Squawk di emergenza ' . $squawk . ': ' . hexLabel($eventsDb, $hex, $cs),
+            $emergencySquawks[$squawk] . ' — rilevato alle ' . format_date_it($row['first_seen_utc']) . '.',
+            'emergency_squawk:' . $squawk);
     }
 
     // --- Volo d'interesse: un avviso per contatto, non piu' di uno all'ora ---
     $lista = (string)($row['interest'] ?? '');
-    if ($lista !== '' && $lista !== $listaCerchi && isset($listeDaNotificare[$lista]) && !onCooldown($authDb, $hex, 'interest')
+    if ($lista !== '' && $lista !== $listaCerchi && isset($listeDaNotificare[$lista]) && !onCooldown($authDb, $chi, 'interest')
         && !watchlist_da_verificare($eventsDb, $hex, $row['reg'])) {   // attribuzione non verificata: niente avviso
-        create_alert('interest', $hex, null,
-            "Volo d'interesse (" . $lista . '): ' . hexLabel($eventsDb, $hex),
-            'Contatto non militare seguito per scelta — rilevato alle ' . format_date_it($row['first_seen_utc']) . '.');
-        touchCooldown($authDb, $hex, 'interest');
+        avvisa($authDb, 'interest', $hex, $cs,
+            "Volo d'interesse (" . $lista . '): ' . hexLabel($eventsDb, $hex, $cs),
+            'Contatto non militare seguito per scelta — rilevato alle ' . format_date_it($row['first_seen_utc']) . '.',
+            'interest');
     }
 
     // --- Rare contact: prima apparizione assoluta di questo hex ---
@@ -168,10 +204,12 @@ while ($row = $res->fetchArray(SQLITE3_ASSOC)) {
             $stmtP->bindValue(2, (int)$row['rowid']);
             $stmtP->bindValue(3, $row['first_seen_utc']);
             $stmtP->execute();
-        } elseif (in_array($rRow['rarity'], ['Mythic', 'Legendary'], true)) {
-            create_alert('rare_contact', $hex, null,
-                'Contatto mai visto prima (' . $rRow['rarity'] . '): ' . hexLabel($eventsDb, $hex),
-                'Prima apparizione registrata alle ' . format_date_it($row['first_seen_utc']) . '.');
+        } elseif (in_array($rRow['rarity'], ['Mythic', 'Legendary'], true) && !onCooldown($authDb, $chi, 'rare_contact')) {
+            // irripetibile, ma una scansione interrotta a meta' ricomincia dagli stessi eventi
+            avvisa($authDb, 'rare_contact', $hex, $cs,
+                'Contatto mai visto prima (' . $rRow['rarity'] . '): ' . hexLabel($eventsDb, $hex, $cs),
+                'Prima apparizione registrata alle ' . format_date_it($row['first_seen_utc']) . '.',
+                'rare_contact');
         }
     }
 
@@ -186,13 +224,13 @@ while ($row = $res->fetchArray(SQLITE3_ASSOC)) {
         $value = $fieldValues[$rule['field']] ?? '';
         if ($value === '' || !patternMatch($value, $rule['pattern'])) continue;
         $cooldownKey = 'custom_rule:' . $rule['id'];
-        if (onCooldown($authDb, $hex, $cooldownKey)) continue;
+        if (onCooldown($authDb, $chi, $cooldownKey)) continue;
 
         $desc = trim((string)($rule['description'] ?? ''));
-        create_alert('custom_rule', $hex, null,
-            'Regola corrispondente (' . $rule['field'] . ': ' . $rule['pattern'] . '): ' . hexLabel($eventsDb, $hex),
-            ($desc !== '' ? $desc . ' — ' : '') . 'rilevato alle ' . format_date_it($row['first_seen_utc']) . '.');
-        touchCooldown($authDb, $hex, $cooldownKey);
+        avvisa($authDb, 'custom_rule', $hex, $cs,
+            'Regola corrispondente (' . $rule['field'] . ': ' . $rule['pattern'] . '): ' . hexLabel($eventsDb, $hex, $cs),
+            ($desc !== '' ? $desc . ' — ' : '') . 'rilevato alle ' . format_date_it($row['first_seen_utc']) . '.',
+            $cooldownKey);
     }
 }
 
@@ -201,29 +239,33 @@ while ($row = $res->fetchArray(SQLITE3_ASSOC)) {
 // l'analista. Orbite e circuiti sono frequenti (addestramento, attese): avvisano
 // solo per i contatti che contano — voli d'interesse, watchlist (❓), rarità da
 // Rare in su. Gli altri restano in archivio, visibili sulla mappa e nella scheda.
+// Il segno «guardato fin qui» avanza solo quando l'avviso e' scritto, nella stessa transazione:
+// prima avanzava comunque, e con il database occupato lo schema restava senza avviso per sempre.
 $authDb->exec("INSERT OR IGNORE INTO alert_schemi_checkpoint (id, last_schema_id) VALUES (1, 0)");
 $ultimoSchema = (int)$authDb->querySingle("SELECT last_schema_id FROM alert_schemi_checkpoint WHERE id = 1");
 $maxSchema = $ultimoSchema;
-try {
+$segnaSchema = fn(int $id) => $authDb->exec("UPDATE alert_schemi_checkpoint SET last_schema_id = $id WHERE id = 1");
+if ($tabella('schemi')) try {
     $stS = $eventsDb->prepare("SELECT s.*, r.rarity, (SELECT 1 FROM markers m WHERE m.hex = s.hex AND m.emoji = '❓') AS watch
                                FROM schemi s LEFT JOIN rarity_cache r ON r.hex = s.hex WHERE s.id > ? ORDER BY s.id");
     $stS->bindValue(1, $ultimoSchema, SQLITE3_INTEGER);
     $resS = $stS->execute();
     while ($s = $resS->fetchArray(SQLITE3_ASSOC)) {
-        $maxSchema = max($maxSchema, (int)$s['id']);
+        $id = (int)$s['id'];
         $hex = (string)$s['hex'];
+        $cs = $s['callsign'];
         $quota = $s['quota_ft'] !== null ? ', a circa ' . number_format((float)$s['quota_ft'], 0, ',', '.') . ' ft' : '';
         if ($s['tipo'] === 'area') {
             $chiave = 'pattern:area:' . $s['zona'];
-            $titolo = 'Ingresso nell\'area «' . $s['zona'] . '»: ' . hexLabel($eventsDb, $hex);
+            $titolo = 'Ingresso nell\'area «' . $s['zona'] . '»: ' . hexLabel($eventsDb, $hex, $cs);
             $dettaglio = 'Entrato alle ' . format_date_it($s['rilevato_utc']) . $quota . '.';
         } else {
             $conta = isset($listeDaNotificare[(string)$s['interest']]) || !empty($s['watch'])
                   || in_array($s['rarity'], ['Rare', 'Epic', 'Legendary', 'Mythic'], true);
-            if (!$conta) continue;
+            if (!$conta) { $maxSchema = $id; continue; }
             $chiave = 'pattern:giro';
             $nome = ['orbita' => 'Orbita', 'pettine' => 'Rilievo a pettine'][$s['tipo']] ?? 'Circuito';
-            $titolo = $nome . ' in corso: ' . hexLabel($eventsDb, $hex);
+            $titolo = $nome . ' in corso: ' . hexLabel($eventsDb, $hex, $cs);
             $dettaglio = 'Da ' . (int)$s['minuti'] . ' minuti entro ' . round((float)$s['raggio_nm']) . ' NM da '
                        . round((float)$s['lat'], 2) . ', ' . round((float)$s['lon'], 2) . $quota
                        . ' — rilevato alle ' . format_date_it($s['rilevato_utc']) . '.';
@@ -232,15 +274,15 @@ try {
         // resta, con la nota, ma di un tipo a parte: il canale lo pubblica solo se glielo si chiede
         $nota = trim((string)($s['nota'] ?? ''));
         if ($nota !== '') $dettaglio .= ' Nota: ' . $nota . '.';
-        if (onCooldown($authDb, $hex, $chiave)) continue;
-        create_alert($nota !== '' ? 'pattern_dubbio' : 'pattern', $hex, null, $titolo, $dettaglio);
-        touchCooldown($authDb, $hex, $chiave);
+        if (!onCooldown($authDb, chiaveVelivolo($hex, $cs), $chiave)) {
+            avvisa($authDb, $nota !== '' ? 'pattern_dubbio' : 'pattern', $hex, $cs, $titolo, $dettaglio, $chiave, fn() => $segnaSchema($id));
+        }
+        $maxSchema = $id;
     }
+    if ($maxSchema > $ultimoSchema) $segnaSchema($maxSchema);
 } catch (Exception $e) {
-    // tabella `schemi` assente: il logger non e' ancora stato aggiornato
-}
-if ($maxSchema > $ultimoSchema) {
-    $authDb->exec("UPDATE alert_schemi_checkpoint SET last_schema_id = " . (int)$maxSchema . " WHERE id = 1");
+    // non ferma gli altri avvisi, ma si dice: si riparte dal primo schema senza avviso
+    fwrite(STDERR, '[WARN] schemi, riprovo dallo ' . ($maxSchema + 1) . ': ' . $e->getMessage() . "\n");
 }
 
 // --- 1c. Anomalie: contatti diversi dalle abitudini del velivolo (anomalie_lib.php) ---
@@ -271,10 +313,11 @@ while ($p = $pending->fetchArray(SQLITE3_ASSOC)) {
     $stmtDel = $authDb->prepare("DELETE FROM alert_rarity_pending WHERE hex = ?");
 
     if ($rRow !== false) {
-        if (in_array($rRow['rarity'], ['Mythic', 'Legendary'], true)) {
-            create_alert('rare_contact', $p['hex'], null,
+        if (in_array($rRow['rarity'], ['Mythic', 'Legendary'], true) && !onCooldown($authDb, $p['hex'], 'rare_contact')) {
+            avvisa($authDb, 'rare_contact', $p['hex'], null,
                 'Contatto mai visto prima (' . $rRow['rarity'] . '): ' . hexLabel($eventsDb, $p['hex']),
-                'Prima apparizione registrata alle ' . format_date_it($p['first_seen_utc']) . '.');
+                'Prima apparizione registrata alle ' . format_date_it($p['first_seen_utc']) . '.',
+                'rare_contact');
         }
         $stmtDel->bindValue(1, $p['hex']);
         $stmtDel->execute();

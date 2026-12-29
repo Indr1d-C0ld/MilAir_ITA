@@ -52,11 +52,10 @@ function ps_sotto_il_limite(): bool {
     $ora = gmdate('YmdH');
     if (random_int(1, 50) === 1) {
         foreach (glob("$dir/.ora-*") ?: [] as $v) if (!str_contains($v, "-$ora")) @unlink($v);
-        // le risposte scadute: prima restavano in RAM fino al riavvio
-        foreach (glob("$dir/*.json") ?: [] as $v) if (time() - (int)@filemtime($v) > PS_DURATA) @unlink($v);
+        cache_contieni($dir, 8 * 1048576, PS_DURATA);      // le risposte scadute, e un tetto
     }
     // un visitatore da solo non esaurisce le richieste di tutti
-    return contatore_sotto("$dir/.ora-$ora-" . chiave_visitatore(), intdiv(PS_MAX_ORA, 2)) && contatore_sotto("$dir/.ora-$ora", PS_MAX_ORA);
+    return contatore_sotto("$dir/.ora-$ora-" . chiave_visitatore(), intdiv(PS_MAX_ORA, 2), 1, true) && contatore_sotto("$dir/.ora-$ora", PS_MAX_ORA, 1, true);
 }
 
 /** Una richiesta a una delle due API: [stato HTTP, JSON decodificato o null]. */

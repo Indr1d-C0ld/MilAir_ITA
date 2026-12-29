@@ -84,6 +84,12 @@ class Contatti(unittest.TestCase):
         for cs in ("@@@@@@@@", "00000000", "MM 55078"):
             self.assertEqual(f.da_adsb({"hex": "3c4dd8", "flight": cs}, True).flight, cs.strip())
 
+    def test_campi_di_testo_di_un_altro_tipo(self):
+        # mai visto, ma un «category» numerico fermava il servizio a ogni giro
+        a = f.da_adsb({"hex": "3c4dd8", "category": 3, "t": 747, "desc": ["x"], "flight": 1234, "r": {}, "reg": " MM1 ", "squawk": 7700}, True)
+        self.assertEqual((a.category, a.model_t, a.model_desc, a.flight, a.reg, a.squawk), ("3", "747", None, "1234", "MM1", "7700"))
+        self.assertIsNone(f.da_adsb({"hex": "3c4dd8", "category": True}, True).category)
+
     def test_chiave_velivolo(self):
         self.assertEqual(f.chiave_velivolo("000001", "RIVA10"), "000001/RIVA10")
         self.assertEqual(f.chiave_velivolo("33ffea", "IAM4619"), "33ffea")
@@ -320,6 +326,104 @@ class StatoRaccolta(unittest.TestCase):
             self.assertEqual(j["fonti"]["militare"]["n"], 1)
             self.assertGreater(j["agg"], 0)
         f.salva_raccolta(None)
+
+
+    def test_un_cerchio_muto_si_vede(self):
+        risposte = {"1": [{"hex": "300001"}], "2": None}
+        f._fetch_adsb = lambda url, cosa: risposte[url.split("/lat/")[1][0]] if "/lat/" in url else []
+        for _ in range(3):
+            self.assertEqual(len(f.fetch_zone([(1.0, 9.0, 50), (2.0, 9.0, 50)])), 1)
+        zona = f.RACCOLTA["fonti"]["zona"]
+        self.assertEqual((zona["ok"], zona["falliti"], zona["n"]), (None, 3, 1))
+        self.assertEqual([z["falliti"] for z in f.RACCOLTA["zone"].values()], [0, 3])
+        risposte["2"] = [{"hex": "300002"}]
+        f.fetch_zone([(1.0, 9.0, 50), (2.0, 9.0, 50)])
+        self.assertEqual((f.RACCOLTA["fonti"]["zona"]["falliti"], f.RACCOLTA["fonti"]["zona"]["n"]), (0, 2))
+
+
+class Ciclo(unittest.TestCase):
+    """Il giro intero della raccolta, con una fonte finta: che cosa si registra e che cosa resta da ritentare."""
+
+    def setUp(self):
+        self.d = tempfile.mkdtemp()
+        self.db = os.path.join(self.d, "events.db")
+        self.conn = f.apri_db(self.db)
+        self.conn.execute("INSERT INTO watchlist_gruppi (gruppo, label, natura, colore, enabled) VALUES ('comportamento', 'Voli in cerchio', 'x', '#fff', 1)")
+        self.conn.commit()
+        self.veri = {n: getattr(f, n) for n in ("_fetch_adsb", "attendi", "registra_schemi", "percorso_ram")}
+        self.orbita, self.osserva = f.Tracce.orbita, f.Vigilanza.osserva
+        f.percorso_ram = lambda: self.d
+        f.RACCOLTA.clear(); f.RACCOLTA.update(avvio=0, fonti={}, db_errore=None)
+        f.ULTIMO_SQUAWK.clear(); f.MALFORMATI.clear()
+        self.tracce = f.Tracce(os.path.join(self.d, "tracce.db"), None, 3600, 0)
+
+    def tearDown(self):
+        for n, v in self.veri.items():
+            setattr(f, n, v)
+        f.Tracce.orbita, f.Vigilanza.osserva = staticmethod(self.orbita), self.osserva
+        self.conn.close(); shutil.rmtree(self.d)
+        f.RACCOLTA.clear(); f.RACCOLTA.update(avvio=0, fonti={}, db_errore=None)
+
+    def gira(self, *giri):
+        """Un giro per ogni (militari, traffico generale); None = la fonte non risponde."""
+        resto = list(giri)
+        f._fetch_adsb = lambda url, cosa: resto[0][0 if cosa == "militare" else 1]
+
+        def attendi(campo, fino):
+            resto.pop(0)
+            if not resto:
+                raise KeyboardInterrupt
+        f.attendi = attendi
+        args = f.argparse.Namespace(no_interesse=False, interesse_ogni=1, no_schemi=False, mil_cooldown=1800, interval=60)
+        with self.assertRaises(KeyboardInterrupt):
+            f.ciclo(args, self.conn, [], [(42.0, 12.0, 250)], [], {}, self.tracce)
+
+    @staticmethod
+    def ac(hx, cs, **altro):
+        return {"hex": hx, "flight": cs, "lat": 42.0, "lon": 12.0, "alt_baro": 9000, "gs": 200, "track": 90, "seen_pos": 0, **altro}
+
+    def registrati(self):
+        return sorted(r[0] for r in self.conn.execute("SELECT hex FROM events"))
+
+    def test_un_contatto_malformato_non_ferma_gli_altri(self):
+        vera = self.osserva
+
+        def osserva(v, t, a):
+            if a.hex == "300001":
+                raise TypeError("dato impossibile")
+            return vera(v, t, a)
+        f.Vigilanza.osserva = osserva
+        self.conn.execute("INSERT INTO watchlist (hex, gruppo, origine) VALUES ('300003', 'comportamento', 'curata')"); self.conn.commit()
+        self.gira(([self.ac("33ffea", "IAM1", category=7), {"hex": "33ffeb", "lat": {}, "flight": []}],
+                   [self.ac("300001", "ROTTO"), self.ac("300002", "NUM", category=3), self.ac("~30000", "TISB"), self.ac("300003", "SEGUITO")]))
+        self.assertEqual(self.registrati(), ["300003", "33ffea", "33ffeb"])
+        self.assertEqual(f.MALFORMATI, {"300001"})
+
+    def test_militari_dai_cerchi_se_il_loro_elenco_tace(self):
+        zona = [self.ac("33ffea", "IAM1", dbFlags=1), self.ac("300002", "CIVILE")]
+        self.gira(([self.ac("33aaaa", "ALTRO")], zona))
+        self.assertEqual(self.registrati(), ["33aaaa"])        # l'elenco risponde: vale lui
+        self.gira((None, zona))
+        self.assertEqual(self.registrati(), ["33aaaa", "33ffea"])
+        self.assertIsNone(self.conn.execute("SELECT interest FROM events WHERE hex = '33ffea'").fetchone()[0])
+
+    def test_schemi_non_scritti_si_ritentano(self):
+        f.Tracce.orbita = staticmethod(lambda punti, militare: {"tipo": "orbita", "lat": 42.0, "lon": 12.0, "raggio": 3.0, "minuti": 15, "quota": 9000, "zona": None})
+        vera, prove = self.veri["registra_schemi"], []
+
+        def registra(conn, schemi):
+            prove.append(len(schemi))
+            if len(prove) < 3:
+                raise sqlite3.OperationalError("database is locked")
+            vera(conn, schemi)
+        f.registra_schemi = registra
+        self.tracce.durate = [("33ffea", "x", 99)]
+        giro = ([self.ac("33ffea", "IAM1")], [])
+        self.gira(giro, giro)
+        self.assertEqual((prove, len(self.tracce.da_registrare), len(self.tracce.durate)), ([1, 1], 1, 1))
+        self.gira(giro, giro)
+        self.assertEqual((prove, self.tracce.da_registrare, self.tracce.durate), ([1, 1, 1], [], []))
+        self.assertEqual([tuple(r) for r in self.conn.execute("SELECT hex, callsign, tipo FROM schemi")], [("33ffea", "IAM1", "orbita")])
 
 
 class StazioneDiCasa(unittest.TestCase):

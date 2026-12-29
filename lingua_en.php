@@ -821,6 +821,7 @@ return [
     'Sintesi ragionata' => 'Reasoned summary',
     'Testo da copiare' => 'Text to copy',
     'Testo non disponibile' => 'Text not available',
+    'Troppe pagine aperte da questo indirizzo: riprova fra un\'ora.' => 'Too many pages opened from this address: try again in an hour.',
     'Troppe richieste: riprova più tardi.' => 'Too many requests: try again later.',
     'Verifica e ipotesi alternative' => 'Verification and alternative hypotheses',
     'Watchlist e voli d\'interesse' => 'Watchlists and flights of interest',

@@ -50,7 +50,7 @@ if (!tile_rate_ok('weather', 1500)) {
 function tile_rate_ok(string $bucket, int $maxPerHour): bool {
     $dir = MILAIR_RAM . '/cache/ratelimit';
     if (!is_dir($dir) && !@mkdir($dir, 0775, true)) {
-        return true; // in caso di problemi sul filesystem non blocchiamo il servizio
+        return false; // senza un conto non si consuma una quota a pagamento
     }
     $slot = $bucket . '_' . date('YmdH') . '_' . chiave_visitatore();
     $file = "$dir/$slot";
@@ -66,37 +66,12 @@ function tile_rate_ok(string $bucket, int $maxPerHour): bool {
         }
     }
 
-    return contatore_sotto($file, $maxPerHour);
+    return contatore_sotto($file, $maxPerHour, 1, true);
 }
 
-/**
- * Eviction della cache delle tile: finora non ne esisteva alcuna — il TTL veniva
- * controllato solo in lettura, quindi una tile richiesta una volta e mai più
- * restava su disco per sempre. Rimuove i file molto più vecchi del TTL (una tile
- * di 7 giorni fa non verrà comunque mai servita). Probabilistica, 1 su 500.
- */
-function tile_cache_evict(string $subdir, int $olderThan = 604800): void {
-    if (random_int(1, 500) !== 1) {
-        return;
-    }
-    $root = MILAIR_RAM . '/cache/' . $subdir;
-    if (!is_dir($root)) {
-        return;
-    }
-    $it = new RecursiveIteratorIterator(
-        new RecursiveDirectoryIterator($root, FilesystemIterator::SKIP_DOTS),
-        RecursiveIteratorIterator::CHILD_FIRST
-    );
-    $now = time();
-    foreach ($it as $f) {
-        if ($f->isFile() && ($now - $f->getMTime()) > $olderThan) {
-            @unlink($f->getPathname());
-        } elseif ($f->isDir()) {
-            @rmdir($f->getPathname()); // riesce solo se rimasta vuota
-        }
-    }
-}
-tile_cache_evict('weather');
+// La cache in RAM entro un tetto, una volta ogni 10 tile nuove: la scadenza da sola non bastava,
+// 1500 tile all'ora per visitatore la riempivano prima. (cache_contieni() in percorsi.php)
+if (random_int(1, 10) === 1) cache_contieni(MILAIR_RAM . '/cache/weather', 12 * 1048576, 604800);
 
 $url = "https://tile.openweathermap.org/map/$layer/$z/$x/$y.png?appid=" . OPENWEATHER_API_KEY;
 $ctx = stream_context_create(['http' => ['timeout' => 10, 'ignore_errors' => true]]);

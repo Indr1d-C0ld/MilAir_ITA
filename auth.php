@@ -105,6 +105,7 @@ function get_auth_db(): SQLite3 {
             created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
             alert_type TEXT NOT NULL,
             hex TEXT,
+            nominativo TEXT,             -- di chi ha fatto scattare l'avviso (alert_scan.php): su un indirizzo condiviso e' lui il velivolo
             request_id INTEGER REFERENCES requests(id),
             article_id INTEGER,          -- della rassegna RSS, non piu' usata: resta per i database esistenti
             title TEXT NOT NULL,
@@ -168,18 +169,62 @@ function get_auth_db(): SQLite3 {
  * La sessione va aperta QUI, prima di qualunque output: a pagina iniziata le
  * intestazioni sono gia' partite e il cookie non si puo' piu' mandare.
  */
-const PAGINE_CON_MODULO = ['login.php', 'richieste.php', 'setup.php'];
+const PAGINE_CON_MODULO = ['login.php', 'richieste.php'];
+
+const SESSIONI_NUOVE_ORA = 40;          // per visitatore: con il cookie se ne apre una sola
+const SESSIONI_ANONIME_MAX = 2000;      // in tutto (8 MB di RAM)
+const SESSIONI_ANONIME_ETA = 3 * 3600;  // senza accesso serve solo a spedire un modulo
 
 function auth_bootstrap(): void {
-    if (session_status() !== PHP_SESSION_ACTIVE
-        && (sessione_esistente()
-            || in_array(basename($_SERVER['SCRIPT_NAME'] ?? ''), PAGINE_CON_MODULO, true))) {
-        avvia_sessione();
+    if (session_status() !== PHP_SESSION_ACTIVE) {
+        if (sessione_esistente()) {
+            avvia_sessione();
+        } elseif (in_array(basename($_SERVER['SCRIPT_NAME'] ?? ''), PAGINE_CON_MODULO, true)) {
+            if (!sessione_nuova_consentita()) troppe_sessioni();
+            avvia_sessione();
+        }
     }
     if (session_status() === PHP_SESSION_ACTIVE) {
         get_auth_db(); // assicura che le tabelle esistano
         revalidate_session_user();
     }
+}
+
+/**
+ * Un'altra sessione per questo visitatore? Ognuna e' un file di 4 KB in una RAM di 128 MB: senza un
+ * limite bastava chiedere la pagina di accesso in ciclo per riempirla e fermare anche il logger.
+ */
+function sessione_nuova_consentita(): bool {
+    $dir = MILAIR_RAM . '/cache/sessioni-nuove';
+    if (random_int(1, 20) === 1) {
+        foreach (glob("$dir/*") ?: [] as $f) if (time() - (int)@filemtime($f) > 7200) @unlink($f);
+        sessioni_contieni();
+    }
+    return contatore_sotto("$dir/" . gmdate('YmdH') . '-' . chiave_visitatore(), SESSIONI_NUOVE_ORA, 1, true);
+}
+
+/** Via le sessioni anonime vecchie, e le piu' vecchie oltre il tetto. Mai quella di chi ha fatto l'accesso. */
+function sessioni_contieni(int $max = SESSIONI_ANONIME_MAX, int $eta = SESSIONI_ANONIME_ETA): void {
+    $anonime = [];
+    foreach (glob(MILAIR_RAM . '/sessions/sess_*') ?: [] as $f) {
+        if (str_contains((string)@file_get_contents($f), 'user|a:')) continue;
+        $t = (int)@filemtime($f);
+        if (time() - $t > $eta) @unlink($f); else $anonime[$f] = $t;
+    }
+    if (count($anonime) <= $max) return;
+    asort($anonime);
+    foreach (array_slice(array_keys($anonime), 0, count($anonime) - $max) as $f) @unlink($f);
+}
+
+function troppe_sessioni(): never {
+    http_response_code(429);
+    header('Retry-After: 3600');
+    header('Cache-Control: no-store');
+    echo '<!DOCTYPE html><html lang="' . milair_lingua() . '"><head><meta charset="UTF-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>MILAIR ITA</title>'
+        . '<link rel="stylesheet" href="style.css"></head><body style="padding:60px;text-align:center;">'
+        . '<p>' . t('Troppe pagine aperte da questo indirizzo: riprova fra un\'ora.') . '</p>'
+        . '<p><a href="index.php">' . t('← Torna alla tabella pubblica') . '</a></p></body></html>';
+    exit;
 }
 
 const MILAIR_SESSIONE = 'MILAIRSESSID';
@@ -940,17 +985,19 @@ function format_date_it(?string $utcString): string {
 }
 
 function create_alert(string $type, ?string $hex, ?int $requestId, string $title, ?string $detail = null): int {
-    $db = get_auth_db();
-    $stmt = $db->prepare("INSERT INTO alerts (alert_type, hex, request_id, title, detail) VALUES (?, ?, ?, ?, ?)");
-    $stmt->bindValue(1, $type);
-    $stmt->bindValue(2, $hex);
-    $stmt->bindValue(3, $requestId);
-    $stmt->bindValue(4, $title);
-    $stmt->bindValue(5, $detail);
-    $stmt->execute();
-    $id = $db->lastInsertRowID();
+    $id = alert_scrivi($type, $hex, $requestId, $title, $detail);
     notifica_alert($id, $type, $hex, $title, $detail);
     return $id;
+}
+
+/** Solo la riga nel database, senza farla uscire: per chi la scrive in una transazione e notifica dopo il COMMIT. */
+function alert_scrivi(string $type, ?string $hex, ?int $requestId, string $title, ?string $detail = null, ?string $nominativo = null): int {
+    $db = get_auth_db();
+    // la colonna la aggiunge alert_scan.php ai database nati prima: chi non ha un nominativo non la nomina
+    $stmt = $db->prepare("INSERT INTO alerts (alert_type, hex, request_id, title, detail" . ($nominativo === null ? ') VALUES (?, ?, ?, ?, ?)' : ', nominativo) VALUES (?, ?, ?, ?, ?, ?)'));
+    foreach ([$type, $hex, $requestId, $title, $detail, ...($nominativo === null ? [] : [$nominativo])] as $i => $v) $stmt->bindValue($i + 1, $v);
+    $stmt->execute();
+    return $db->lastInsertRowID();
 }
 
 /**

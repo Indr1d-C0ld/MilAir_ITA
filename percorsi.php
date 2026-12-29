@@ -63,19 +63,56 @@ if (!function_exists('get_testo')) {
     /**
      * Un contatore con un tetto, su file in RAM: true e +$quanti se ci sta. Lettura e scrittura
      * sotto lo stesso lock: prima 8 processi insieme passavano 3.200 volte un limite di 500.
+     * Se il conto non si puo' scrivere (memoria piena) si passa lo stesso, e il servizio non si
+     * ferma; con $chiuso invece si rifiuta: e' per cio' che costa, quote a pagamento e memoria,
+     * dove senza conto non ci sarebbe piu' un limite.
      */
-    function contatore_sotto(string $file, int $max, int $quanti = 1): bool {
+    function contatore_sotto(string $file, int $max, int $quanti = 1, bool $chiuso = false): bool {
         $dir = dirname($file);
         if (!is_dir($dir)) @mkdir($dir, 0775, true);
         $h = @fopen($file, 'c+');
-        if (!$h) return true;                       // disco in difficolta': il servizio non si ferma
+        if (!$h) return !$chiuso;
         flock($h, LOCK_EX);
         $n = (int)stream_get_contents($h);
         $ok = $n + $quanti <= $max;
-        if ($ok) { ftruncate($h, 0); rewind($h); fwrite($h, (string)($n + $quanti)); fflush($h); }
+        if ($ok) {
+            // sopra il numero di prima, che non e' mai piu' lungo: svuotando il file, a memoria
+            // piena il conto tornava a zero
+            rewind($h);
+            $s = (string)($n + $quanti);
+            if (@fwrite($h, $s) !== strlen($s)) $ok = !$chiuso;
+        }
         flock($h, LOCK_UN);
         fclose($h);
         return $ok;
+    }
+
+    /**
+     * Tiene una cartella della RAM sotto un tetto: via i file scaduti ($eta secondi), poi i piu'
+     * vecchi finche' non ci sta. MILAIR_RAM e' piccola e ci scrive anche il logger: senza un tetto
+     * le cache, che chiunque puo' far crescere, gli toglievano il posto. I file che cominciano con
+     * un punto sono contatori e non si toccano. Restituisce i byte rimasti.
+     */
+    function cache_contieni(string $dir, int $tetto, int $eta, bool $sottocartelle = true): int {
+        if (!is_dir($dir) || !is_readable($dir)) return 0;
+        $giro = new FilesystemIterator($dir, FilesystemIterator::SKIP_DOTS);
+        if ($sottocartelle) $giro = new RecursiveIteratorIterator(new RecursiveDirectoryIterator($dir, FilesystemIterator::SKIP_DOTS),
+            RecursiveIteratorIterator::CHILD_FIRST, RecursiveIteratorIterator::CATCH_GET_CHILD);
+        $file = []; $tot = 0; $ora = time();
+        foreach ($giro as $f) {
+            $p = $f->getPathname();
+            if ($f->isDir()) { if ($sottocartelle) @rmdir($p); continue; }      // riesce solo se e' vuota
+            if (str_starts_with($f->getFilename(), '.') || !($s = @stat($p))) continue;     // tolto intanto da un'altra richiesta
+            if ($ora - $s['mtime'] > $eta) { @unlink($p); continue; }
+            $file[$p] = [$s['mtime'], $b = 4096 * (int)ceil($s['size'] / 4096)];    // in tmpfs si occupano pagine intere
+            $tot += $b;
+        }
+        if ($tot > $tetto) {
+            asort($file);
+            // un po' sotto il tetto, per non rifarlo a ogni file nuovo
+            foreach ($file as $p => [, $b]) { if ($tot <= $tetto * 0.9) break; @unlink($p); $tot -= $b; }
+        }
+        return $tot;
     }
 
     /** Il visitatore come chiave dei limiti (mai l'indirizzo in chiaro); in IPv6 il /64. */
