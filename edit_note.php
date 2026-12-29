@@ -1,37 +1,25 @@
 <?php
 require_once __DIR__ . '/percorsi.php';
 require_once __DIR__ . '/auth.php';
+require_once __DIR__ . '/analista_lib.php';
 auth_bootstrap();
 require_role('collaboratore');
 
 $dbPath = EVENTS_DB_PATH;
-$hex = trim($_GET['hex'] ?? $_POST['hex'] ?? '');
-if (!$hex) { die("HEX mancante."); }
+try { $hex = analista_hex($_GET['hex'] ?? $_POST['hex'] ?? ''); } catch (InvalidArgumentException $e) { http_response_code(400); die('HEX mancante o non valido.'); }
 // Pagina da cui si è arrivati (con i suoi filtri e la sua pagina): prima dopo il
 // salvataggio si tornava sempre alla prima pagina di index.php senza filtri.
 $returnUrl = safe_local_url($_GET['return'] ?? $_POST['return'] ?? '');
 
 if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     require_csrf();
-    $note = trim(str_replace("\r\n", "\n", $_POST['note'] ?? ''));
     try {
-        $db = new SQLite3($dbPath);
-        $db->enableExceptions(true); // senza, un errore di scrittura non arrivava al catch
-        $db->busyTimeout(5000);
-        $db->exec("CREATE TABLE IF NOT EXISTS notes (hex TEXT PRIMARY KEY, note TEXT)");
-        if ($note === '') {
-            // Nota svuotata = nota rimossa: prima restava una riga con testo vuoto
-            // (22 righe così nel database), contata come "nota" in alcuni conteggi.
-            $stmt = $db->prepare("DELETE FROM notes WHERE hex = ?");
-            $stmt->bindValue(1, $hex);
-        } else {
-            $stmt = $db->prepare("INSERT OR REPLACE INTO notes (hex, note) VALUES (?, ?)");
-            $stmt->bindValue(1, $hex);
-            $stmt->bindValue(2, $note);
-        }
-        $stmt->execute();
+        nota_imposta(analista_db(), $hex, is_string($_POST['note'] ?? null) ? $_POST['note'] : '');
         header('Location: ' . $returnUrl);
         exit;
+    } catch (InvalidArgumentException $e) {
+        http_response_code(400);
+        die(htmlspecialchars($e->getMessage()));
     } catch (Exception $e) {
         error_log('edit_note.php: ' . $e->getMessage());
         die("Errore durante il salvataggio della nota.");
@@ -62,7 +50,7 @@ try {
     <form method="post">
         <?= csrf_field() ?>
         <input type="hidden" name="return" value="<?= htmlspecialchars($returnUrl) ?>">
-        <textarea name="note" rows="5" cols="50"><?= htmlspecialchars($note) ?></textarea><br>
+        <textarea name="note" rows="5" cols="50" maxlength="<?= NOTA_MAX ?>"><?= htmlspecialchars($note) ?></textarea><br>
         <small>Lascia vuoto e salva per rimuovere la nota.</small><br>
         <button type="submit">Salva</button>
         <a href="<?= htmlspecialchars($returnUrl) ?>" class="btn">Annulla</a>

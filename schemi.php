@@ -7,77 +7,21 @@
 // contatto; cartina con i cerchi; i posti dove si gira piu' spesso; l'elenco.
 require_once __DIR__ . '/percorsi.php';
 require_once __DIR__ . '/auth.php';
-require_once __DIR__ . '/geo_lib.php';
+require_once __DIR__ . '/elenchi_lib.php';
 require_once __DIR__ . '/watchlist_lib.php';
 require_once __DIR__ . '/ia_lib.php';
 auth_bootstrap();
 
 const SCHEMI_TZ = 'Europe/Rome';
-const SCHEMI_MAX = 400;
-const SCHEMI_PERIODI = [7, 30, 90, 0];   // giorni; 0 = sempre
-const SCHEMI_TIPI = ['orbita', 'circuito', 'pettine', 'area'];
 
-$tipo = in_array($_GET['tipo'] ?? '', SCHEMI_TIPI, true) ? $_GET['tipo'] : '';
-$giorni = in_array((int)($_GET['giorni'] ?? 30), SCHEMI_PERIODI, true) ? (int)($_GET['giorni'] ?? 30) : 30;
-$cerca = strtoupper(substr(preg_replace('/[^A-Za-z0-9\-]/', '', (string)($_GET['q'] ?? '')), 0, 12));
+$tipo = in_array(get_testo('tipo'), SCHEMI_TIPI, true) ? get_testo('tipo') : '';
+$giorni = in_array((int)get_testo('giorni', '30'), SCHEMI_PERIODI, true) ? (int)get_testo('giorni', '30') : 30;
+$cerca = strtoupper(substr(preg_replace('/[^A-Za-z0-9\-]/', '', get_testo('q')), 0, 12));
 
 $db = new SQLite3(EVENTS_DB_PATH, SQLITE3_OPEN_READONLY);
 $db->busyTimeout(5000);
 
-$righe = [];
-$troppi = false;
-$contaTutti = $velivoliTutti = null;
-if ($db->querySingle("SELECT name FROM sqlite_master WHERE type='table' AND name='schemi'")) {
-    $dove = ['1=1'];
-    $val = [];
-    if ($tipo !== '') { $dove[] = 's.tipo = :tipo'; $val[':tipo'] = $tipo; }
-    if ($giorni > 0) { $dove[] = 's.rilevato_utc >= :da'; $val[':da'] = gmdate('Y-m-d H:i:s', time() - $giorni * 86400); }
-    if ($cerca !== '') {
-        $dove[] = "(upper(s.hex) LIKE :q OR upper(coalesce(s.callsign,'')) LIKE :q OR upper(coalesce(a.reg,'')) LIKE :q OR upper(coalesce(a.model_t,'')) LIKE :q)";
-        $val[':q'] = $cerca . '%';
-    }
-    $colNota = colonna_disponibile($db, 'schemi', 'nota') ? 's.nota' : 'NULL AS nota';
-    $st = $db->prepare("SELECT s.id, s.rilevato_utc, s.hex, s.tipo, s.lat, s.lon, s.raggio_nm, s.minuti, s.quota_ft, s.zona, $colNota,
-                               s.callsign, s.interest, a.reg, a.model_t, a.callsign AS callsign_ora
-                        FROM schemi s LEFT JOIN aircraft a ON a.hex = s.hex
-                        WHERE " . implode(' AND ', $dove) . " ORDER BY s.id DESC LIMIT " . (SCHEMI_MAX + 1));
-    foreach ($val as $k => $v) $st->bindValue($k, $v);
-    $res = $st->execute();
-    while ($r = $res->fetchArray(SQLITE3_ASSOC)) $righe[] = $r;
-    if (count($righe) > SCHEMI_MAX) { $troppi = true; array_pop($righe); }
-    // I contatori su tutti gli schemi del filtro, non sulle righe mostrate: oltre SCHEMI_MAX
-    // erano parziali (con 512 schemi, 87 orbite invece di 112)
-    $st = $db->prepare("SELECT s.tipo, COUNT(*) AS n, COUNT(DISTINCT s.hex) AS v FROM schemi s LEFT JOIN aircraft a ON a.hex = s.hex
-                        WHERE " . implode(' AND ', $dove) . " GROUP BY s.tipo");
-    foreach ($val as $k => $v) $st->bindValue($k, $v);
-    $res = $st->execute();
-    $contaTutti = [];
-    while ($r = $res->fetchArray(SQLITE3_ASSOC)) $contaTutti[$r['tipo']] = (int)$r['n'];
-    $st = $db->prepare("SELECT COUNT(DISTINCT s.hex) FROM schemi s LEFT JOIN aircraft a ON a.hex = s.hex WHERE " . implode(' AND ', $dove));
-    foreach ($val as $k => $v) $st->bindValue($k, $v);
-    $velivoliTutti = (int)($st->execute()->fetchArray(SQLITE3_NUM)[0] ?? 0);
-}
-
-$regoleOperatore = loadOperatorRules($db);
-$storicoOperatore = loadOperatorHistory($db, $regoleOperatore);
-$conta = ['orbita' => 0, 'circuito' => 0, 'pettine' => 0, 'area' => 0];
-$posti = [];
-$velivoli = [];
-foreach ($righe as &$r) {
-    $conta[$r['tipo']] = ($conta[$r['tipo']] ?? 0) + 1;
-    $velivoli[$r['hex']] = true;
-    [$r['operatore']] = resolveOperator($r['hex'], $r['callsign'] ?: ($r['callsign_ora'] ?? ''), $r['reg'] ?? '', $r['model_t'] ?? '', $regoleOperatore, $storicoOperatore);
-    if ($r['tipo'] !== 'area' && $r['lat'] !== null) {
-        // posti ricorrenti: caselle di un quarto di grado, circa 15 NM
-        $k = (round($r['lat'] * 4) / 4) . ',' . (round($r['lon'] * 4) / 4);
-        if (!isset($posti[$k])) $posti[$k] = ['n' => 0, 'hex' => [], 'lat' => 0.0, 'lon' => 0.0];
-        $posti[$k]['n']++; $posti[$k]['hex'][$r['hex']] = true; $posti[$k]['lat'] += $r['lat']; $posti[$k]['lon'] += $r['lon'];
-    }
-}
-unset($r);
-if ($contaTutti !== null) $conta = array_merge(['orbita' => 0, 'circuito' => 0, 'pettine' => 0, 'area' => 0], $contaTutti);
-uasort($posti, fn($a, $b) => $b['n'] <=> $a['n']);
-$posti = array_slice(array_filter($posti, fn($p) => $p['n'] >= 2), 0, 6, true);
+extract(schemi_dati($db, $tipo, $giorni, $cerca));
 
 $e = fn($s) => htmlspecialchars((string)$s);
 $nomi = ['orbita' => t('🌀 Orbita'), 'circuito' => t('🌀 Circuito'), 'pettine' => t('📐 Rilievo a pettine'), 'area' => t('📍 Ingresso in area')];

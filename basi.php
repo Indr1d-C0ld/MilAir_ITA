@@ -3,64 +3,24 @@
 // piu' usate, le rotte e gli ultimi voli. Sola lettura e pubblica, come schemi.php.
 require_once __DIR__ . '/percorsi.php';
 require_once __DIR__ . '/auth.php';
-require_once __DIR__ . '/geo_lib.php';
+require_once __DIR__ . '/elenchi_lib.php';
 require_once __DIR__ . '/watchlist_lib.php';
-require_once __DIR__ . '/basi_lib.php';
 auth_bootstrap();
 
-const BASI_MAX = 200;                    // voli nell'elenco
 const BASI_RIGHE = 25;                   // basi e rotte nelle tabelle (sulla cartina ci sono tutte)
-const BASI_PERIODI = [7, 30, 90, 0];     // giorni; 0 = sempre
 
 $giorni = in_array((int)get_testo('giorni', '30'), BASI_PERIODI, true) ? (int)get_testo('giorni', '30') : 30;
 $tipo = in_array(get_testo('tipo', 'mil'), ['mil', 'int', 'tutti'], true) ? get_testo('tipo', 'mil') : 'mil';
 $base = strtoupper(get_testo('base'));
 if (!isset(aeroporti()[$base])) $base = '';
 
-$basi = $rotte = $voli = [];
-$tot = ['n' => 0, 'da' => 0, 'a' => 0, 'loc' => 0, 'hex' => 0];
-if (is_file(TRACKS_DB_PATH)) {
-    $db = new SQLite3(EVENTS_DB_PATH, SQLITE3_OPEN_READONLY);
-    $db->busyTimeout(5000);
-    $tdb = new SQLite3(TRACKS_DB_PATH, SQLITE3_OPEN_READONLY);
-    $tdb->busyTimeout(5000);
-    if (voli_disponibili($tdb)) {
-        $dove = 'volato = 1' . ($giorni ? ' AND fine >= ' . (time() - $giorni * 86400) : '')
-            . ($tipo === 'mil' ? ' AND interest IS NULL' : ($tipo === 'int' ? ' AND interest IS NOT NULL' : ''));
-        $righe = function (string $sql) use ($tdb, $base): array {
-            $st = $tdb->prepare($sql);
-            if (str_contains($sql, ':b')) $st->bindValue(':b', $base);
-            $res = $st->execute();
-            $out = [];
-            while ($r = $res->fetchArray(SQLITE3_ASSOC)) $out[] = $r;
-            return $out;
-        };
-        $qui = $base !== '' ? ' AND (da = :b OR a = :b)' : '';
-        $tot = $righe("SELECT COUNT(*) AS n, COUNT(da) AS da, COUNT(a) AS a, COALESCE(SUM(da = a), 0) AS loc, COUNT(DISTINCT hex) AS hex FROM voli WHERE $dove$qui")[0];
-        $basi = $righe("SELECT ap, SUM(p) AS partenze, SUM(q) AS arrivi, COUNT(DISTINCT hex) AS velivoli, SUM(certo) AS certi FROM (
-                            SELECT da AS ap, 1 AS p, 0 AS q, hex, da_certo AS certo FROM voli WHERE da IS NOT NULL AND $dove$qui
-                            UNION ALL SELECT a, 0, 1, hex, a_certo FROM voli WHERE a IS NOT NULL AND $dove$qui)
-                        GROUP BY ap ORDER BY COUNT(*) DESC, ap");
-        $rotte = $righe("SELECT da, a, COUNT(*) AS n, COUNT(DISTINCT hex) AS velivoli, SUM(da_certo AND a_certo) AS certi FROM voli
-                         WHERE da IS NOT NULL AND a IS NOT NULL AND da != a AND $dove$qui GROUP BY da, a ORDER BY n DESC, da, a");
-        $voli = $righe("SELECT * FROM voli WHERE $dove" . ($base !== '' ? $qui : ' AND (da IS NOT NULL OR a IS NOT NULL)') . ' ORDER BY fine DESC LIMIT ' . (BASI_MAX + 1));
-    }
-    vista_corretta($db, 'aircraft');     // con le correzioni manuali
-    $sa = $db->prepare('SELECT reg, model_t, callsign FROM aircraft WHERE hex = :h');
-    // il nominativo di quel volo, non l'ultimo usato dal velivolo
-    $sc = $db->prepare("SELECT callsign FROM main.events WHERE hex = :h AND first_seen_utc BETWEEN :i AND :f AND callsign != '' ORDER BY first_seen_utc LIMIT 1");
-    foreach ($voli as &$v) {
-        $sa->bindValue(':h', $v['hex']);
-        $v += $sa->execute()->fetchArray(SQLITE3_ASSOC) ?: ['reg' => null, 'model_t' => null, 'callsign' => null];
-        $sc->bindValue(':h', $v['hex']);
-        $sc->bindValue(':i', gmdate('Y-m-d H:i:s', $v['inizio'] - 120) . ' UTC');
-        $sc->bindValue(':f', gmdate('Y-m-d H:i:s', $v['fine'] + 60) . ' UTC');
-        $v['cs'] = $sc->execute()->fetchArray(SQLITE3_NUM)[0] ?? null;
-    }
-    unset($v);
+try {
+    extract(basi_dati($giorni, $tipo, $base));
+} catch (Exception $e) {
+    http_response_code(500);
+    error_log('basi.php: ' . $e->getMessage());
+    exit(t('Archivio occupato. Riprova fra qualche minuto.'));
 }
-$troppi = count($voli) > BASI_MAX;
-if ($troppi) array_pop($voli);
 
 $e = fn($s) => htmlspecialchars((string)$s);
 $ora = fn(int $t) => (new DateTime('@' . $t))->setTimezone(new DateTimeZone('Europe/Rome'))->format('d/m/Y H:i');

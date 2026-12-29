@@ -3,8 +3,10 @@
          seguono la lingua del telefono (italiano in values-it, inglese per tutti gli altri). -->
     <string name="app_name" translatable="false">MilAir ITA</string>
     <string name="sc_map">Map</string>
-    <string name="sc_table">Today</string>
+    <string name="sc_table">Contacts</string>
     <string name="sc_alerts">Alerts</string>
     <string name="channel_alerts">MilAir alerts</string>
-    <string name="channel_alerts_desc">New alerts: watchlist, emergency squawks, rare contacts</string>
+    <string name="channel_alerts_desc">New alerts: watchlist, rare contacts, flight patterns, unusual behaviour</string>
+    <string name="channel_emergency">Emergency squawks</string>
+    <string name="channel_emergency_desc">7500, 7600 and 7700: they ring even when the other alerts are silent</string>
 </resources>

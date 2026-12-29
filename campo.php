@@ -3,8 +3,7 @@
 // manovre li ricava il logger (classi Campo e Manovre). Senza campo.json la pagina non c'e'.
 require_once __DIR__ . '/percorsi.php';
 require_once __DIR__ . '/auth.php';
-require_once __DIR__ . '/watchlist_lib.php';
-require_once __DIR__ . '/campo_lib.php';
+require_once __DIR__ . '/osservazione_lib.php';
 require_once __DIR__ . '/ia_lib.php';
 auth_bootstrap();
 if (!($campo = campo_conf())) {
@@ -12,51 +11,19 @@ if (!($campo = campo_conf())) {
     exit(t('Pagina non trovata.'));
 }
 
-const CAMPO_PERIODI = [7, 30, 90, 0];    // giorni; 0 = sempre
 const CAMPO_RIGHE = 100;                 // passaggi nell'elenco
 const CAMPO_TRACCE = 150;                // tracce sulla cartina
 
 $giorni = in_array((int)get_testo('giorni', '30'), CAMPO_PERIODI, true) ? (int)get_testo('giorni', '30') : 30;
-$chi = in_array(get_testo('chi', 'mil'), ['mil', 'civ', 'tutti'], true) ? get_testo('chi', 'mil') : 'mil';
+$chi = isset(CAMPO_CHI[get_testo('chi', 'mil')]) ? get_testo('chi', 'mil') : 'mil';
 $fa = get_testo('fa');
 if (!isset(campo_manovre()[$fa])) $fa = '';
 
-$dati = campo_dati($campo, $giorni);
-$classi = ['mil' => ['mil', 'int'], 'civ' => ['civ'], 'tutti' => ['mil', 'int', 'civ', 'gen']][$chi];
-$passaggi = array_values(array_filter($dati['passaggi'], fn($p) => in_array($p['classe'], $classi, true)));
-
+extract(campo_riassunto($campo, $giorni, $chi));
 $ora = fn(int $t, string $f = 'd/m/Y H:i') => (new DateTime('@' . $t))->setTimezone(new DateTimeZone('Europe/Rome'))->format($f);
-$velivoli = $giorniVivi = $quante = $piste = [];
-foreach ($passaggi as $p) {
-    $velivoli[$p['hex']] = $giorniVivi[$ora((int)$p['vic_t'], 'Ymd')] = 1;
-    if ($p['pista']) $piste[$p['pista']] = ($piste[$p['pista']] ?? 0) + 1;
-    foreach ($p['manovre'] as $m) {
-        $k = $m['certo'] ? 'c' : 'p';
-        $quante[$m['tipo']][$k] = ($quante[$m['tipo']][$k] ?? 0) + 1;
-    }
-}
-arsort($piste);
-$griglia = array_fill(1, 7, array_fill(0, 24, 0));
-$privati = 0;
-foreach ($dati['ore'] as [$q, $classe, , $n]) {
-    if ($classe === 'gen') $privati += $n;
-    if (in_array($classe, $classi, true)) $griglia[(int)$ora($q, 'N')][(int)$ora($q, 'G')] += $n;
-}
-$maxOra = max(1, ...array_map('max', $griglia));
-$abituali = $chi === 'civ' ? [] : campo_abituali($campo, $giorni, $dati['passaggi']);
 $elenco = $fa === '' ? $passaggi : array_values(array_filter($passaggi, fn($p) => in_array($fa, array_column($p['manovre'], 'tipo'), true)));
 
-$vivo = campo_vivo($campo['icao']);
-$meteo = $vivo['meteo'] && time() - (int)$vivo['meteo'][0] < 7200 ? $vivo['meteo'] : null;
-$piu = campo_correzione($meteo);
-$k = cos(deg2rad($campo['lat']));
-$adesso = [];
-foreach ($vivo['vivi'] as $v) {
-    $p = end($v['p']);
-    if (!$p || time() - (int)$v['u'] > 180) continue;
-    $adesso[] = ['v' => $v, 'nm' => hypot(($p[1] - $campo['lat']) * 60, ($p[2] - $campo['lon']) * 60 * $k), 'ft' => $p[3] === null ? null : $p[3] + $piu, 'gs' => $p[4]];
-}
-usort($adesso, fn($a, $b) => $a['nm'] <=> $b['nm']);
+extract(campo_adesso($campo));
 
 $e = fn($s) => htmlspecialchars((string)$s);
 $link = fn(array $cambia) => 'campo.php?' . http_build_query(array_filter(array_merge(['chi' => $chi, 'giorni' => $giorni, 'fa' => $fa], $cambia), fn($v) => $v !== ''));

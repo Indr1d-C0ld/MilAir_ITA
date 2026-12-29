@@ -1,5 +1,6 @@
 <?php
 require_once __DIR__ . '/auth.php';
+require_once __DIR__ . '/elenchi_lib.php';
 auth_bootstrap();
 require_role('collaboratore');
 
@@ -13,12 +14,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
 
     if (isset($_POST['save_note'])) {
         $id = (int)($_POST['id'] ?? 0);
-        $note = trim($_POST['note'] ?? '');
-        $stmt = $db->prepare("UPDATE alerts SET note = ?, note_updated_at = CURRENT_TIMESTAMP, note_updated_by = ? WHERE id = ?");
-        $stmt->bindValue(1, $note !== '' ? $note : null);
-        $stmt->bindValue(2, $me['id']);
-        $stmt->bindValue(3, $id);
-        $stmt->execute();
+        nota_avviso($id, is_string($_POST['note'] ?? null) ? $_POST['note'] : '', (int)$me['id']);
         $flashMsg = 'Nota salvata.';
     } elseif (isset($_POST['toggle_read'])) {
         $id = (int)($_POST['id'] ?? 0);
@@ -39,55 +35,15 @@ $search = trim(get_testo('search'));
 $page = max(1, (int)($_GET['page'] ?? 1));
 $perPage = 50;
 
-$allowedSorts = ['created_at' => 'a.created_at', 'alert_type' => 'a.alert_type', 'hex' => 'a.hex', 'is_read' => 'a.is_read'];
 $sort = get_testo('sort', 'created_at');
-if (!array_key_exists($sort, $allowedSorts)) $sort = 'created_at';
+if (!isset(AVVISI_ORDINI[$sort])) $sort = 'created_at';
 $order = ($_GET['order'] ?? 'desc') === 'asc' ? 'ASC' : 'DESC';
 
 $baseParams = array_intersect_key($_GET, array_flip(['type', 'read', 'date_from', 'date_to', 'search', 'sort', 'order']));
 
-// Le richieste di accesso portano nome e messaggio di chi scrive: solo per l'admin
-$where = is_admin_corrente() ? [] : ["a.alert_type != 'new_request'"];
-$params = [];
-if (in_array($typeFilter, ['watchlist', 'new_request', 'emergency_squawk', 'rare_contact', 'custom_rule', 'interest', 'pattern', 'pattern_dubbio', 'anomalia'], true)) {
-    $where[] = 'alert_type = :type';
-    $params[':type'] = $typeFilter;
-}
-if ($readFilter === 'read') {
-    $where[] = 'is_read = 1';
-} elseif ($readFilter === 'unread') {
-    $where[] = 'is_read = 0';
-}
-// Giorni italiani convertiti in UTC (le date in auth.db sono UTC): prima il
-// filtro "Al 22/09" escludeva ciò che era avvenuto dalle 22:00 (o 23:00) italiane.
-if (($dfrom = rome_day_start_utc($dateFrom)) !== null) { $where[] = 'a.created_at >= :dfrom'; $params[':dfrom'] = $dfrom; }
-if (($dto = rome_day_start_utc($dateTo, true)) !== null) { $where[] = 'a.created_at < :dto'; $params[':dto'] = $dto; }
-
-if ($search !== '') {
-    $where[] = "(title LIKE :search ESCAPE '\\' OR detail LIKE :search ESCAPE '\\' OR hex LIKE :search ESCAPE '\\' OR note LIKE :search ESCAPE '\\')";
-    $params[':search'] = '%' . addcslashes($search, '\\%_') . '%';
-}
-$whereSql = $where ? 'WHERE ' . implode(' AND ', $where) : '';
-
-$countStmt = $db->prepare("SELECT COUNT(*) AS c FROM alerts a $whereSql");
-foreach ($params as $k => $v) $countStmt->bindValue($k, $v);
-$total = (int)$countStmt->execute()->fetchArray(SQLITE3_ASSOC)['c'];
-$totalPages = max(1, (int)ceil($total / $perPage));
-$page = min($page, $totalPages);
-$offset = ($page - 1) * $perPage;
-
-$sql = "SELECT a.*, u.username AS note_updated_by_name FROM alerts a
-    LEFT JOIN users u ON a.note_updated_by = u.id
-    $whereSql ORDER BY {$allowedSorts[$sort]} $order, a.id DESC LIMIT :limit OFFSET :offset";
-$stmt = $db->prepare($sql);
-foreach ($params as $k => $v) $stmt->bindValue($k, $v);
-$stmt->bindValue(':limit', $perPage, SQLITE3_INTEGER);
-$stmt->bindValue(':offset', $offset, SQLITE3_INTEGER);
-$res = $stmt->execute();
-$alerts = [];
-while ($row = $res->fetchArray(SQLITE3_ASSOC)) {
-    $alerts[] = $row;
-}
+['righe' => $alerts, 'totale' => $total, 'pagina' => $page, 'pagine' => $totalPages] = avvisi_elenco($db, [
+    'type' => $typeFilter, 'read' => $readFilter, 'date_from' => $dateFrom, 'date_to' => $dateTo, 'search' => $search, 'sort' => $sort, 'order' => strtolower($order),
+], $page, $perPage);
 
 $visibili = alert_visibili();
 $totalAll = (int)$db->querySingle("SELECT COUNT(*) FROM alerts WHERE $visibili");

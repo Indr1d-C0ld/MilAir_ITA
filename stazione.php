@@ -3,10 +3,7 @@
 // dell'archivio ha contribuito. La vede chi dice stazione.json (stazione_lib.php).
 require_once __DIR__ . '/percorsi.php';
 require_once __DIR__ . '/auth.php';
-require_once __DIR__ . '/table_lib.php';
-require_once __DIR__ . '/watchlist_lib.php';
-require_once __DIR__ . '/stazione_lib.php';
-require_once __DIR__ . '/campo_lib.php';
+require_once __DIR__ . '/osservazione_lib.php';
 auth_bootstrap();
 if (!stazione_visibile()) {
     // a chi non puo' vederla non si dice nemmeno se c'e'
@@ -15,58 +12,12 @@ if (!stazione_visibile()) {
     exit(t('Pagina non trovata.'));
 }
 
-const STAZIONE_PERIODI = [1, 7, 30, 90];
-const STAZIONE_RIGHE = 100;
-
 $giorni = in_array((int)get_testo('giorni', '7'), STAZIONE_PERIODI, true) ? (int)get_testo('giorni', '7') : 7;
 $conf = stazione_conf();
 [$viva, $adesso, $ultima] = stazione_adesso();
-$tot = $ore = $celle = $voli = [];
-$numVoli = $seguiti = 0;
-$bassi = null;
-if ($db = stazione_db()) {
-    $da = time() - $giorni * 86400;
-    $daOra = intdiv($da, 3600);
-    $tot = $db->querySingle("SELECT COUNT(*) AS ore, SUM(giri) AS giri, SUM(risposte) AS risposte, MAX(insieme) AS insieme, SUM(messaggi) AS messaggi,
-                                    AVG(segnale) AS segnale, AVG(rumore) AS rumore, AVG(velivoli) AS velivoli FROM stazione_ore WHERE ora >= $daOra", true) ?: [];
-    // fino a una settimana ora per ora, oltre giorno per giorno (la media delle ore)
-    $passo = $giorni <= 7 ? 1 : 24;
-    $r = $db->query("SELECT ora / $passo * $passo AS o, ROUND(AVG(velivoli), 1), MAX(militari), ROUND(AVG(segnale), 1), ROUND(AVG(rumore), 1) FROM stazione_ore WHERE ora >= $daOra GROUP BY o ORDER BY o");
-    while ($x = $r->fetchArray(SQLITE3_NUM)) $ore[] = $x;
-    $r = $db->query('SELECT lat, lon, SUM(passaggi), MIN(quota_min) FROM stazione_celle WHERE giorno >= ' . intdiv($da, 86400) . ' GROUP BY lat, lon');
-    while ($x = $r->fetchArray(SQLITE3_NUM)) $celle[] = $x;
-    if (($campo = campo_conf()) && $db->querySingle("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'stazione_campo'"))
-        $bassi = $db->querySingle("SELECT COUNT(*) AS ore, MIN(quota_min) AS quota FROM stazione_campo WHERE ora >= $daOra AND icao = '{$campo['icao']}' AND quota_min IS NOT NULL", true) ?: null;
-    $numVoli = (int)$db->querySingle("SELECT COUNT(*) FROM stazione_voli WHERE ultimo >= $da");
-    if ($db->querySingle("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'tracce'")) {
-        // i voli finiti da quando la stazione raccoglie: il confronto con quelli di prima non vorrebbe dire niente
-        $dal = max($da, 3600 * (int)$db->querySingle('SELECT MIN(ora) FROM stazione_ore'));
-        $seguiti = (int)$db->querySingle("SELECT COUNT(*) FROM tracce WHERE inizio >= $dal");
-        $nostri = (int)$db->querySingle("SELECT COUNT(*) FROM tracce t JOIN stazione_voli s ON s.hex = t.hex AND s.inizio = t.inizio WHERE t.inizio >= $dal");
-        $r = $db->query("SELECT s.*, t.fine, t.interest FROM stazione_voli s LEFT JOIN tracce t ON t.hex = s.hex AND t.inizio = s.inizio WHERE s.ultimo >= $da ORDER BY s.ultimo DESC LIMIT " . STAZIONE_RIGHE);
-        while ($x = $r->fetchArray(SQLITE3_ASSOC)) $voli[] = $x;
-    }
-}
-// nominativo e modello dall'archivio dei contatti
-$chi = [];
-if ($voli && is_file(EVENTS_DB_PATH)) {
-    $edb = new SQLite3(EVENTS_DB_PATH, SQLITE3_OPEN_READONLY);
-    $edb->busyTimeout(3000);
-    $st = $edb->prepare("SELECT callsign, model_t FROM events WHERE hex = :h AND first_seen_utc BETWEEN :a AND :b ORDER BY first_seen_utc DESC LIMIT 1");
-    $sa = $edb->prepare("SELECT callsign, model_t FROM aircraft WHERE hex = :h");
-    foreach ($voli as $i => $v) {
-        $st->bindValue(':h', $v['hex']);
-        $st->bindValue(':a', gmdate('Y-m-d H:i:s', $v['inizio'] - 120));
-        $st->bindValue(':b', gmdate('Y-m-d H:i:s', max((int)$v['fine'], (int)$v['ultimo'])) . ' UTC');
-        $x = $st->execute()->fetchArray(SQLITE3_ASSOC);
-        if (!$x) {
-            // fuori dal volo: il modello vale, il nominativo no (cambia da un volo all'altro)
-            $sa->bindValue(':h', $v['hex']);
-            $x = ['callsign' => null, 'model_t' => ($sa->execute()->fetchArray(SQLITE3_ASSOC) ?: [])['model_t'] ?? null];
-        }
-        $chi[$i] = $x;
-    }
-}
+extract(stazione_dati($giorni));
+$passo = $giorni <= 7 ? 1 : 24;
+$campo = campo_conf();
 $e = fn($s) => htmlspecialchars((string)$s);
 $data = fn(int $t, string $f = 'd/m H:i') => (new DateTime('@' . $t))->setTimezone(new DateTimeZone('Europe/Rome'))->format($f);
 $nome = $conf['nome'] !== '' ? $conf['nome'] : t('La nostra stazione');

@@ -38,7 +38,7 @@ function patternMatch($value, $pattern) {
         return rangeMatch($value, $m[1], $m[2]);
     }
 
-    $pattern = strtoupper($pattern);
+    $pattern = preg_replace('/\*+/', '*', strtoupper($pattern));   // venti asterischi di fila costavano 2 secondi a pagina
     if (strpos($pattern, '*') === false) {
         return strpos($value, $pattern) === 0;
     }
@@ -217,16 +217,28 @@ function getCountryFromCallsign($callsign) {
  * Restituisce 'ZZ' se la nazionalità non è determinabile.
  */
 function getCountryCode($hex, $reg, $callsign, $customRules = []) {
-    foreach ($customRules as $rule) {
-        $fieldValue = null;
-        if ($rule['field'] === 'hex') $fieldValue = strtoupper(trim($hex));
-        elseif ($rule['field'] === 'reg') $fieldValue = strtoupper(trim($reg ?? ''));
-        elseif ($rule['field'] === 'callsign') $fieldValue = strtoupper(trim($callsign ?? ''));
-
-        if ($fieldValue !== null && patternMatch($fieldValue, $rule['pattern'])) {
-            return strtoupper($rule['country_code']);
+    // Le regole sull'hex (oggi tutte: i blocchi ICAO) si provano una volta per velivolo, non
+    // una per ogni suo nominativo: sulla tabella erano due terzi del tempo. Vince comunque la
+    // prima regola che corrisponde, di qualunque campo.
+    static $regole = null, $altre = [], $perHex = [];
+    if ($customRules !== $regole) {
+        $regole = $customRules;
+        $altre = array_filter($customRules, fn($r) => in_array($r['field'], ['reg', 'callsign'], true));
+        $perHex = [];
+    }
+    $chiave = strtoupper(trim($hex));
+    if (!array_key_exists($chiave, $perHex)) {
+        $perHex[$chiave] = null;
+        foreach ($customRules as $i => $rule) {
+            if ($rule['field'] === 'hex' && patternMatch($chiave, $rule['pattern'])) { $perHex[$chiave] = $i; break; }
         }
     }
+    $prima = $perHex[$chiave];
+    foreach ($altre as $i => $rule) {
+        if ($prima !== null && $i > $prima) break;
+        if (patternMatch((string)($rule['field'] === 'reg' ? $reg : $callsign), $rule['pattern'])) { $prima = $i; break; }
+    }
+    if ($prima !== null) return strtoupper($customRules[$prima]['country_code']);
 
     $country = getCountryFromReg($reg);
     if ($country !== null) return $country;
@@ -322,12 +334,15 @@ function loadOperatorRules(SQLite3 $db): array {
  * operatore. Contano i nominativi ICAO e, passando le regole, anche le
  * identita' a cui una regola assegna un operatore: cosi' una riga senza
  * nominativo eredita l'operatore che lo stesso velivolo ha quando vola come
- * VOLPE o FIAMMA.
+ * VOLPE o FIAMMA. $soloHex: lo storico di un velivolo solo, per chi ne mostra uno
+ * (prima la scheda rileggeva tutte le identita' dell'archivio).
  */
-function loadOperatorHistory(SQLite3 $db, array $rules = []): array {
+function loadOperatorHistory(SQLite3 $db, array $rules = [], ?string $soloHex = null): array {
     $per = [];
     try {
-        $res = @$db->query("SELECT hex, callsign, reg, model_t FROM aircraft_identity");
+        $st = $db->prepare("SELECT hex, callsign, reg, model_t FROM aircraft_identity" . ($soloHex !== null ? ' WHERE hex = :h' : ''));
+        if ($st && $soloHex !== null) $st->bindValue(':h', strtolower(trim($soloHex)));
+        $res = $st ? $st->execute() : false;
         while ($res && ($r = $res->fetchArray(SQLITE3_ASSOC))) {
             [$op] = resolveOperator($r['hex'], $r['callsign'], $r['reg'], $r['model_t'], $rules, []);
             if ($op !== null) $per[strtolower((string)$r['hex'])][$op] = true;

@@ -344,15 +344,13 @@ function login_chiave_ip(string $ip): string {
 }
 
 /**
- * Verifica le credenziali e, se valide, avvia la sessione autenticata.
- * Ritorna ['ok' => bool, 'error' => ?string]. Il messaggio d'errore è
- * sempre generico (utente inesistente, password errata, account disattivo
- * o rate-limit superato producono la stessa risposta) per non rivelare
- * quali username esistono.
+ * L'utente (riga di users) se le credenziali sono buone, altrimenti null: utente
+ * inesistente, password errata, account disattivo e limite di tentativi superato
+ * danno la stessa risposta, per non rivelare quali username esistono. La usano il
+ * login del sito (attempt_login) e quello dell'app (api.php), con gli stessi limiti.
  */
-function attempt_login(string $username, string $password): array {
+function credenziali_valide(string $username, string $password): ?array {
     $db = get_auth_db();
-    $genericError = t('Credenziali non valide.');
     $username = trim($username);
 
     // Input impossibile: respinto prima di toccare il database. Prima ogni tentativo
@@ -360,7 +358,7 @@ function attempt_login(string $username, string $password): array {
     // anonimi, bastava a riempire il disco. La regola è quella della creazione utenti.
     if (!preg_match(LOGIN_USERNAME_RE, $username) || strlen($password) > 1024 || str_contains($password, "\0")) {
         usleep(300000);
-        return ['ok' => false, 'error' => $genericError];
+        return null;
     }
     $ip = login_chiave_ip($_SERVER['REMOTE_ADDR'] ?? '');
 
@@ -385,7 +383,7 @@ function attempt_login(string $username, string $password): array {
         $perUtente = $conta("SELECT COUNT(*) FROM login_attempts WHERE username = ? AND $finestra", [$username]);
         if ($coppia >= 5 || $perIp >= 15) {
             $db->exec('COMMIT');
-            return ['ok' => false, 'error' => $genericError];
+            return null;
         }
         $st = $db->prepare("INSERT INTO login_attempts (username, ip, success) VALUES (?, ?, 0)");
         $st->bindValue(1, $username);
@@ -418,9 +416,24 @@ function attempt_login(string $username, string $password): array {
     $passwordOk = password_verify($password, $row['password_hash'] ?? LOGIN_HASH_FITTIZIO);
 
     if (!$row || !$passwordOk || !(int)$row['is_active']) {
-        return ['ok' => false, 'error' => $genericError];
+        return null;
     }
 
+    $stmt = $db->prepare("UPDATE users SET last_login_at = CURRENT_TIMESTAMP, last_login_ip = ? WHERE id = ?");
+    $stmt->bindValue(1, $ip);
+    $stmt->bindValue(2, $row['id']);
+    $stmt->execute();
+
+    $st = $db->prepare("UPDATE login_attempts SET success = 1 WHERE id = ?");
+    $st->bindValue(1, $tentativo, SQLITE3_INTEGER);
+    $st->execute();
+    return $row;
+}
+
+/** Verifica le credenziali e, se valide, avvia la sessione autenticata: ['ok' => bool, 'error' => ?string]. */
+function attempt_login(string $username, string $password): array {
+    $row = credenziali_valide($username, $password);
+    if (!$row) return ['ok' => false, 'error' => t('Credenziali non valide.')];
     session_regenerate_id(true);
     $_SESSION['user'] = [
         'id' => (int)$row['id'],
@@ -431,15 +444,6 @@ function attempt_login(string $username, string $password): array {
     ];
     $_SESSION['csrf_token'] = bin2hex(random_bytes(32));
     $_SESSION['creata'] = time();
-
-    $stmt = $db->prepare("UPDATE users SET last_login_at = CURRENT_TIMESTAMP, last_login_ip = ? WHERE id = ?");
-    $stmt->bindValue(1, $ip);
-    $stmt->bindValue(2, $row['id']);
-    $stmt->execute();
-
-    $st = $db->prepare("UPDATE login_attempts SET success = 1 WHERE id = ?");
-    $st->bindValue(1, $tentativo, SQLITE3_INTEGER);
-    $st->execute();
     return ['ok' => true];
 }
 
@@ -611,7 +615,8 @@ function icona(string $nome): string {
 /**
  * Lo stato della raccolta per il cruscotto della testata: l'ultimo contatto
  * registrato e quanti velivoli distinti oggi (giorno italiano). Una lettura
- * per pagina, sull'indice della chiave primaria di events.
+ * per pagina, sull'indice della chiave primaria di events: il «+» davanti a hex
+ * toglie a SQLite l'indice su hex, con cui leggeva tutto l'archivio (29 ms invece di 0,1).
  */
 function stato_raccolta(): array {
     static $stato = null;
@@ -625,7 +630,7 @@ function stato_raccolta(): array {
         $stato['ultimo'] = $db->querySingle("SELECT MAX(first_seen_utc) FROM events") ?: null;
         $inizio = rome_day_start_utc((new DateTime('now', new DateTimeZone('Europe/Rome')))->format('Y-m-d'));
         if ($inizio !== null) {
-            $st = $db->prepare("SELECT COUNT(DISTINCT hex) FROM events WHERE first_seen_utc >= ?");
+            $st = $db->prepare("SELECT COUNT(DISTINCT +hex) FROM events WHERE first_seen_utc >= ?");
             $st->bindValue(1, $inizio);
             $stato['oggi'] = (int)$st->execute()->fetchArray(SQLITE3_NUM)[0];
         }
@@ -1032,13 +1037,24 @@ function get_recent_alerts(int $limit = 8): array {
     return $rows;
 }
 
+/** Segna un avviso letto o no: solo fra quelli che l'utente corrente puo' vedere. */
 function mark_alert_read(int $id, bool $read): void {
-    $stmt = get_auth_db()->prepare("UPDATE alerts SET is_read = ? WHERE id = ?");
+    $stmt = get_auth_db()->prepare("UPDATE alerts SET is_read = ? WHERE id = ? AND " . alert_visibili());
     $stmt->bindValue(1, $read ? 1 : 0);
     $stmt->bindValue(2, $id);
     $stmt->execute();
 }
 
+/** Prima un collaboratore segnava lette anche le richieste di accesso, che vede solo l'admin. */
 function mark_all_alerts_read(): void {
-    get_auth_db()->exec("UPDATE alerts SET is_read = 1 WHERE is_read = 0");
+    get_auth_db()->exec("UPDATE alerts SET is_read = 1 WHERE is_read = 0 AND " . alert_visibili());
+}
+
+/** La nota di un analista su un avviso; vuota la toglie. */
+function nota_avviso(int $id, string $nota, int $utente): void {
+    $stmt = get_auth_db()->prepare("UPDATE alerts SET note = ?, note_updated_at = CURRENT_TIMESTAMP, note_updated_by = ? WHERE id = ? AND " . alert_visibili());
+    $stmt->bindValue(1, trim($nota) !== '' ? trim($nota) : null);
+    $stmt->bindValue(2, $utente);
+    $stmt->bindValue(3, $id);
+    $stmt->execute();
 }

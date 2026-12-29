@@ -1,8 +1,7 @@
 <?php
 require_once __DIR__ . '/percorsi.php';
 require_once __DIR__ . '/auth.php';
-require_once __DIR__ . '/geo_lib.php';
-require_once __DIR__ . '/watchlist_lib.php';
+require_once __DIR__ . '/mappa_lib.php';
 auth_bootstrap();
 
 $dbPath = EVENTS_DB_PATH;
@@ -22,50 +21,8 @@ function formatDateIt($utcString) {
         return htmlspecialchars($utcString);
     }
 }
-// Regole personalizzate per la nazionalità (stesse usate in index.php)
-$customRules = loadCountryRules($db); // geo_lib.php: unica fonte, ordine = precedenza
-
-vista_corretta($db, 'aircraft');   // con le correzioni manuali
-// Legge tutti i marker (limitati a 5000 per performance)
-$colInteresse = interesse_disponibile($db) ? 'a.interest' : 'NULL';
-$colPrua = colonna_disponibile($db, 'aircraft', 'track') ? 'a.track' : 'NULL';
-// Posizioni vive: l'ultima di ogni volo in corso, che il logger tiene in RAM e
-// aggiorna a ogni giro. In archivio la posizione e' quella dell'ultima
-// registrazione, vecchia anche di mezz'ora.
-$vive = is_file(POSIZIONI_VIVE_PATH) ? json_decode((string)@file_get_contents(POSIZIONI_VIVE_PATH), true) : null;
-$posVive = (is_array($vive) && time() - (int)($vive['agg'] ?? 0) < 300 && is_array($vive['pos'] ?? null)) ? $vive['pos'] : [];
-$res = $db->query("SELECT a.hex, a.callsign, a.reg, a.model_t, a.lat, a.lon, a.alt_ft, a.gs_kt, a.squawk, a.last_seen_utc, a.ground,
-                          $colInteresse AS interest, $colPrua AS track, r.rarity AS rarity,
-                          (SELECT e.callsign IS NULL OR e.callsign = '' FROM main.events e WHERE e.first_seen_utc = a.last_seen_utc AND e.hex = a.hex) AS cs_vecchio
-                   FROM aircraft a
-                   LEFT JOIN rarity_cache r ON a.hex = r.hex
-                   WHERE a.lat IS NOT NULL AND a.lon IS NOT NULL
-                   ORDER BY a.last_seen_utc DESC
-                   LIMIT 5000");
-
-$watchlist = watchlist_mappa($db);
-$markers = [];
-while ($row = $res->fetchArray(SQLITE3_ASSOC)) {
-    // Nazionalità e bandiera
-    $row['country'] = getCountryCode($row['hex'], $row['reg'], $row['callsign'], $customRules);
-    $row['country_flag'] = countryToEmoji($row['country']);
-    $row['rarity'] = $row['rarity'] ?: 'Common';
-
-    // Volo in corso: posizione, quota, velocita' e prua del minuto, non dell'ultima registrazione
-    $row['live'] = 0;
-    $v = $posVive[$row['hex']] ?? null;
-    if (is_array($v) && count($v) >= 3 && time() - (int)$v[0] < 300
-        && (int)$v[0] >= (strtotime($row['last_seen_utc']) ?: 0) - 120) {
-        $row['lat'] = $v[1]; $row['lon'] = $v[2];
-        $row['alt_ft'] = $v[3] ?? $row['alt_ft']; $row['gs_kt'] = $v[4] ?? $row['gs_kt'];
-        $row['track'] = $v[5] ?? $row['track'];
-        $row['last_seen_utc'] = gmdate('Y-m-d H:i:s', max((int)$v[0], strtotime($row['last_seen_utc']) ?: 0)) . ' UTC';
-        $row['live'] = 1;
-    }
-
-    $row['wl'] = empty($row['interest']) ? watchlist_di($watchlist, $row['hex'], $row['reg']) : null;   // militare, ma in watchlist
-    if ($row['wl']) $row['wl'] += ['nome' => watchlist_etichetta($row['wl']['lista']), 'perche' => watchlist_perche($row['wl']['lista'])];
-    $row['lista'] = empty($row['interest']) ? null : watchlist_etichetta($row['interest']);
+$markers = mappa_contatti($db);
+foreach ($markers as &$row) {
     // Aggiungi URL per filtri tabella
     $row['hex_url']    = 'index.php?hex=' . urlencode($row['hex']) . '&sort=ident_last_seen&order=desc';
     $row['reg_url']    = !empty($row['reg']) ? 'index.php?reg=' . urlencode($row['reg']) . '&sort=ident_last_seen&order=desc' : '';
@@ -91,33 +48,14 @@ while ($row = $res->fetchArray(SQLITE3_ASSOC)) {
         }
     }
     $row['silhouette'] = $silhouettePath ?: null;
-
-    $markers[] = $row;
 }
+unset($row);
 
 // Ottieni il timestamp Unix per ogni marker per il filtraggio client-side
 $markersJson = json_script($markers);
 
 // Layer NOTAM (aree geografiche delimitate), se la cache esiste
-$notamAreas = [];
-$notamUpdatedAt = null;
-$notamsTableExists = $db->querySingle("SELECT name FROM sqlite_master WHERE type='table' AND name='notams_cache'");
-if ($notamsTableExists) {
-    $resNotam = $db->query("SELECT id, lat, lon, area_type, radius_nm, polygon_json, reference, meaning, notam_text, validity, fl_lower, fl_upper, fetched_at
-        FROM notams_cache
-        WHERE area_type IN ('circle', 'polygon')
-        ORDER BY id");
-    while ($row = $resNotam->fetchArray(SQLITE3_ASSOC)) {
-        if ($row['area_type'] === 'polygon' && !empty($row['polygon_json'])) {
-            $row['polygon'] = json_decode($row['polygon_json'], true);
-        }
-        unset($row['polygon_json']);
-        $notamAreas[] = $row;
-        if ($notamUpdatedAt === null || $row['fetched_at'] > $notamUpdatedAt) {
-            $notamUpdatedAt = $row['fetched_at'];
-        }
-    }
-}
+['aree' => $notamAreas, 'ultimo' => $notamUpdatedAt] = mappa_notam($db);
 // L'ultima voce nuova o cambiata: se la fonte non ne manda da giorni, la mappa lo dice.
 // Dal 7/12 al 15/12 la fonte non ha mandato nulla di nuovo e la mappa scriveva «agg.»
 // con l'ora dell'ultimo controllo, come se i dati fossero freschi.

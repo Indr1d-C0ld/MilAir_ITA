@@ -373,6 +373,65 @@ prova('chi aspettava se n\'e\' andato: il lavoro resta in coda', ia_db_riga("SEL
 prova('il segno di vita dell\'analista sta in RAM, non nel database', [ia_analista()['stato'], is_file("$tmp/ram/analista.json"), ia_db_riga("SELECT name FROM sqlite_master WHERE name = 'analista'")], ['pronto', true, null]);
 prova('ia_coda.php dal web: 404', http('ia_coda.php')[0], 404);
 prova('ia.db non e\' leggibile da altri', substr(sprintf('%o', fileperms("$tmp/dati/ia.db")), -3), '660');
+// --- API dell'app Android
+$api = function (string $r, ?array $post = null, string $chiave = '', array $h = ['X-MilAir-App: 2.0']): array {
+    [$c, $b] = http("api.php?r=$r", '', $post, [...$h, ...($chiave ? ["X-MilAir-Token: $chiave"] : [])]); $j = json_decode($b, true); return [$c, $j['dati'] ?? null, $j['codice'] ?? null];
+};
+prova('API: senza l\'intestazione dell\'app non risponde', $api('stato', null, '', [])[0], 403);
+prova('API: stato a chi non ha un account', [($s = $api('stato'))[0], $s[1]['utente'] ?? 'x', $s[1]['avvisi_non_letti'] ?? null], [200, 'x', 0]);
+$db->exec("UPDATE diary_days SET published = 1 WHERE day = '$ieri'");
+foreach (['mappa', 'vivi', 'traccia&hex=33ffea&ore=0', 'contatti', 'contatto&hex=33ffea', 'schemi', 'notam', 'basi', 'basi&base=LIRE&giorni=0', 'gps', 'calore', 'statistiche', 'diario', "diario&giorno=$ieri", 'preferiti', 'campo'] as $u) prova("API: $u", $api($u)[0], 200);
+foreach (['avvisi', 'avvisi_nuovi', 'anomalie', 'dispositivi'] as $u) prova("API: $u solo dopo l'accesso", $api($u)[0], 401);
+prova('API: risorsa inventata, array, hex sbagliato', [$api('niente')[0], $api('contatti&q[]=1&hex[]=2')[0], $api('contatto&hex=zz')[0], $api('contatto&hex=abcdef')[0]], [404, 200, 400, 404]);
+prova('API: password sbagliata', $api('accedi', ['utente' => 'collab', 'password' => 'no'])[0], 401);
+$chC = $api('accedi', ['utente' => 'collab', 'password' => 'prova-prova-2', 'dispositivo' => "Tele\x07fono"])[1]['token'] ?? ''; $chA = $api('accedi', ['utente' => 'capo', 'password' => 'prova-prova-1'])[1]['token'] ?? '';
+prova('API: la chiave e\' lunga, e nel database c\'e\' solo l\'impronta', [strlen($chC), (int)$auth->querySingle("SELECT COUNT(*) FROM app_token WHERE impronta = '" . hash('sha256', $chC) . "'"), (int)$auth->querySingle("SELECT COUNT(*) FROM app_token WHERE impronta = '$chC'")], [50, 1, 0]);
+prova('API: il nome del dispositivo senza caratteri di controllo', $api('dispositivi', null, $chC)[1]['righe'][0]['nome'] ?? $auth->querySingle("SELECT dispositivo FROM app_token ORDER BY id LIMIT 1"), 'Tele fono');
+$tipi = fn(string $ch) => in_array('new_request', array_column($api('avvisi', null, $ch)[1]['righe'] ?? [], 'tipo'), true);
+prova('API: le richieste di accesso le vede l\'admin, non il collaboratore', [$tipi($chA), $tipi($chC)], [true, false]);
+$idS = (int)$auth->querySingle("SELECT id FROM alerts WHERE alert_type = 'new_request'");
+prova('API: ... e non lo puo\' nemmeno segnare come letto', $api('avviso', ['id' => $idS, 'letto' => 1], $chC)[0], 404);
+prova('API: una scrittura vuole l\'accesso, il POST e un contatto in archivio', [$api('nota', ['hex' => '33ffea', 'nota' => 'x'])[0], $api('nota&hex=33ffea&nota=x', null, $chC)[0], $api('nota', ['hex' => 'abcdef', 'nota' => 'x'], $chC)[0]], [401, 404, 404]);
+prova('API: il cookie del sito non basta per scrivere', http('api.php?r=nota', "$tmp/a", ['hex' => '33ffea', 'nota' => 'x'], ['X-MilAir-App: 2.0'])[0], 401);
+$api('nota', ['hex' => '33ffea', 'nota' => 'Dall\'app <b>'], $chC);
+prova('API: la nota si salva, e il sito la mostra in chiaro', [$api('contatto&hex=33ffea')[1]['nota'] ?? null, str_contains(http('scheda.php?hex=33ffea')[1], 'app &lt;b&gt;')], ['Dall\'app <b>', true]);
+$api('preferito', ['hex' => '33ffea', 'si' => 1], $chC); $api('preferito', ['hex' => '33ffea', 'si' => 1], $chC);
+prova('API: preferito due volte resta uno', count($api('preferiti')[1]['righe'] ?? []), 1);
+
+// --- la cartina del giorno: un volo con un buco di mezz'ora e un salto impossibile, un indirizzo condiviso, un contatto solo
+$ev('33fffb', "$ieri 15:00:00 UTC", 'TIGER1', 'SBAGLIATA', 'P180'); $ev('000001', "$ieri 11:00:00 UTC", 'ZABEEL04', '', 'A139'); $ev('000001', "$ieri 14:00:00 UTC", 'IAM0905', '', 'EH10');
+$tc = new SQLite3("$tmp/dati/tracce.db"); $z = fn(string $hhmm) => strtotime("$ieri $hhmm:00 UTC");
+$tc->exec('CREATE TABLE IF NOT EXISTS tracce (hex TEXT NOT NULL, inizio INTEGER NOT NULL, fine INTEGER NOT NULL, punti INTEGER NOT NULL, interest TEXT, dati BLOB NOT NULL, PRIMARY KEY (hex, inizio)) WITHOUT ROWID'); $tc->exec("DELETE FROM tracce WHERE hex = '33ffea'");
+foreach ([['33ffea', [[$z('10:00'), 42, 12], [$z('10:05'), 42.3, 12.2], [$z('10:06'), 48, 2], [$z('10:07'), 42.4, 12.3], [$z('10:08'), 42.5, 12.3], [$z('10:40'), 43, 12.6], [$z('10:45'), 43.2, 12.7]]],
+          ['000001', [[$z('11:00'), 45, 9], [$z('11:10'), 45.2, 9.3]]], ['000001', [[$z('14:00'), 41, 14], [$z('14:10'), 41.2, 14.3]]]] as [$hx, $pp]) {
+    $q = $tc->prepare('INSERT INTO tracce VALUES (?, ?, ?, ?, NULL, ?)'); foreach ([$hx, $pp[0][0], end($pp)[0], count($pp)] as $i => $v) $q->bindValue($i + 1, $v); $q->bindValue(5, gzcompress(json_encode($pp)), SQLITE3_BLOB); $q->execute();
+}
+$tc->close();
+$c = $api("diario_cartina&giorno=$ieri")[1]; $voli = array_column($c['voli'] ?? [], null, 'cs');
+prova('cartina: ogni volo con il suo nominativo, anche su un indirizzo condiviso', (function (array $n) { sort($n); return $n; })(array_keys($voli)), ['IAM0905', 'IAM2', 'ZABEEL04']);
+prova('cartina: dove mancano dati o il salto e\' impossibile la linea si spezza', array_map('count', $voli['IAM2']['tratti'] ?? []), [2, 1, 2, 2]);
+prova('cartina: un contatto senza traccia resta un punto, con le marche corrette', array_values(array_filter($c['punti'] ?? [], fn($p) => $p['hex'] === '33fffb' && $p['t'] === $z('15:00')))[0]['cs'] ?? null, 'TIGER1');
+$p = json_decode(http("diary.php?day=$ieri&cartina=1")[1], true);
+prova('cartina: la pagina da\' gli stessi voli dell\'app', array_map(fn($v) => [$v['hex'], $v['tratti']], $p['voli'] ?? []) == array_map(fn($v) => [$v['hex'], $v['tratti']], $c['voli'] ?? ['x']));
+prova('cartina: nella pagina c\'e\'', str_contains(http("diary.php?day=$ieri")[1], 'id="cartinaGiorno"'));
+$db->exec("UPDATE diary_days SET published = 0 WHERE day = '$ieri'");
+prova('cartina: un giorno ritirato lo vede solo l\'admin, sul sito e nell\'app', [http("diary.php?day=$ieri&cartina=1")[0], http("diary.php?day=$ieri&cartina=1", "$tmp/a")[0], $api("diario_cartina&giorno=$ieri")[0], $api("diario_cartina&giorno=$ieri", null, $chC)[0], $api("diario_cartina&giorno=$ieri", null, $chA)[0]], [404, 200, 404, 404, 200]);
+$db->exec("UPDATE diary_days SET published = 1 WHERE day = '$ieri'");
+// attribuzioni della watchlist, copia in RAM, account disattivato
+$db->exec(WATCHLIST_SCHEMA); $db->exec("INSERT INTO watchlist_gruppi (gruppo, label, natura, colore, enabled) VALUES ('provaw', 'Gruppo di prova', 'privato', '#ffffff', 1)"); $db->exec("INSERT INTO watchlist (hex, gruppo, operatore, note, affidabilita, link, origine) VALUES ('33FFEA', 'provaw', 'Padrone Presunto', 'nota riservata', 'probabile', 'https://esempio.test/x', 'curata')");
+$w = fn(string $ch) => json_encode($api('contatto&hex=33ffea', null, $ch)[1]['watchlist'] ?? null, JSON_UNESCAPED_SLASHES);
+prova('API: di una voce della watchlist chi non ha un account vede solo il gruppo', $w(''), '[{"gruppo":"Gruppo di prova"}]');
+prova('... e chi ce l\'ha anche l\'attribuzione', str_contains($w($chC), 'Padrone Presunto') && str_contains($w($chC), 'nota riservata'));
+array_map('unlink', glob("$tmp/ram/cache/api/*") ?: []);
+foreach (['zz', 'yy', 'mil', ''] as $x) $api("statistiche&tipo=$x&q=$x&hex=$x"); $api('basi&base=LIRE'); $api('basi&base=LIRA');
+prova('API: valori inventati e ricerche non moltiplicano le copie in RAM', array_map('basename', glob("$tmp/ram/cache/api/*") ?: []) === array_map('basename', glob("$tmp/ram/cache/api/statistiche-*.json") ?: []) && count(glob("$tmp/ram/cache/api/*")) === 1);
+require_once "$radice/token_lib.php"; $idC = (int)$auth->querySingle("SELECT id FROM users WHERE username = 'collab'"); token_revoca_tutte($idC);
+prova('disattivare un utente toglie le sue chiavi', [(int)$auth->querySingle("SELECT COUNT(*) FROM app_token WHERE user_id = $idC"), $api('avvisi', null, $chC)[0]], [0, 401]);
+$chC = $api('accedi', ['utente' => 'collab', 'password' => 'prova-prova-2'])[1]['token'] ?? '';
+$auth->exec("UPDATE users SET password_hash = '" . password_hash('nuova-nuova-2', PASSWORD_BCRYPT, ['cost' => 12]) . "' WHERE username = 'collab'");
+prova('API: cambiata la password, la chiave cade', [$api('avvisi', null, $chC)[0], $api('avvisi', null, $chA)[0]], [401, 200]);
+$api('esci', ['si' => 1], $chA); prova('API: dopo l\'uscita la chiave non vale', $api('avvisi', null, $chA)[0], 401);
+
 $err = array_unique(preg_grep('/PHP (Fatal|Warning|Deprecated)/', @file("$tmp/err.log") ?: []));
 prova('nessun errore PHP nelle pagine', array_values(array_map(fn($x) => substr(trim($x), 0, 220), $err)), []);
 echo "\n$n prove, $ko rotte\n";

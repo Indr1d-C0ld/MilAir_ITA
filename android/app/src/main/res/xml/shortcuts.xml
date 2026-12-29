@@ -4,21 +4,21 @@
         android:icon="@drawable/ic_shortcut_map" android:shortcutShortLabel="@string/sc_map">
         <intent android:action="android.intent.action.VIEW"
             android:targetPackage="it.milairita.app" android:targetClass="it.milairita.app.MainActivity">
-            <extra android:name="path" android:value="map.php" />
+            <extra android:name="dest" android:value="MAPPA|" />
         </intent>
     </shortcut>
     <shortcut android:shortcutId="table" android:enabled="true"
         android:icon="@drawable/ic_shortcut_table" android:shortcutShortLabel="@string/sc_table">
         <intent android:action="android.intent.action.VIEW"
             android:targetPackage="it.milairita.app" android:targetClass="it.milairita.app.MainActivity">
-            <extra android:name="path" android:value="index.php?today=1" />
+            <extra android:name="dest" android:value="CONTATTI|" />
         </intent>
     </shortcut>
     <shortcut android:shortcutId="alerts" android:enabled="true"
         android:icon="@drawable/ic_shortcut_alert" android:shortcutShortLabel="@string/sc_alerts">
         <intent android:action="android.intent.action.VIEW"
             android:targetPackage="it.milairita.app" android:targetClass="it.milairita.app.MainActivity">
-            <extra android:name="path" android:value="alerts.php" />
+            <extra android:name="dest" android:value="AVVISI|" />
         </intent>
     </shortcut>
 </shortcuts>

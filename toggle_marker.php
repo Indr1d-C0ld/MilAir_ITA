@@ -1,16 +1,16 @@
 <?php
 require_once __DIR__ . '/percorsi.php';
 require_once __DIR__ . '/auth.php';
+require_once __DIR__ . '/analista_lib.php';
 auth_bootstrap();
 require_role('collaboratore');
 
-$dbPath = EVENTS_DB_PATH;
 $isAjax = isset($_POST['ajax']) || isset($_GET['ajax']);
-$emojiList = ['🔴','🟠','🟡','🟢','🔵','🟣','⚫','⚪','⭐','💡','🔥','❄️','🚨','❓','🚁','✈️','🛩️','🚀','🛰️','🌍','🌎','🌏','🔔','📌','📎','🗂️','🏁','🚩'];
+$emojiList = CONTRASSEGNI;
 
 if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['emoji'])) {
     require_csrf();
-    $hex = $_POST['hex'] ?? '';
+    try { $hex = analista_hex($_POST['hex'] ?? ''); } catch (InvalidArgumentException $e) { $hex = ''; }
     $returnUrl = safe_local_url($_POST['return'] ?? '');
     $emoji = $_POST['emoji'];
 
@@ -27,22 +27,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['emoji'])) {
 
     if ($emoji === '' || in_array($emoji, $emojiList, true)) {
         try {
-            $db = new SQLite3($dbPath);
-            $db->enableExceptions(true);
-            $db->busyTimeout(5000);
-            $db->exec("CREATE TABLE IF NOT EXISTS markers (
-                hex TEXT PRIMARY KEY,
-                emoji TEXT
-            )");
-            if ($emoji === '') {
-                $stmt = $db->prepare("DELETE FROM markers WHERE hex = ?");
-                $stmt->bindValue(1, $hex);
-            } else {
-                $stmt = $db->prepare("INSERT OR REPLACE INTO markers (hex, emoji) VALUES (?, ?)");
-                $stmt->bindValue(1, $hex);
-                $stmt->bindValue(2, $emoji);
-            }
-            $stmt->execute();
+            contrassegno_imposta(analista_db(), $hex, $emoji);
         } catch (Exception $e) {
             if ($isAjax) {
                 http_response_code(500);
@@ -76,7 +61,7 @@ if ($isAjax) {
     exit;
 }
 
-$hex = $_GET['hex'] ?? '';
+$hex = get_testo('hex');
 $returnUrl = safe_local_url($_GET['return'] ?? '');
 if (!$hex) {
     header('Location: index.php');

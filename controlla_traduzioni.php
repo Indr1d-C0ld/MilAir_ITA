@@ -39,7 +39,7 @@ foreach (glob(__DIR__ . '/*.php') as $file) {
     }
 }
 require_once __DIR__ . '/anomalie_lib.php';
-foreach ([...FRASI_DINAMICHE, ...ANOMALIE_MOTIVI] as $f) $usate[$f]['(dinamica)'] = true;
+foreach ([...FRASI_DINAMICHE, ...ANOMALIE_MOTIVI, ...array_values(ANOMALIE_TIPI)] as $f) $usate[$f]['(dinamica)'] = true;
 
 $en = (array)(require __DIR__ . '/lingua_en.php');
 $mancanti = array_diff_key($usate, $en);

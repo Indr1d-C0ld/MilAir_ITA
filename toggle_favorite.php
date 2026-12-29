@@ -1,10 +1,10 @@
 <?php
 require_once __DIR__ . '/percorsi.php';
 require_once __DIR__ . '/auth.php';
+require_once __DIR__ . '/analista_lib.php';
 auth_bootstrap();
 require_role('collaboratore');
 
-$dbPath = EVENTS_DB_PATH;
 $isAjax = isset($_POST['ajax']) || isset($_GET['ajax']);
 
 if ($_SERVER['REQUEST_METHOD'] !== 'POST') {
@@ -36,22 +36,7 @@ if (!$hex) {
 }
 
 try {
-    $db = new SQLite3($dbPath);
-    $db->enableExceptions(true);
-    $db->busyTimeout(5000);
-    $db->exec("CREATE TABLE IF NOT EXISTS favorites (
-        hex TEXT PRIMARY KEY,
-        note TEXT,
-        created_at TEXT DEFAULT CURRENT_TIMESTAMP
-    )");
-
-    if ($action === 'remove') {
-        $stmt = $db->prepare("DELETE FROM favorites WHERE hex = ?");
-    } else {
-        $stmt = $db->prepare("INSERT OR IGNORE INTO favorites (hex) VALUES (?)");
-    }
-    $stmt->bindValue(1, $hex);
-    $stmt->execute();
+    preferito_imposta(analista_db(), $hex, $action !== 'remove');
 
     if ($isAjax) {
         header('Content-Type: application/json');

@@ -36,7 +36,7 @@ if (!$r) ci_esci(404);
 $d = $r['digest'];
 $tot = $d['totals'] ?? [];
 $stili = watchlist_stili(riepilogo_db());
-$tracce = riepilogo_tracce($r['dal'], $r['al']);
+$tracce = riepilogo_voli($r['dal'], $r['al']);
 $schemi = riepilogo_schemi(riepilogo_db(), $r['dal'], $r['al']);
 
 // --- La cartina: sempre la stessa inquadratura, un giorno si confronta con l'altro --------
@@ -66,19 +66,21 @@ foreach ($schemi as $s) {
 }
 // Prima i militari, sottili e trasparenti; poi la watchlist, dalla fascia piu' bassa: la piu' grave sta sopra
 $ordinate = $tracce;
-usort($ordinate, fn($a, $b) => ($a[0] === null ? 0 : watchlist_stile($stili, $a[0])['fascia']) <=> ($b[0] === null ? 0 : watchlist_stile($stili, $b[0])['fascia']));
+usort($ordinate, fn($a, $b) => ($a['lista'] === null ? 0 : watchlist_stile($stili, $a['lista'])['fascia']) <=> ($b['lista'] === null ? 0 : watchlist_stile($stili, $b['lista'])['fascia']));
 $voli = ['mil' => 0, 'int' => 0];
-foreach ($ordinate as [$lista, $punti]) {
+foreach ($ordinate as ['lista' => $lista, 'tratti' => $tratti]) {
     $voli[$lista === null ? 'mil' : 'int']++;
     $colore = $lista === null ? ci_colore($g, '#f2a33a', 72) : ci_colore($g, watchlist_stile($stili, $lista)['colore'], 18);
     imagesetthickness($g, $lista === null ? 2 : 4);
-    $passo = max(1, (int)floor(count($punti) / 400));       // una traccia di ore: non serve ogni minuto
-    $prima = null;
-    foreach ($punti as $i => [$lat, $lon]) {
-        if ($i % $passo && $i !== count($punti) - 1) continue;
-        $p = $xy($lat, $lon);
-        if ($prima) imageline($g, $prima[0], $prima[1], $p[0], $p[1], $colore);
-        $prima = $p;
+    foreach ($tratti as $punti) {
+        $passo = max(1, (int)floor(count($punti) / 400));       // una traccia di ore: non serve ogni minuto
+        $prima = null;
+        foreach ($punti as $i => [$lat, $lon]) {
+            if ($i % $passo && $i !== count($punti) - 1) continue;
+            $p = $xy($lat, $lon);
+            if ($prima) imageline($g, $prima[0], $prima[1], $p[0], $p[1], $colore);
+            $prima = $p;
+        }
     }
 }
 $im = imagecreatetruecolor(CI_L, CI_A);
@@ -87,7 +89,7 @@ imagedestroy($g);
 imagealphablending($im, true);
 imagefilledrectangle($im, 0, CI_A - 52, CI_MAPPA, CI_A, ci_colore($im, '#0a0f14', 30));
 ci_testo($im, 'sansb', 13, 18, CI_A - 27, '#f2a33a', mb_strtoupper($r['giorni'] === 1 ? t('Le rotte del giorno') : t('Le rotte della settimana')), CI_MAPPA - 36);
-ci_testo($im, 'sans', 10.5, 18, CI_A - 10, '#9aa9b7', t('%s voli militari, %s della watchlist', milair_nf($voli['mil']), milair_nf($voli['int']))
+ci_testo($im, 'sans', 9, 18, CI_A - 11, '#9aa9b7', t('%s voli militari, %s della watchlist', milair_nf($voli['mil']), milair_nf($voli['int']))
     . ($schemi ? ' · ' . t('%d schemi di volo', count($schemi)) : '') . ' · Tiles © Esri — Esri, HERE, Garmin, OpenStreetMap', CI_MAPPA - 36);
 
 // --- Il pannello ---------------------------------------------------------------------------

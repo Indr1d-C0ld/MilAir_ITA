@@ -3,34 +3,14 @@
 // Riservata: prima di mostrarle ad altri le valuta un analista.
 require_once __DIR__ . '/percorsi.php';
 require_once __DIR__ . '/auth.php';
-require_once __DIR__ . '/geo_lib.php';
-require_once __DIR__ . '/anomalie_lib.php';
+require_once __DIR__ . '/elenchi_lib.php';
 require_once __DIR__ . '/ia_lib.php';
 auth_bootstrap();
 require_role('collaboratore');
 
-const ANOMALIE_PERIODI = [7, 30, 90, 0];
-const ANOMALIE_RIGHE = 300;
-
 $tipo = isset(ANOMALIE_TIPI[get_testo('tipo')]) ? get_testo('tipo') : '';
 $giorni = in_array((int)get_testo('giorni', '30'), ANOMALIE_PERIODI, true) ? (int)get_testo('giorni', '30') : 30;
-$auth = get_auth_db();
-$righe = [];
-$conta = [];
-if (anomalie_disponibili($auth)) {
-    $da = $giorni ? gmdate('Y-m-d H:i:s', time() - $giorni * 86400) : '';
-    $st = $auth->prepare('SELECT tipo, COUNT(*) AS n FROM anomalie WHERE rilevata_utc >= :da GROUP BY tipo');
-    $st->bindValue(':da', $da);
-    $r = $st->execute();
-    while ($x = $r->fetchArray(SQLITE3_ASSOC)) $conta[$x['tipo']] = (int)$x['n'];
-    $st = $auth->prepare('SELECT * FROM anomalie WHERE rilevata_utc >= :da' . ($tipo !== '' ? ' AND tipo = :t' : '') . ' ORDER BY rilevata_utc DESC, id DESC LIMIT ' . (ANOMALIE_RIGHE + 1));
-    $st->bindValue(':da', $da);
-    if ($tipo !== '') $st->bindValue(':t', $tipo);
-    $r = $st->execute();
-    while ($x = $r->fetchArray(SQLITE3_ASSOC)) $righe[] = $x;
-}
-$troppe = count($righe) > ANOMALIE_RIGHE;
-if ($troppe) array_pop($righe);
+extract(anomalie_elenco(get_auth_db(), $tipo, $giorni));
 $db = new SQLite3(EVENTS_DB_PATH, SQLITE3_OPEN_READONLY);
 $db->busyTimeout(5000);
 vista_corretta($db, 'aircraft');

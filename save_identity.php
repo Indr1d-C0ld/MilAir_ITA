@@ -4,9 +4,8 @@ require_once __DIR__ . '/percorsi.php';
 // una foto per un contatto identificato solo parzialmente, senza attendere il ciclo
 // di scraping automatico. Risponde in JSON (chiamato via fetch da index.php).
 require_once __DIR__ . '/auth.php';
+require_once __DIR__ . '/analista_lib.php';
 auth_bootstrap();
-
-$dbPath = EVENTS_DB_PATH;
 
 header('Content-Type: application/json; charset=utf-8');
 
@@ -60,44 +59,8 @@ $modelT = sanitizeCode($_POST['model_t'] ?? '');
 $clearOverride = isset($_POST['clear_override']);
 
 try {
-    $db = new SQLite3($dbPath);
-    $db->enableExceptions(true);
-    $db->busyTimeout(5000);
-    $db->exec("CREATE TABLE IF NOT EXISTS manual_overrides (
-        hex TEXT PRIMARY KEY,
-        reg TEXT,
-        callsign TEXT,
-        model_t TEXT,
-        updated_at TEXT DEFAULT CURRENT_TIMESTAMP
-    )");
-
-    if ($clearOverride) {
-        $stmt = $db->prepare("DELETE FROM manual_overrides WHERE hex = ?");
-        $stmt->bindValue(1, $hexLower);
-        $stmt->execute();
-    } elseif ($reg !== '' || $callsign !== '' || $modelT !== '') {
-        // Un campo vuoto significa "non modificare" (è quanto promette il modale:
-        // "Lascia un campo vuoto per non modificarlo"), quindi si fondono i campi
-        // compilati con la correzione eventualmente già presente. In precedenza un
-        // campo vuoto AZZERAVA quel valore, e un invio con soli file scriveva
-        // comunque una riga — che, col modale precompilato con i dati osservati,
-        // trasformava in "correzione manuale" dati ADS-B mai corretti da nessuno,
-        // congelandoli: 14 correzioni su 16 in produzione erano identiche a dati
-        // già ricevuti, e una mostrava 8 missioni diverse di ae6da3 tutte come
-        // "JOLLY31". Per rimuovere una correzione esiste l'apposito pulsante.
-        $stmt = $db->prepare("INSERT INTO manual_overrides (hex, reg, callsign, model_t, updated_at)
-            VALUES (?, ?, ?, ?, CURRENT_TIMESTAMP)
-            ON CONFLICT(hex) DO UPDATE SET
-                reg      = COALESCE(excluded.reg, manual_overrides.reg),
-                callsign = COALESCE(excluded.callsign, manual_overrides.callsign),
-                model_t  = COALESCE(excluded.model_t, manual_overrides.model_t),
-                updated_at = CURRENT_TIMESTAMP");
-        $stmt->bindValue(1, $hexLower);
-        $stmt->bindValue(2, $reg !== '' ? $reg : null);
-        $stmt->bindValue(3, $callsign !== '' ? $callsign : null);
-        $stmt->bindValue(4, $modelT !== '' ? $modelT : null);
-        $stmt->execute();
-    }
+    if ($clearOverride) correzione_togli(analista_db(), $hexLower);
+    else correzione_imposta(analista_db(), $hexLower, ['reg' => $reg, 'callsign' => $callsign, 'model_t' => $modelT]);
     // Nessun campo compilato e nessuna rimozione: si stanno caricando solo foto,
     // la tabella delle correzioni non va toccata.
 } catch (Exception $e) {

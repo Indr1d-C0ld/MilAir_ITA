@@ -1,5 +1,6 @@
 <?php
 require_once __DIR__ . '/auth.php';
+require_once __DIR__ . '/token_lib.php';
 auth_bootstrap();
 require_role('admin');
 
@@ -83,6 +84,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                 $stmt->bindValue(3, $isActive);
                 $stmt->bindValue(4, $id);
                 $stmt->execute();
+                if (!$isActive) token_revoca_tutte($id);
 
                 if ($newPassword !== '') {
                     if (strlen($newPassword) < PASSWORD_MIN_LENGTH) {

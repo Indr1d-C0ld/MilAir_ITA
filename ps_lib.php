@@ -50,7 +50,11 @@ function ps_file_cache(string $hex): string {
 function ps_sotto_il_limite(): bool {
     $dir = MILAIR_RAM . '/cache/planespotters';
     $ora = gmdate('YmdH');
-    if (random_int(1, 50) === 1) foreach (glob("$dir/.ora-*") ?: [] as $v) if (!str_contains($v, "-$ora")) @unlink($v);
+    if (random_int(1, 50) === 1) {
+        foreach (glob("$dir/.ora-*") ?: [] as $v) if (!str_contains($v, "-$ora")) @unlink($v);
+        // le risposte scadute: prima restavano in RAM fino al riavvio
+        foreach (glob("$dir/*.json") ?: [] as $v) if (time() - (int)@filemtime($v) > PS_DURATA) @unlink($v);
+    }
     // un visitatore da solo non esaurisce le richieste di tutti
     return contatore_sotto("$dir/.ora-$ora-" . chiave_visitatore(), intdiv(PS_MAX_ORA, 2)) && contatore_sotto("$dir/.ora-$ora", PS_MAX_ORA);
 }
@@ -131,4 +135,27 @@ function ps_foto(string $hex, bool $soloCache = false): ?array {
     @mkdir(dirname($file), 0775, true);
     @file_put_contents($file, json_encode(['v' => PS_CACHE, 'quando' => time(), 'dura' => $definitiva ? PS_DURATA : PS_RITENTA_ERRORE, 'foto' => $foto]), LOCK_EX);
     return $foto;
+}
+
+/**
+ * La foto per chi la chiede da fuori (foto_ps.php, api.php): un hex mai visto si cerca presso le
+ * fonti solo se e' un nostro contatto, cosi' nessuno le interroga a piacere con il nostro nome.
+ */
+function ps_foto_contatto(string $hex): ?array {
+    $hex = strtoupper(trim($hex));
+    if (!ps_attivo() || !preg_match('/^[0-9A-F]{6}$/', $hex)) return null;
+    if (!is_file(ps_file_cache($hex))) {
+        try {
+            $db = new SQLite3(EVENTS_DB_PATH, SQLITE3_OPEN_READONLY);
+            $db->busyTimeout(3000);
+            $q = $db->prepare('SELECT 1 FROM aircraft WHERE upper(hex) = :h LIMIT 1');
+            $q->bindValue(':h', $hex, SQLITE3_TEXT);
+            $noto = (bool)$q->execute()->fetchArray();
+            $db->close();
+        } catch (Throwable $e) {
+            return null;
+        }
+        if (!$noto) return null;
+    }
+    return ps_foto($hex);
 }

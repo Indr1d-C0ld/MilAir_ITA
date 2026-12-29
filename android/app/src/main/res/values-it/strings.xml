@@ -1,7 +1,9 @@
 <resources>
     <string name="sc_map">Mappa</string>
-    <string name="sc_table">Oggi</string>
-    <string name="sc_alerts">Alert</string>
-    <string name="channel_alerts">Alert MilAir</string>
-    <string name="channel_alerts_desc">Nuovi alert: watchlist, squawk di emergenza, contatti rari</string>
+    <string name="sc_table">Contatti</string>
+    <string name="sc_alerts">Avvisi</string>
+    <string name="channel_alerts">Avvisi di MilAir</string>
+    <string name="channel_alerts_desc">Nuovi avvisi: watchlist, contatti rari, schemi di volo, comportamenti insoliti</string>
+    <string name="channel_emergency">Squawk d\'emergenza</string>
+    <string name="channel_emergency_desc">7500, 7600 e 7700: suonano anche se gli altri avvisi sono silenziosi</string>
 </resources>

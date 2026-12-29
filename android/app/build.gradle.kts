@@ -3,6 +3,7 @@ import java.util.Properties
 plugins {
   alias(libs.plugins.android.application)
   alias(libs.plugins.compose.compiler)
+  alias(libs.plugins.kotlin.serialization)
 }
 
 // La chiave di rilascio sta fuori dal repository: ~/.android/milair-firma.properties, o il file
@@ -18,8 +19,8 @@ android {
     applicationId = "it.milairita.app"
     minSdk = 29
     targetSdk = 37
-    versionCode = 9
-    versionName = "1.8"
+    versionCode = 10
+    versionName = "2.0"
   }
 
   signingConfigs {
@@ -70,6 +71,7 @@ dependencies {
   implementation(libs.androidx.core.ktx)
   implementation(libs.androidx.lifecycle.runtime.ktx)
   implementation(libs.androidx.lifecycle.runtime.compose)
+  implementation(libs.androidx.lifecycle.viewmodel.compose)
   implementation(libs.androidx.activity.compose)
   implementation(libs.androidx.fragment)
 
@@ -78,11 +80,12 @@ dependencies {
   implementation(libs.androidx.compose.material3)
   debugImplementation(libs.androidx.compose.ui.tooling)
 
-  implementation(libs.androidx.webkit)
+  implementation(libs.okhttp)
+  implementation(libs.kotlinx.serialization.json)
+  implementation(libs.kotlinx.coroutines.android)
   implementation(libs.androidx.browser)
   implementation(libs.androidx.work.runtime)
   implementation(libs.androidx.biometric)
-  implementation(libs.androidx.swiperefreshlayout)
 
   testImplementation(libs.junit)
 }

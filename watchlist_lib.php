@@ -246,6 +246,15 @@ function liste_interesse_opzioni(SQLite3 $db, string $scelta = '', string $prefi
     return $h;
 }
 
+/**
+ * Una voce con queste marche vale anche per un velivolo con un altro hex? Solo se la voce non ha
+ * un hex, o se le marche hanno un prefisso di nazionalita' (lettere e trattino): «041», «3» o
+ * «2702» sono matricole che si ripetono tra forze aeree diverse.
+ */
+function watchlist_marche_uniche(?string $hexVoce, string $reg): bool {
+    return $reg !== '' && (!$hexVoce || preg_match('/^[A-Z0-9]{1,3}-[A-Z0-9]+$/', $reg));
+}
+
 /** Cosa dice la watchlist di un velivolo: le voci per hex o per marche, la curata a mano per prima. */
 function watchlist_voci(SQLite3 $db, string $hex, ?string $reg): array {
     $out = [];
@@ -255,7 +264,10 @@ function watchlist_voci(SQLite3 $db, string $hex, ?string $reg): array {
     $st->bindValue(':h', strtoupper($hex));
     $st->bindValue(':r', strtoupper(trim((string)$reg)));
     $res = $st->execute();
-    while ($res && ($r = $res->fetchArray(SQLITE3_ASSOC))) $out[] = $r;
+    // le stesse regole di watchlist_mappa(): prima la scheda di quattro militari diceva
+    // «Intelligence e ISR» per una matricola uguale a quella di un altro velivolo
+    while ($res && ($r = $res->fetchArray(SQLITE3_ASSOC)))
+        if (strcasecmp((string)$r['hex'], $hex) === 0 || watchlist_marche_uniche($r['hex'], strtoupper(trim((string)$r['reg'])))) $out[] = $r;
     return $out;
 }
 
@@ -308,10 +320,8 @@ function watchlist_mappa(SQLite3 $db): array {
         if ($r['hex']) $out[strtolower($r['hex'])] ??= $voce;
         // Anche per marche, se le ha: un velivolo noto per marche che vola con un altro hex
         // (re-immatricolato, o hex sbagliato nell'elenco) prima restava senza distintivo.
-        // Solo marche con un prefisso di nazionalita' (lettere e trattino): «041» o «3»
-        // sono matricole che si ripetono tra forze aeree diverse.
         $reg = strtoupper(trim((string)$r['reg']));
-        if ($reg !== '' && (!$r['hex'] || preg_match('/^[A-Z0-9]{1,3}-[A-Z0-9]+$/', $reg))) $out['r:' . $reg] ??= $voce;
+        if (watchlist_marche_uniche($r['hex'], $reg)) $out['r:' . $reg] ??= $voce;
     }
     return $out;
 }

@@ -1,7 +1,7 @@
 <?php
 require_once __DIR__ . '/percorsi.php';
 require_once __DIR__ . '/auth.php';
-require_once __DIR__ . '/geo_lib.php';   // vista_corretta()
+require_once __DIR__ . '/elenchi_lib.php';
 auth_bootstrap();
 
 $dbPath = EVENTS_DB_PATH;
@@ -9,25 +9,12 @@ $db = new SQLite3($dbPath, SQLITE3_OPEN_READONLY);
 $db->enableExceptions(true);
 $db->busyTimeout(5000);
 
-// Assicurati che la tabella favorites esista (la crei con toggle_favorite.php o rules.php)
+$search = trim(get_testo('q'));   // prima ?q[]=1 fermava la pagina
+$rarityFilter = get_testo('rarity');
+$sort = get_testo('sort', 'created_at');
+$order = get_testo('order', 'desc') === 'asc' ? 'asc' : 'desc';
 
-$search = trim($_GET['q'] ?? '');
-$rarityFilter = $_GET['rarity'] ?? '';
-$sort = $_GET['sort'] ?? 'created_at';
-$order = ($_GET['order'] ?? 'desc') === 'asc' ? 'asc' : 'desc';
-
-vista_corretta($db, 'aircraft');   // con le correzioni manuali
-$res = $db->query("
-    SELECT f.hex, f.note AS fav_note, f.created_at, a.callsign, a.reg, a.model_t,
-           a.first_seen_utc, a.last_seen_utc, r.rarity
-    FROM favorites f
-    LEFT JOIN aircraft a ON f.hex = a.hex
-    LEFT JOIN rarity_cache r ON f.hex = r.hex
-");
-$rows = [];
-while ($row = $res->fetchArray(SQLITE3_ASSOC)) {
-    $rows[] = $row;
-}
+$rows = preferiti_elenco($db);
 
 $rarities = array_values(array_unique(array_filter(array_column($rows, 'rarity'))));
 sort($rarities);
@@ -63,7 +50,7 @@ usort($rows, function ($a, $b) use ($sort, $order) {
     return $order === 'asc' ? $cmp : -$cmp;
 });
 
-$getParams = array_intersect_key($_GET, array_flip(['q', 'rarity', 'sort', 'order']));
+$getParams = array_intersect_key(array_filter($_GET, 'is_string'), array_flip(['q', 'rarity', 'sort', 'order']));
 
 function favSortLink($columnKey, $label, $currentSort, $currentOrder, $getParams) {
     $newOrder = ($currentSort === $columnKey && $currentOrder === 'asc') ? 'desc' : 'asc';

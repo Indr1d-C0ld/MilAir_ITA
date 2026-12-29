@@ -12,6 +12,8 @@ Il progetto è nato come strumento "per aeroappassionati" (spotting/monitoraggio
 | La tabella: filtri, operatore, silhouette, foto | La scheda del contatto: numeri, tracce, nominativi, attività |
 | [![Il diario di una giornata](docs/diario.jpg)](docs/diario.jpg) | [![La heatmap](docs/heatmap.jpg)](docs/heatmap.jpg) |
 | Il diario: la sintesi di una giornata | La heatmap delle posizioni |
+| [![Le rotte del giorno](docs/diario-rotte.jpg)](docs/diario-rotte.jpg) | [![L'app Android su tablet](android/screenshot-tablet.jpg)](android/) |
+| Il diario: tutte le tracce del giorno su una cartina, gruppo per gruppo | L'app Android, su tablet |
 | [![Copia per IA](docs/copia-per-ia.jpg)](docs/copia-per-ia.jpg) | [![Una bozza controllata](docs/analisi.jpg)](docs/analisi.jpg) |
 | Copia per IA: i dati impaginati per la chat che si preferisce | Analista locale: la bozza, con i punti sospetti evidenziati |
 | [![Gli schemi di volo](docs/schemi.jpg)](docs/schemi.jpg) | [![Le statistiche](docs/statistiche.jpg)](docs/statistiche.jpg) |
@@ -32,7 +34,7 @@ Il progetto è nato come strumento "per aeroappassionati" (spotting/monitoraggio
 - [Come funziona](#come-funziona)
 - [Funzionalità principali](#funzionalità-principali)
 - [Architettura](#architettura)
-- [App Android](#app-android)
+- [App Android](#app-android), con [la sua API](#lapi-dellapp)
 - [Struttura del progetto](#struttura-del-progetto)
 - [Requisiti](#requisiti)
 - [Installazione](#installazione)
@@ -125,7 +127,7 @@ Fino all'ottobre 2026 i contatti passavano da un CSV (`mil.csv`) che `csv_to_db.
 - **Riepiloghi nel canale** ([`canale_riepiloghi.php`](canale_riepiloghi.php), facoltativo, con lo stesso canale): ogni mattina il giorno prima, il lunedì la settimana prima, dai riassunti del Diario. Nelle due lingue: velivoli militari e contatti con il confronto (media dei 7 giorni prima, o la settimana prima), ora di punta o giorno più intenso, operatori, nazioni e modelli, ciò che non si vedeva da 14 giorni, contatti rari, la watchlist per fascia di gravità (un quadratino colorato per fascia: Telegram non ha colori), schemi di volo, emergenze. L'anteprima del link è un'immagine 1200×630 ([`diario_immagine.php`](diario_immagine.php)): a sinistra le rotte del periodo sull'Italia, i militari in ambra e la watchlist nel colore del gruppo, gli schemi di volo; a destra la data, i numeri, le ore (o i giorni) e i gruppi della watchlist. Il link ([`diario_condividi.php`](diario_condividi.php), un percorso senza parametri come quello delle schede) porta al Diario. `--prova` stampa il post, `--di-nuovo` lo rimanda.
 - **Avvisi sul telefono**: ogni alert lascia una riga `ALERT {json}` nel registro di sistema (identificativo `milair-alert`, `journalctl -t milair-alert`), che un bot già presente sul server può inoltrare; in alternativa MilAir li manda da sé a una chat Telegram, compilando [`telegram_secrets.php`](telegram_secrets.php.example). L'avviso porta titolo, dettaglio e i link a mappa e tabella.
 - **Statistiche e heatmap** ([`stats.php`](stats.php), [`heatmap.php`](heatmap.php)) su nazionalità (con bandierine), modelli, frequenza dei contatti, e classifiche (forze aeree/compagnie con logo, callsign, registrazioni). Giorni e ore sono sempre quelli del calendario italiano (Europe/Rome), anche se il database memorizza gli istanti in UTC: il pulsante "Oggi" di tabella, mappa e heatmap copre il giorno di calendario, non le ultime 24 ore.
-- **Diario di bordo** ([`diary.php`](diary.php)): una sintesi giornaliera deterministica dei contatti (per ora, per operatore/nazionalità/modello, mezzi ricorrenti, contatti rari, squawk di emergenza, novità rispetto ai 14 giorni precedenti, più una sezione a parte per i voli d'interesse del giorno, lista per lista, e una per gli schemi di volo riconosciuti; i numeri d'insieme restano quelli del traffico militare). Con [`diary_build.php`](diary_build.php) (cron notturno) la voce di ieri viene calcolata e **pubblicata automaticamente**; senza cron resta calcolabile e pubblicabile a mano dall'admin. Pubblica in lettura solo per i giorni effettivamente pubblicati, 60 per pagina. Rigenerare un giorno chiuso non cambia i suoi contatti rari: restano quelli giudicati allora. Supporta opzionalmente una sintesi narrativa generata da un assistente IA in esecuzione su un server [Ollama](https://ollama.com) nella propria rete locale ([`ai_lib.php`](ai_lib.php), mai un servizio cloud, sempre un passo manuale): la bozza generata va riletta prima di pubblicarla, e la pagina avvisa che il testo viene da un modello.
+- **Diario di bordo** ([`diary.php`](diary.php)): una sintesi giornaliera deterministica dei contatti (per ora, per operatore/nazionalità/modello, mezzi ricorrenti, contatti rari, squawk di emergenza, novità rispetto ai 14 giorni precedenti, più una sezione a parte per i voli d'interesse del giorno, lista per lista, e una per gli schemi di volo riconosciuti; i numeri d'insieme restano quelli del traffico militare). Con [`diary_build.php`](diary_build.php) (cron notturno) la voce di ieri viene calcolata e **pubblicata automaticamente**; senza cron resta calcolabile e pubblicabile a mano dall'admin. Pubblica in lettura solo per i giorni effettivamente pubblicati, 60 per pagina. Ogni giorno ha la cartina **«Le rotte del giorno»**: tutte le tracce insieme, i militari in ambra e ogni gruppo della watchlist nel suo colore, da accendere e spegnere; toccando una traccia si legge di chi è e si apre la scheda. È la stessa cartina del riepilogo nel canale Telegram. Dove i dati mancano per più di venti minuti la linea si interrompe, e un contatto di cui c'è solo la posizione resta un punto: nessun tratto è inventato. Rigenerare un giorno chiuso non cambia i suoi contatti rari: restano quelli giudicati allora. Supporta opzionalmente una sintesi narrativa generata da un assistente IA in esecuzione su un server [Ollama](https://ollama.com) nella propria rete locale ([`ai_lib.php`](ai_lib.php), mai un servizio cloud, sempre un passo manuale): la bozza generata va riletta prima di pubblicarla, e la pagina avvisa che il testo viene da un modello.
 - **Copia per IA** ([`ia_lib.php`](ia_lib.php), [`ia_copia.js`](ia_copia.js)): su scheda, Diario, schemi, campo osservato e anomalie un pulsante impagina i dati della pagina in un testo pronto da incollare in ChatGPT, Claude, Gemini o Grok. **I numeri li calcola MilAir, il modello li racconta**: picchi, quote e durate stanno già nei «Fatti calcolati», perché è lì che i modelli sbagliano; seguono le tabelle, i limiti dei dati, la domanda (pronta o scritta a mano) e le regole contro le invenzioni. Il testo passa solo dagli appunti: nell'indirizzo del servizio non finisce niente. Watchlist, note, anomalie e stazione restano fuori finché non le si aggiunge, il testo dice che cosa manca, e chi non ha un accesso non le può chiedere.
 - **Analista locale** ([`analisi.php`](analisi.php), [`ia_coda.php`](ia_coda.php), [`analista/`](analista/), facoltativo, da collaboratore in su): «Analizza in casa» mette lo stesso testo in coda, e un computer della propria rete con [Ollama](https://ollama.com) lo ritira **via SSH**, lo fa scrivere al modello e riconsegna una bozza. Nessuna porta si apre e il server non deve sapere dove sta quel computer: se è spento, i lavori aspettano. Un **controllo automatico** confronta la bozza con i dati ed evidenzia in rosso codici, sigle e orari che non ci sono, in giallo i numeri senza riscontro, i valori veri presi dalla riga di un altro velivolo o di un altro volo e le parole che interpretano invece di riferire; il modello ha un'occasione per correggersi, poi legge una persona. Solo l'amministratore approva, e la sintesi di una giornata può passare nel Diario. Il controllo non capisce il testo: per questo resta sempre una bozza.
 - **Due lingue**: le pagine pubbliche (tabella, mappa, heatmap, statistiche, diario, preferiti, scheda del contatto, richieste, accesso) si leggono in italiano o in inglese. Si sceglie con il pulsante **IT / EN** in testata, che ricorda la scelta in un cookie di sola preferenza; senza scelta decide la lingua del browser. La lingua non viaggia negli indirizzi, quindi i collegamenti restano gli stessi. Restano in italiano le pagine riservate, gli alert e ciò che scrivono gli analisti (note, regole, sintesi del diario). Vedi [Tradurre](#tradurre).
@@ -136,9 +138,18 @@ Fino all'ottobre 2026 i contatti passavano da un CSV (`mil.csv`) che `csv_to_db.
 
 ## App Android
 
-Nella cartella [`android/`](android/) c'è un'app per telefono e tablet Android, con l'APK pronto ([`MilAir_ITA-Android-1.8.apk`](android/MilAir_ITA-Android-1.8.apk)) e i **sorgenti** (Kotlin, Jetpack Compose). Usa le pagine di un'installazione esistente e aggiunge navigazione nativa, doppio pannello tabella + mappa sui tablet, mappa a tutto riquadro, notifiche degli alert in background, ricerca rapida (un hex completo apre la scheda del contatto), modalità monitor e interfaccia in italiano o in inglese. Dettagli, installazione e compilazione nel [README dell'app](android/README.md).
+Nella cartella [`android/`](android/) c'è un'app per telefono e tablet Android, con l'APK pronto ([`MilAir_ITA-Android-2.0.apk`](android/MilAir_ITA-Android-2.0.apk)) e i **sorgenti** (Kotlin, Jetpack Compose). Dalla 2.0 è **tutta nativa**: niente pagine del sito dentro una finestra, ma schermate proprie, che leggono i dati da [`api.php`](api.php). Mappa con posizioni vive e tracce, elenco dei contatti con ricerca e filtri, scheda, avvisi con notifiche in background, Diario con le rotte del giorno, schemi di volo, statistiche, basi, interferenze GPS; i collaboratori scrivono note, preferiti e correzioni. Due riquadri sui tablet, copia dei dati per quando manca la rete, blocco con impronta, italiano e inglese. Dettagli, installazione e compilazione nel [README dell'app](android/README.md).
 
-<p><img src="docs/app-mappa.jpg" alt="La mappa nell'app Android" width="280"> &nbsp; <img src="docs/app-scheda.jpg" alt="La scheda del contatto nell'app Android" width="280"></p>
+<p><img src="docs/app-mappa.jpg" alt="La mappa nell'app Android, con un volo scelto e la sua traccia" width="260"> &nbsp; <img src="docs/app-scheda.jpg" alt="La scheda del contatto nell'app Android" width="260"> &nbsp; <img src="docs/app-rotte.jpg" alt="Le rotte di un giorno del Diario nell'app Android" width="260"></p>
+
+### L'API dell'app
+
+`api.php?r=RISORSA` risponde in JSON, con la stessa logica delle pagine (le librerie `*_lib.php`): una regola sta scritta in un posto solo. Non è un'API pubblica documentata per terzi: segue l'app, e può cambiare con lei.
+
+- Ogni richiesta porta l'intestazione `X-MilAir-App` con la versione: un altro sito non può farla partire dal browser di chi visita, e i cookie del sito non contano.
+- Chi ha un account entra con nome e password e riceve una **chiave per dispositivo** (`X-MilAir-Token`), 256 bit casuali. Il server ne conserva solo l'impronta SHA-256. La chiave cade dopo 90 giorni senza uso, dopo un anno, al cambio di password, se l'utente è disattivato o se la si revoca dall'app.
+- Gli accessi passano dagli stessi limiti della pagina di login; le letture ne hanno uno per visitatore, al minuto.
+- Le scritture vogliono il metodo POST e il ruolo di collaboratore; un avviso, un giorno ritirato del Diario o la stazione che non si possono vedere rispondono 404, come sul sito.
 
 ## Architettura
 
@@ -154,6 +165,7 @@ Nella cartella [`android/`](android/) c'è un'app per telefono e tablet Android,
                                           └──▶ alert_scan.php    (→ auth.db)
 
           index.php / map.php / stats.php / heatmap.php / diary.php  (letture)
+          api.php (JSON, per l'app Android) ─── stesse librerie *_lib.php
           auth.php → auth.db (utenti, tentativi di login, alert, richieste)
 ```
 
@@ -162,7 +174,7 @@ Quattro database SQLite, ciascuno con una responsabilità precisa:
 | Database | Contenuto |
 |---|---|
 | `events.db` | Contatti radar storicizzati, regole, preferiti, note, cache rarità, filtri geografici, NOTAM, diario |
-| `auth.db` | Utenti, tentativi di login, alert, anomalie, richieste di accesso |
+| `auth.db` | Utenti, tentativi di login, alert, anomalie, richieste di accesso, impronte delle chiavi dell'app |
 | `tracce.db` | Tracce fitte dei voli finiti: una riga compressa per volo (lo scrive solo il logger, al massimo una volta l'ora); tabella `voli` con partenza e arrivo, che resta anche quando la traccia scade; tabella `gps` con i conteggi per ora e cella (90 giorni, sempre se ci sono aerei degradati) |
 | `canale_telegram.db` | Stato del canale Telegram facoltativo: post, riepiloghi e schede del campo pubblicati, tentativi |
 
@@ -192,7 +204,10 @@ La colonna **Foto reale** non conserva copie di fotografie altrui: le foto arriv
 ├── canale_telegram.php                                      → (cron, facoltativo) post automatici in un canale Telegram
 ├── canale_campo_lib.php                                    → le schede del campo osservato nel canale
 ├── canale_riepiloghi.php, canale_lib.php                   → (cron, facoltativo) riepiloghi del giorno e della settimana nel canale; parti comuni
-├── riepilogo_lib.php, diario_immagine.php, diario_condividi.php → dati, immagine 1200×630 e link con anteprima dei riepiloghi
+├── riepilogo_lib.php, diario_immagine.php, diario_condividi.php → dati, rotte del giorno, immagine 1200×630 e link con anteprima dei riepiloghi
+├── api.php, token_lib.php                                   → i dati in JSON per l'app Android e le chiavi dei suoi dispositivi
+├── scheda_lib.php, stats_lib.php, mappa_lib.php,
+│   elenchi_lib.php, osservazione_lib.php, analista_lib.php  → i dati delle pagine omonime senza HTML, in comune fra sito e app
 ├── immagine_lib.php                                         → caratteri, tile Esri e proiezione delle immagini 1200×630
 ├── geo_lib.php                                              → nazionalità, operatore e pattern matching (definizioni canoniche, usate da tutte le pagine)
 ├── ps_lib.php, foto_ps.php                                  → foto reali da Planespotters.net e Airport-Data.com: solo il JSON delle API in RAM per 24 ore, le immagini le carica il browser
@@ -222,7 +237,7 @@ La colonna **Foto reale** non conserva copie di fotografie altrui: le foto arriv
 │   planespotters_secrets.php.example                        → template chiavi API (copiare senza ".example")
 ├── crontab.txt, milair-logger.service, milair-tmpfiles.conf,
 │   run-milair.mount, fix_permissions.sh                    → esempi di configurazione per il deploy
-├── tests/                                                   → test del logger (test_logger.py) e delle pagine (test_php.php)
+├── tests/                                                   → test del logger (test_logger.py), delle pagine e dell'API (test_php.php)
 ├── vendor/                                                  → Chart.js, servito dal sito (niente CDN)
 ├── NOTICE.md                                                → componenti di terzi, fonti e licenze
 ├── mappa_ui.js                                              → barra richiudibile dei controlli di mappa e heatmap
@@ -393,14 +408,14 @@ php tests/test_php.php                       # le pagine: servono sqlite3, gd, c
 php controlla_traduzioni.php                 # le frasi italiane e inglesi
 ```
 
-I test del logger usano solo funzioni pure e un database temporaneo. Quelli dell'analista locale girano senza SSH e senza Ollama. Quelli delle pagine creano un'installazione vuota in una cartella temporanea, avviano il server di prova di PHP su `127.0.0.1` e chiamano le pagine vere (parametri malformati, permessi, limiti, correzioni, avvisi). Niente dati reali e nessun servizio esterno.
+I test del logger usano solo funzioni pure e un database temporaneo. Quelli dell'analista locale girano senza SSH e senza Ollama. Quelli delle pagine creano un'installazione vuota in una cartella temporanea, avviano il server di prova di PHP su `127.0.0.1` e chiamano le pagine vere e l'API dell'app (parametri malformati, permessi, chiavi, limiti, correzioni, avvisi, rotte del giorno). L'app ha i suoi: `cd android && ./gradlew testDebugUnitTest`. Niente dati reali e nessun servizio esterno.
 
 ## Contribuire
 
 Pull request e segnalazioni di bug sono benvenute. Alcune aree in cui contribuire è particolarmente utile:
 - supporto a Nginx (in alternativa alle regole `.htaccess` per Apache)
 - containerizzazione (Docker/docker-compose)
-- altri test automatici (oggi coprono il logger; mancano quelli delle pagine PHP)
+- altri test automatici: il giro completo del logger (`ciclo()`) e le schermate dell'app
 - altre lingue oltre a italiano e inglese, e la traduzione delle pagine riservate
 - taratura delle soglie degli schemi di volo (costanti `SCHEMA_*` in `flight_mil_ita.py`) su traffico reale
 

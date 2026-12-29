@@ -345,12 +345,12 @@ table a:hover, p a:hover {
 }
 
 /* ---------- Canvas dei grafici (stats) ---------- */
-/* :not(.leaflet-layer) esclude i canvas gestiti internamente da Leaflet (es.
-   il layer heatmap di heatmap.php) — Leaflet calcola dimensioni/posizione di
+/* I due :not escludono i canvas gestiti internamente da Leaflet (il layer
+   heatmap di heatmap.php, le tracce del Diario) — Leaflet calcola dimensioni/posizione di
    quei canvas in pixel via JS, e queste regole (pensate per i grafici
    Chart.js) li romperebbero: sfondo bianco che nasconde la mappa sottostante,
    padding/margin che disallineano il posizionamento assoluto calcolato da Leaflet. */
-canvas:not(.leaflet-layer) {
+canvas:not(.leaflet-layer):not(.leaflet-zoom-animated) {
   background: white;
   border-radius: 8px;
   box-shadow: 0 2px 8px rgba(0,0,0,0.05);
@@ -468,9 +468,9 @@ body.heatmap-page {
   /* I canvas dei grafici (Chart.js) hanno larghezza fissata via attributo
      HTML width/height: senza questa regola non si restringono sotto la loro
      dimensione nativa e forzano il browser mobile ad allargare il viewport.
-     :not(.leaflet-layer) esclude i canvas gestiti da Leaflet (es. l'heatmap),
+     I due :not escludono i canvas gestiti da Leaflet (heatmap, Diario),
      le cui dimensioni sono calcolate in pixel via JS — vedi nota sopra. */
-  canvas:not(.leaflet-layer) {
+  canvas:not(.leaflet-layer):not(.leaflet-zoom-animated) {
     width: 100% !important;
     height: auto !important;
   }

@@ -20,23 +20,7 @@ if ($_SERVER['REQUEST_METHOD'] !== 'GET' || !preg_match('/^[0-9A-F]{6}$/', $hex)
     exit;
 }
 
-$foto = ps_foto($hex, true);
-if ($foto === null && ps_attivo() && !is_file(ps_file_cache($hex))) {
-    // Mai vista: si chiede a Planespotters solo se l'hex e' un nostro contatto
-    try {
-        $db = new SQLite3(EVENTS_DB_PATH, SQLITE3_OPEN_READONLY);
-        $db->busyTimeout(3000);
-        $q = $db->prepare('SELECT 1 FROM aircraft WHERE upper(hex) = :h LIMIT 1');
-        $q->bindValue(':h', $hex, SQLITE3_TEXT);
-        $noto = (bool)$q->execute()->fetchArray();
-        $db->close();
-    } catch (Throwable $e) {
-        $noto = false;
-    }
-    if ($noto) $foto = ps_foto($hex);
-} elseif ($foto === null) {
-    $foto = ps_foto($hex);   // in cache ma scaduta, o spento: decide ps_foto()
-}
+$foto = ps_foto_contatto($hex);
 
 header('Cache-Control: private, max-age=3600');
 echo json_encode(['foto' => $foto], JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE);

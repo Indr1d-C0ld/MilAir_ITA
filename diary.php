@@ -143,6 +143,28 @@ if ($detail) {
     }
 }
 
+// La cartina del giorno la chiede la pagina, a parte: il testo non deve aspettarla
+if ($detail && get_testo('cartina') === '1') {
+    require_once __DIR__ . '/riepilogo_lib.php';
+    header('Content-Type: application/json; charset=utf-8');
+    if (!$row) { http_response_code(404); header('Cache-Control: no-store'); exit('{}'); }
+    // l'indirizzo porta la lingua (`l`): i nomi delle liste la seguono, e il browser riusa la risposta
+    header('Cache-Control: private, max-age=' . ($day < diary_today() ? 600 : 30));
+    try {
+        $c = riepilogo_cartina($db, $day);
+        $c['liste'] = (object)[];
+        foreach (array_unique(array_filter(array_merge(array_column($c['voli'], 'lista'), array_column($c['punti'], 'lista')))) as $l) {
+            $c['liste']->$l = watchlist_stile($stiliListe, $l) + ['nome' => watchlist_etichetta($l)];
+        }
+        exit(json_encode($c, JSON_INVALID_UTF8_SUBSTITUTE | JSON_UNESCAPED_SLASHES));
+    } catch (Throwable $e) {
+        error_log('diary.php cartina: ' . $e->getMessage());
+        http_response_code(500);
+        header('Cache-Control: no-store');
+        exit('{}');
+    }
+}
+
 $pagina = max(1, (int)get_testo('p', '1'));
 $list = $detail ? [] : diary_recent($db, !$is_admin, DIARY_LIST_MAX + 1, ($pagina - 1) * DIARY_LIST_MAX);
 $altre = count($list) > DIARY_LIST_MAX;
@@ -170,8 +192,14 @@ $page_title = $detail ? (t('Diario') . ' · ' . d_day_it($day)) : t('Diario di b
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1">
     <title><?= d_h($page_title) ?> — MILAIR ITA</title>
-    <link rel="stylesheet" href="style.css">
+    <?php if ($row): ?><link rel="stylesheet" href="leaflet/leaflet.css">
+    <script src="leaflet/leaflet.js"></script><?php endif; ?>
+    <link rel="stylesheet" href="style.css?v=<?= (int)@filemtime(__DIR__ . '/style.css') ?>">
     <style>
+        #cartinaGiorno { height: 520px; border-radius: 6px; margin: 8px 0; }
+        .cartina-filtri { display: flex; flex-wrap: wrap; gap: 6px 16px; align-items: center; font-size: 13px; }
+        .cartina-filtri i { display: inline-block; width: 14px; height: 3px; border-radius: 2px; margin: 0 5px 0 2px; vertical-align: 3px; }
+        @media (max-width: 700px) { #cartinaGiorno { height: 380px; } }
         .stats-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(300px, 1fr)); gap: 16px; align-items: start; margin-bottom: 30px; }
         .stats-card { border: 1px solid #dee2e6; border-radius: 8px; padding: 12px 14px; overflow-x: auto; background: #fff; }
         .stats-card h2 { margin: 0 0 8px; font-size: 1rem; }
@@ -375,6 +403,69 @@ $page_title = $detail ? (t('Diario') . ' · ' . d_day_it($day)) : t('Diario di b
         <?php endif; ?>
     </div>
 
+    <div class="stats-card" style="margin-bottom:20px">
+        <h2><?= t('Le rotte del giorno') ?></h2>
+        <div class="cartina-filtri" id="cartinaFiltri"></div>
+        <div id="cartinaGiorno"></div>
+        <p class="muted" id="cartinaNota" role="status"><?= t('Carico le tracce…') ?></p>
+    </div>
+    <script>
+    (async () => {
+        const nota = document.getElementById('cartinaNota'), filtri = document.getElementById('cartinaFiltri');
+        const T = <?= json_encode(['mil' => t('Militari'), 'schemi' => t('Schemi di volo'), 'punti' => t('Contatti senza traccia'), 'voli' => t('%s voli militari, %s della watchlist'),
+            'soli' => t('Di questo giorno l\'archivio ha solo le posizioni dei contatti, una ogni tanto: sono punti e non si uniscono con una linea.'),
+            'tocca' => t('Tocca una traccia per sapere di chi è.'), 'errore' => t('La cartina non si è caricata: ricarica la pagina.'), 'vuota' => t('Nessuna posizione per questo giorno.'), 'scheda' => t('Apri la scheda')], JSON_HEX_TAG | JSON_HEX_AMP) ?>;
+        const LOCALE = '<?= milair_en() ? 'en-GB' : 'it-IT' ?>', AMBRA = '#f2a33a';
+        const mappa = L.map('cartinaGiorno', {renderer: L.canvas({tolerance: 6}), zoomSnap: .5}).fitBounds([[36.3, 6.2], [47.2, 19]]);
+        L.tileLayer('https://server.arcgisonline.com/ArcGIS/rest/services/Canvas/World_Dark_Gray_Base/MapServer/tile/{z}/{y}/{x}', {maxZoom: 16, attribution: 'Tiles © Esri — Esri, HERE, Garmin, © OpenStreetMap contributors'}).addTo(mappa);
+        L.tileLayer('https://server.arcgisonline.com/ArcGIS/rest/services/Canvas/World_Dark_Gray_Reference/MapServer/tile/{z}/{y}/{x}', {maxZoom: 16}).addTo(mappa);
+        let d;
+        try {
+            const r = await fetch('diary.php?day=<?= d_h($day) ?>&cartina=1&l=<?= milair_lingua() ?>');
+            if (!r.ok) throw r.status;
+            d = await r.json();
+        } catch (e) { nota.textContent = T.errore; return; }
+        const STILI = d.liste, nomeLista = l => (STILI[l] || {}).nome || l;
+        const colore = l => l === null ? AMBRA : (/^#[0-9a-f]{3,8}$/i.test((STILI[l] || {}).colore) ? STILI[l].colore : '#5cc8ff');
+        const ora = t => new Date(t * 1000).toLocaleTimeString(LOCALE, {hour: '2-digit', minute: '2-digit', timeZone: 'Europe/Rome'});
+        // I testi arrivano dai transponder: si montano come testo, mai come HTML
+        const cartellino = (x, quando) => {
+            const div = document.createElement('div'), b = document.createElement('b'), a = document.createElement('a');
+            b.textContent = x.cs || x.hex.toUpperCase();
+            a.href = 'scheda.php?hex=' + encodeURIComponent(x.hex); a.textContent = T.scheda;
+            div.append(b, document.createElement('br'), [x.modello, x.lista && nomeLista(x.lista), quando].filter(Boolean).join(' · '), document.createElement('br'), a);
+            return div;
+        };
+        const strati = {};
+        const strato = (k, nome, col) => strati[k] ??= {nome, col, gruppo: L.layerGroup().addTo(mappa), n: 0};
+        for (const s of d.schemi) { const g = strato('schemi', T.schemi, '#5cc8ff'); g.n++; L.circle([s.lat, s.lon], {radius: Math.max(2, s.raggio_nm) * 1852, color: '#5cc8ff', weight: 1.2, opacity: .7, fillOpacity: .05, interactive: false}).addTo(g.gruppo); }
+        const fascia = v => v.lista === null ? 0 : ((STILI[v.lista] || {}).fascia || 1);
+        // prima i militari, poi le liste dalla fascia più bassa: la più grave sta sopra
+        for (const v of [...d.voli].sort((a, b) => fascia(a) - fascia(b))) {
+            const g = v.lista === null ? strato('mil', T.mil, AMBRA) : strato('l:' + v.lista, nomeLista(v.lista), colore(v.lista));
+            g.n++;
+            const spesso = v.lista === null ? 1.6 : 2.6, tenue = v.lista === null ? .55 : .9;
+            const linea = L.polyline(v.tratti, {color: colore(v.lista), weight: spesso, opacity: tenue}).addTo(g.gruppo);
+            linea.bindPopup(() => cartellino(v, ora(v.inizio) + '–' + ora(v.fine)));
+            linea.on('popupopen mouseover', () => linea.setStyle({weight: spesso + 2, opacity: 1})).on('popupclose mouseout', () => { if (!linea.isPopupOpen()) linea.setStyle({weight: spesso, opacity: tenue}); });
+        }
+        for (const p of d.punti) {
+            const g = strato('punti', T.punti, '#9aa9b7'); g.n++;
+            L.circleMarker([p.lat, p.lon], {radius: 3, color: colore(p.lista), weight: 1, fillOpacity: .7}).bindPopup(() => cartellino(p, ora(p.t))).addTo(g.gruppo);
+        }
+        for (const [k, s] of Object.entries(strati)) {
+            const e = document.createElement('label'), c = document.createElement('input'), i = document.createElement('i');
+            c.type = 'checkbox'; c.checked = true; i.style.background = s.col;
+            c.onchange = () => c.checked ? s.gruppo.addTo(mappa) : s.gruppo.remove();
+            e.append(c, i, s.nome + ' ' + s.n);
+            filtri.append(e);
+        }
+        const mil = d.voli.filter(v => v.lista === null).length;
+        const n = x => x.toLocaleString(LOCALE);
+        nota.textContent = d.voli.length ? T.voli.replace('%s', n(mil)).replace('%s', n(d.voli.length - mil)) + '. ' + T.tocca : (d.punti.length ? T.soli : T.vuota);
+    })();
+    </script>
+
     <?php
     // Voli d'interesse e schemi di volo: fuori dai numeri militari qui sopra, e
     // mostrati anche in un giorno senza contatti militari. Assenti nei digest
@@ -519,7 +610,7 @@ $page_title = $detail ? (t('Diario') . ' · ' . d_day_it($day)) : t('Diario di b
                     <td><?= d_h($r['callsign'] ?? '') ?></td>
                     <td><?= d_h($r['model_t'] ?? '') ?></td>
                     <td><?= getFlagHtml($r['country'] ?? '') ?></td>
-                    <td class="rarity-<?= d_h($r['rarity']) ?>"><?= d_h($r['rarity']) ?></td>
+                    <td class="rarity-<?= d_h($r['rarity'] ?? '') ?>"><?= d_h($r['rarity'] ?? '') ?></td>
                 </tr>
                 <?php endforeach; ?>
             </table>

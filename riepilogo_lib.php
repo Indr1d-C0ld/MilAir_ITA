@@ -138,34 +138,106 @@ function riepilogo_titolo_periodo(array $r): string {
          . riepilogo_data($r['al'], 'd MMMM y');
 }
 
+const RIEPILOGO_BUCO = 1200;                // oltre 20 minuti senza posizioni non si unisce: niente linea inventata
+const RIEPILOGO_KT_MAX = 1500;              // un salto piu' veloce di cosi' e' un punto sbagliato
+const RIEPILOGO_VICINO = 900;               // un contatto entro un quarto d'ora da un volo e' quel volo
+
+/** I limiti del periodo in secondi: [dalla mezzanotte italiana di $dal, alla mezzanotte dopo $al]. */
+function riepilogo_limiti(string $dal, string $al): array {
+    $s = fn(string $utc) => (int)strtotime(str_replace(' UTC', '', $utc) . ' UTC');
+    return [$s(diary_day_bounds_utc($dal)[0]), $s(diary_day_bounds_utc($al)[1])];
+}
+
+/** Una traccia [[t, lat, lon, ...], ...] nei suoi tratti continui [[[lat, lon], ...], ...], dentro il periodo. */
+function riepilogo_tratti(array $p, int $ta, int $tb): array {
+    $tratti = [];
+    $prima = null;
+    foreach ($p as $x) {
+        if (!is_array($x) || count($x) < 3 || !is_numeric($x[1]) || !is_numeric($x[2]) || $x[0] < $ta || $x[0] >= $tb) continue;
+        $qui = [round((float)$x[1], 3), round((float)$x[2], 3)];          // 100 metri: su una cartina dell'Italia bastano
+        if ($prima) {
+            $dt = $x[0] - $prima[0];
+            $nm = 60 * hypot($qui[0] - $prima[1], ($qui[1] - $prima[2]) * cos(deg2rad($qui[0])));
+        }
+        if (!$prima || $dt > RIEPILOGO_BUCO || $nm > RIEPILOGO_KT_MAX * max($dt, 20) / 3600) $tratti[] = [];
+        elseif (end($tratti[count($tratti) - 1]) === $qui) { $prima[0] = $x[0]; continue; }      // fermo
+        $tratti[count($tratti) - 1][] = $qui;
+        $prima = [$x[0], ...$qui];
+    }
+    return $tratti;
+}
+
 /**
- * Le rotte del periodo dalle tracce fitte (tracce.db, una riga per volo finito, piu'
- * i voli in corso in RAM): [[lista d'interesse o null, [[lat, lon], ...]], ...].
- * tracce.db tiene circa una settimana: per un periodo piu' vecchio ne mancano.
+ * I voli del periodo dalle tracce fitte: quelli finiti (tracce.db, che tiene un anno) e
+ * quelli in RAM, in corso o non ancora scaricati. Una voce per volo, con la lista
+ * d'interesse (null per un militare) e i suoi tratti. La stessa fonte per l'immagine del
+ * canale, per la cartina del Diario e per l'app.
  */
-function riepilogo_tracce(string $dal, string $al): array {
-    [$a] = diary_day_bounds_utc($dal);
-    [, $b] = diary_day_bounds_utc($al);
-    $ta = strtotime(str_replace(' UTC', '', $a) . ' UTC');
-    $tb = strtotime(str_replace(' UTC', '', $b) . ' UTC');
+function riepilogo_voli(string $dal, string $al): array {
+    [$ta, $tb] = riepilogo_limiti($dal, $al);
     $out = [];
+    $metti = function (string $hex, $p, ?string $lista, ?string $cs = null) use (&$out, $ta, $tb) {
+        if (!is_array($p) || !$p) return;
+        $tratti = riepilogo_tratti($p, $ta, $tb);
+        if (array_sum(array_map('count', $tratti)) < 2) return;
+        $out[$hex . ' ' . (int)$p[0][0]] = ['hex' => $hex, 'cs' => $cs, 'inizio' => (int)$p[0][0], 'fine' => (int)end($p)[0], 'lista' => $lista ?: null, 'tratti' => $tratti];
+    };
     if (is_file(TRACKS_DB_PATH)) {
         $t = new SQLite3(TRACKS_DB_PATH, SQLITE3_OPEN_READONLY);
         $t->busyTimeout(5000);
-        $st = $t->prepare('SELECT interest, dati FROM tracce WHERE fine >= :a AND inizio < :b');
+        $st = $t->prepare('SELECT hex, interest, dati FROM tracce WHERE fine >= :a AND inizio < :b ORDER BY inizio');
         $st->bindValue(':a', $ta, SQLITE3_INTEGER);
         $st->bindValue(':b', $tb, SQLITE3_INTEGER);
         $r = $st->execute();
-        while ($row = $r->fetchArray(SQLITE3_ASSOC)) {
-            $p = json_decode((string)@gzuncompress($row['dati']), true);
-            if (!is_array($p)) continue;
-            $punti = [];
-            foreach ($p as $x) if (is_array($x) && count($x) >= 3 && $x[0] >= $ta && $x[0] < $tb) $punti[] = [(float)$x[1], (float)$x[2]];
-            if (count($punti) > 1) $out[] = [$row['interest'] ?: null, $punti];
-        }
+        while ($row = $r->fetchArray(SQLITE3_ASSOC)) $metti($row['hex'], json_decode((string)@gzuncompress($row['dati']), true), $row['interest']);
         $t->close();
     }
-    return $out;
+    $vive = $tb > time() - 86400 && is_file(TRACCE_VIVE_PATH) ? json_decode((string)@file_get_contents(TRACCE_VIVE_PATH), true) : null;
+    if (is_array($vive)) {
+        foreach ($vive['chiuse'] ?? [] as $c) $metti((string)($c['hex'] ?? ''), $c['p'] ?? null, $c['int'] ?? null, $c['cs'] ?? null);
+        foreach ($vive['voli'] ?? [] as $hex => $c) $metti((string)$hex, $c['p'] ?? null, $c['int'] ?? null, $c['cs'] ?? null);
+    }
+    return array_values($out);
+}
+
+/**
+ * La cartina di un giorno del Diario: tutti i voli con il nome, i contatti di cui c'e' solo
+ * la posizione registrata, gli schemi. Dove le tracce fitte non ci sono (giorni prima che si
+ * registrassero, o piu' vecchi di un anno) restano i contatti, che non si uniscono con una linea.
+ */
+function riepilogo_cartina(SQLite3 $db, string $giorno): array {
+    [$ta, $tb] = riepilogo_limiti($giorno, $giorno);
+    $contatti = [];
+    // una connessione sua: quella della pagina puo' avere gia' la vista ristretta ai soli militari
+    $tutti = riepilogo_db();
+    vista_corretta($tutti, 'events');
+    $st = $tutti->prepare('SELECT first_seen_utc, hex, callsign, reg, model_t, lat, lon, interest FROM events
+                        WHERE first_seen_utc >= :a AND first_seen_utc < :b AND lat IS NOT NULL AND lon IS NOT NULL ORDER BY first_seen_utc');
+    [$a, $b] = diary_day_bounds_utc($giorno);
+    $st->bindValue(':a', $a);
+    $st->bindValue(':b', $b);
+    $r = $st->execute();
+    while ($x = $r->fetchArray(SQLITE3_ASSOC)) $contatti[$x['hex']][] = $x + ['t' => (int)strtotime(str_replace(' UTC', '', $x['first_seen_utc']) . ' UTC'), 'visto' => false];
+    $voli = [];
+    foreach (riepilogo_voli($giorno, $giorno) as $v) {
+        // nominativo e modello dal contatto registrato durante quel volo: un indirizzo condiviso ne ha uno per velivolo
+        $suo = null;
+        foreach ($contatti[$v['hex']] ?? [] as $i => $c) {
+            if ($c['t'] < $v['inizio'] - RIEPILOGO_VICINO || $c['t'] > $v['fine'] + RIEPILOGO_VICINO) continue;
+            $contatti[$v['hex']][$i]['visto'] = true;
+            if (!$suo || !trim((string)$suo['callsign'])) $suo = $c;
+        }
+        $suo ??= hex_condiviso($v['hex']) ? null : ($contatti[$v['hex']][0] ?? null);
+        $voli[] = ['hex' => $v['hex'], 'cs' => $v['cs'] ?: (trim((string)($suo['callsign'] ?? '')) ?: (trim((string)($suo['reg'] ?? '')) ?: null)),
+                   'modello' => trim((string)($suo['model_t'] ?? '')) ?: null, 'lista' => $v['lista'], 'inizio' => max($ta, $v['inizio']), 'fine' => min($tb, $v['fine']), 'tratti' => $v['tratti']];
+    }
+    $punti = [];
+    foreach ($contatti as $hex => $cc) foreach ($cc as $c) {
+        if ($c['visto']) continue;
+        $punti[] = ['hex' => (string)$hex, 'cs' => trim((string)$c['callsign']) ?: (trim((string)$c['reg']) ?: null), 'modello' => trim((string)$c['model_t']) ?: null, 'lista' => $c['interest'] ?: null,
+                    't' => $c['t'], 'lat' => round((float)$c['lat'], 3), 'lon' => round((float)$c['lon'], 3)];
+    }
+    return ['voli' => $voli, 'punti' => $punti, 'schemi' => array_map(fn($s) => ['tipo' => $s['tipo'], 'lat' => (float)$s['lat'], 'lon' => (float)$s['lon'], 'raggio_nm' => (float)$s['raggio_nm']], riepilogo_schemi($db, $giorno, $giorno))];
 }
 
 /** Gli schemi di volo del periodo con il centro: [[tipo, lat, lon, raggio_nm], ...]. */

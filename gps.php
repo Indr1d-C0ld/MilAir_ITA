@@ -3,34 +3,17 @@
 // riempita dal logger: conteggi per ora e per cella di un grado). Sola lettura e pubblica.
 require_once __DIR__ . '/percorsi.php';
 require_once __DIR__ . '/auth.php';
+require_once __DIR__ . '/elenchi_lib.php';
 auth_bootstrap();
 
-const GPS_PERIODI = [1, 7, 30, 90];      // giorni
-const GPS_MIN = 2;                       // aerei degradati nella stessa cella e ora, almeno
-const GPS_QUOTA = 0.1;                   // ... e quota sugli aerei visti
-const GPS_RIGHE = 100;
-
 $giorni = in_array((int)get_testo('giorni', '7'), GPS_PERIODI, true) ? (int)get_testo('giorni', '7') : 7;
-$tot = ['ore' => 0, 'passaggi' => 0, 'scarsi' => 0, 'dal' => null];
-$celle = $episodi = [];
-if (is_file(TRACKS_DB_PATH)) {
-    $db = new SQLite3(TRACKS_DB_PATH, SQLITE3_OPEN_READONLY);
-    $db->busyTimeout(5000);
-    if ($db->querySingle("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'gps'")) {
-        $da = intdiv(time(), 3600) - $giorni * 24;
-        // probabile: almeno due l'hanno persa li'; da valutare: degradati, ma arrivati cosi' da altrove
-        $forte = 'scarsi >= ' . GPS_MIN . ' AND scarsi >= ' . GPS_QUOTA . ' * aerei';
-        $livello = "CASE WHEN $forte AND persi >= " . GPS_MIN . " THEN 2 WHEN $forte THEN 1 ELSE 0 END";
-        $tot = $db->querySingle("SELECT COUNT(DISTINCT ora) AS ore, COALESCE(SUM(aerei), 0) AS passaggi, COALESCE(SUM(scarsi), 0) AS scarsi,
-                                        (SELECT MIN(ora) FROM gps) AS dal FROM gps WHERE ora >= $da", true) ?: $tot;
-        $r = $db->query("SELECT lat, lon, SUM(aerei) AS aerei, SUM(scarsi) AS scarsi, SUM(persi) AS persi, MAX($livello) AS livello FROM gps WHERE ora >= $da GROUP BY lat, lon");
-        while ($x = $r->fetchArray(SQLITE3_NUM)) $celle[] = $x;
-        $r = $db->query("SELECT *, $livello AS livello FROM gps WHERE ora >= $da AND $forte ORDER BY ora DESC, persi DESC, scarsi DESC LIMIT " . (GPS_RIGHE + 1));
-        while ($x = $r->fetchArray(SQLITE3_ASSOC)) $episodi[] = $x;
-    }
+try {
+    extract(gps_dati($giorni));
+} catch (Exception $e) {
+    http_response_code(500);
+    error_log('gps.php: ' . $e->getMessage());
+    exit(t('Archivio occupato. Riprova fra qualche minuto.'));
 }
-$troppi = count($episodi) > GPS_RIGHE;
-if ($troppi) array_pop($episodi);
 $e = fn($s) => htmlspecialchars((string)$s);
 $ora = fn(int $o, string $f = 'd/m/Y H:i') => (new DateTime('@' . $o * 3600))->setTimezone(new DateTimeZone('Europe/Rome'))->format($f);
 $dove = fn(int $la, int $lo) => abs($la) . '–' . abs($la + 1) . '° ' . ($la >= 0 ? 'N' : 'S') . ', ' . min(abs($lo), abs($lo + 1)) . '–' . max(abs($lo), abs($lo + 1)) . '° ' . ($lo >= 0 ? 'E' : t('O'));

@@ -487,7 +487,7 @@ body:not(.pagina-mappa):not(.heatmap-page) .nav-links { margin-left: -20px; marg
 }
 
 /* Grafici: niente fondo bianco, una cornice sola */
-canvas:not(.leaflet-layer) { background: var(--pannello) !important; border: 1px solid var(--bordo); box-shadow: none !important; }
+canvas:not(.leaflet-layer):not(.leaflet-zoom-animated) { background: var(--pannello) !important; border: 1px solid var(--bordo); box-shadow: none !important; }
 .stats-summary { background: transparent !important; border: 0 !important; padding: 0 !important; }
 
 /* Mappa: legenda e traccia sotto la testata, lontane dai controlli di Leaflet */

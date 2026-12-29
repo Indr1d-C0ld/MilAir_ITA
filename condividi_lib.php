@@ -172,7 +172,7 @@ function condividi_contatto(SQLite3 $db, string $hex, ?string $cs = null): ?arra
         $n = Locale::getDisplayRegion('-' . $paese, milair_lingua());
         if ($n && $n !== $paese) $nomePaese = $n;
     }
-    [$operatore, $origine] = resolveOperator($a['hex'], $a['callsign'] ?? '', $a['reg'] ?? '', $a['model_t'] ?? '', $r = loadOperatorRules($db), loadOperatorHistory($db, $r));
+    [$operatore, $origine] = resolveOperator($a['hex'], $a['callsign'] ?? '', $a['reg'] ?? '', $a['model_t'] ?? '', $r = loadOperatorRules($db), loadOperatorHistory($db, $r, $a['hex']));
     $lista = $a['interest'] ?: null;
     $stile = $lista ? watchlist_stile(watchlist_stili($db), $lista) : null;
     $militare = !$lista;

@@ -179,7 +179,7 @@ function ia_scheda(string $hex, int $giorni, array $extra): ?array {
     $corr = ia_righe($db, 'SELECT reg, callsign, model_t FROM manual_overrides WHERE hex = :h', [':h' => $hex])[0] ?? [];
     foreach (['reg', 'model_t'] as $f) if (!empty($corr[$f])) $a[$f] = $corr[$f];
     $regole = loadOperatorRules($db);
-    [$op, $origine] = resolveOperator($a['hex'], $a['callsign'] ?? '', $a['reg'] ?? '', $a['model_t'] ?? '', $regole, loadOperatorHistory($db, $regole));
+    [$op, $origine] = resolveOperator($a['hex'], $a['callsign'] ?? '', $a['reg'] ?? '', $a['model_t'] ?? '', $regole, loadOperatorHistory($db, $regole, $a['hex']));
     $paese = getCountryCode($a['hex'], $a['reg'], $a['callsign'], loadCountryRules($db));
     $eventi = ia_righe($db, 'SELECT first_seen_utc, callsign, lat, lon, alt_ft, gs_kt, squawk FROM events WHERE hex = :h AND first_seen_utc >= :d ORDER BY first_seen_utc DESC', [':h' => $hex, ':d' => $daUtc]);
 

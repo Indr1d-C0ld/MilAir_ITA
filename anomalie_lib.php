@@ -224,6 +224,11 @@ function anomalie_esamina(SQLite3 $db, SQLite3 $auth, array $eventi): array {
     return $nuove;
 }
 
+/** Il nome di un tipo, nella lingua di chi legge. */
+function anomalie_tipo(string $tipo): string {
+    return isset(ANOMALIE_TIPI[$tipo]) ? t(ANOMALIE_TIPI[$tipo]) : $tipo;
+}
+
 /** Un motivo registrato, nella lingua in uso. Se la frase non e' fra ANOMALIE_MOTIVI resta com'e'. */
 function anomalie_motivo(string $motivo): string {
     foreach (ANOMALIE_MOTIVI as $f) {
