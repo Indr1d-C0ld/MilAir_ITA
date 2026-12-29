@@ -10,8 +10,9 @@ require __DIR__ . '/map_secrets.php';
 $z = (int)($_GET['z'] ?? -1);
 $x = (int)($_GET['x'] ?? -1);
 $y = (int)($_GET['y'] ?? -1);
-// Zoom limitato: oltre serve troppe chiamate Process API per area coperta
-if ($z < 4 || $z > 16 || $x < 0 || $y < 0 || $x >= 2 ** $z || $y >= 2 ** $z) {   // fuori dalla griglia: niente quota ne' cache
+// Sotto lo zoom 7 una tile supera i 1.500 metri per pixel che Sentinel Hub ammette: la richiesta
+// tornava sempre un errore, e contava nella quota. Oltre il 16 servono troppe chiamate per area coperta
+if ($z < 7 || $z > 16 || $x < 0 || $y < 0 || $x >= 2 ** $z || $y >= 2 ** $z) {   // fuori dalla griglia: niente quota ne' cache
     http_response_code(400);
     exit;
 }
@@ -81,40 +82,16 @@ if (file_exists($cacheFile) && (time() - filemtime($cacheFile)) < $maxAge) {
 // senza login e il layer satellitare è offerto anche agli anonimi — quindi va
 // protetto dall'abuso: senza limite chiunque conosca l'URL potrebbe prosciugare
 // la quota iterando z/x/y. Le tile già in cache sono servite sopra e non contano.
-// Soglia più bassa del meteo: qui ogni chiamata è più costosa.
-if (!tile_rate_ok('satellite', 500)) {
+// Un account gratuito di Copernicus ha 10.000 richieste al mese
+// (https://documentation.dataspace.copernicus.eu/Quotas.html): 320 al giorno in tutto.
+if (!quota_servizio('satellite', 120, 320)) {
     http_response_code(429);
     header('Retry-After: 3600');
     exit;
 }
 
-/**
- * Limite di chiamate upstream per IP e per ora, con contatore su file (niente
- * DB: questo endpoint viene invocato a raffica, decine di tile per pannata).
- * Duplicata in weather_tile.php per la stessa ragione delle altre funzioni
- * ripetute nel progetto: nessun include condiviso fra i due proxy.
- */
-function tile_rate_ok(string $bucket, int $maxPerHour): bool {
-    $dir = MILAIR_RAM . '/cache/ratelimit';
-    if (!is_dir($dir) && !@mkdir($dir, 0775, true)) {
-        return false; // senza un conto non si consuma una quota a pagamento
-    }
-    $slot = $bucket . '_' . date('YmdH') . '_' . chiave_visitatore();
-    $file = "$dir/$slot";
-
-    if (random_int(1, 200) === 1) {
-        foreach (glob("$dir/*") ?: [] as $old) {
-            if (is_file($old) && (time() - filemtime($old)) > 7200) {
-                @unlink($old);
-            }
-        }
-    }
-
-    return contatore_sotto($file, $maxPerHour, 1, true);
-}
-
 // La cache in RAM entro un tetto, una volta ogni 10 tile nuove: la scadenza da sola non bastava,
-// 500 tile all'ora per visitatore la riempivano prima. (cache_contieni() in percorsi.php)
+// le tile di un visitatore solo la riempivano prima. (cache_contieni() in percorsi.php)
 if (random_int(1, 10) === 1) cache_contieni(MILAIR_RAM . '/cache/satellite', 16 * 1048576, 2592000);
 
 $token = getSentinelHubToken();

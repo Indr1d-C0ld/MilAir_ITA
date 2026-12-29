@@ -60,6 +60,35 @@ function utc_epoch(string $s): int {
     return strtotime($s . ' UTC') ?: 0;
 }
 
+/** Un giro alla volta per $nome: false se un altro e' ancora in corso. Il blocco cade con il processo. */
+function canale_blocco(string $nome): bool {
+    static $aperti = [];
+    $h = @fopen(MILAIR_RAM . "/canale-$nome.lock", 'c');
+    if (!$h) throw new RuntimeException("blocco «$nome» non disponibile in " . MILAIR_RAM);
+    $aperti[$nome] = $h;
+    return flock($h, LOCK_EX | LOCK_NB);
+}
+
+/**
+ * Lo stato di un post, in una delle tre tabelle. Senza $esito si scrive prima della chiamata e il
+ * post risulta gia' uscito, «in invio»: se il processo muore o la risposta non arriva non si ripete,
+ * perche' in un canale pubblico un post doppio e' peggio di uno che manca. $esito e' quello di
+ * canale_chiama(). Contano come tentativi solo i rifiuti di Telegram: un errore di rete o un
+ * «aspetta» (429) non dicono nulla del post, e tre giri cosi' bastavano a perderlo.
+ */
+function canale_segna(SQLite3 $db, string $tabella, array $chiave, ?array $esito = null, array $altri = []): void {
+    [$mid, $err, $attesa] = $esito ?? [null, 'in invio', 0];
+    $uscito = $mid || $esito === null || str_starts_with((string)$err, 'incerto:');
+    $n = $esito === null || $attesa > 0 || str_starts_with((string)$err, 'rete:') ? 0 : 1;
+    $v = $chiave + $altri + ['inviato' => $uscito ? time() : null, 'message_id' => $mid, 'errore' => $err];
+    $campi = array_keys($v);
+    $st = $db->prepare("INSERT INTO $tabella (tentativi, " . implode(', ', $campi) . ") VALUES ($n, :" . implode(', :', $campi) . ')
+        ON CONFLICT (' . implode(', ', array_keys($chiave)) . ") DO UPDATE SET tentativi = tentativi + $n, "
+        . implode(', ', array_map(fn($c) => "$c = excluded.$c", array_keys(array_diff_key($v, $chiave)))));
+    if ($st) foreach ($v as $k => $x) $st->bindValue(":$k", $x);
+    if (!$st || !$st->execute()) throw new RuntimeException("stato del canale non scritto ($tabella): " . $db->lastErrorMsg());
+}
+
 /** sendMessage con l'anteprima grande del link sopra il testo. [message_id, errore, attesa in s se 429]. */
 function invia(array $conf, array $post): array {
     return canale_chiama($conf, 'sendMessage', json_encode([
@@ -69,17 +98,26 @@ function invia(array $conf, array $post): array {
     ], JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES));
 }
 
-/** Una richiesta a Telegram: $campi in JSON, o un array se c'e' un file. [message_id, errore, attesa in s se 429]. */
+/**
+ * Una richiesta a Telegram: $campi in JSON, o un array se c'e' un file. [message_id, errore, attesa in s se 429].
+ * L'errore comincia con «rete:» se il post non e' uscito di certo, con «incerto:» se la richiesta e'
+ * arrivata tutta ma la risposta no: allora il post puo' esserci.
+ */
 function canale_chiama(array $conf, string $metodo, string|array $campi): array {
     $ch = curl_init(CANALE_API . '/bot' . $conf['token'] . '/' . $metodo);
     curl_setopt_array($ch, [CURLOPT_POST => true, CURLOPT_POSTFIELDS => $campi, CURLOPT_RETURNTRANSFER => true, CURLOPT_TIMEOUT => 30]
         + (is_string($campi) ? [CURLOPT_HTTPHEADER => ['Content-Type: application/json']] : []));
     $r = curl_exec($ch);
     $errCurl = curl_error($ch);
+    $http = (int)curl_getinfo($ch, CURLINFO_RESPONSE_CODE);
+    $partiti = curl_getinfo($ch, CURLINFO_SIZE_UPLOAD_T);
+    $partita = $partiti > 0 && $partiti >= curl_getinfo($ch, CURLINFO_CONTENT_LENGTH_UPLOAD_T);
     curl_close($ch);
-    if ($r === false) return [null, 'rete: ' . $errCurl, 0];          // mai l'URL: contiene il token
+    if ($r === false) return [null, ($partita ? 'incerto: nessuna risposta dopo l\'invio, ' : 'rete: ') . $errCurl, 0];     // mai l'URL: contiene il token
     $j = json_decode((string)$r, true);
-    if (!empty($j['ok'])) return [(int)$j['result']['message_id'], null, 0];
+    if (!empty($j['ok'])) return [(int)($j['result']['message_id'] ?? 0) ?: null, isset($j['result']['message_id']) ? null : 'incerto: risposta senza numero', 0];
+    if ($http === 504 || ($http === 200 && !is_array($j))) return [null, "incerto: risposta non valida (HTTP $http)", 0];
+    if ($http >= 500) return [null, "rete: Telegram risponde HTTP $http", 0];
     return [null, 'Telegram: ' . substr((string)($j['description'] ?? 'risposta non valida'), 0, 200),
             (int)($j['parameters']['retry_after'] ?? 0)];
 }

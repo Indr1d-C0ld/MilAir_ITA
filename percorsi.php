@@ -42,6 +42,10 @@ if (!function_exists('hex_condiviso')) {
     function hex_condiviso(string $hex): bool {
         return in_array(strtolower(trim($hex)), HEX_CONDIVISI, true);
     }
+    /** Chi e' il velivolo: l'hex o, per un indirizzo condiviso, hex/nominativo (chiave_velivolo() nel logger). */
+    function chiave_velivolo(string $hex, ?string $callsign): string {
+        return hex_condiviso($hex) ? $hex . '/' . trim((string)$callsign) : $hex;
+    }
     /** Un nominativo utilizzabile per separare i velivoli di un indirizzo condiviso (niente «@@@@», niente spazi). */
     function nominativo_valido(?string $cs): ?string {
         $cs = strtoupper(trim((string)$cs));
@@ -120,6 +124,20 @@ if (!function_exists('get_testo')) {
         $ip = (string)($_SERVER['REMOTE_ADDR'] ?? 'cli');
         if (str_contains($ip, ':') && ($b = @inet_pton($ip)) !== false && strlen($b) === 16) $ip = bin2hex(substr($b, 0, 8));
         return substr(hash('sha256', $ip), 0, 24);
+    }
+
+    /**
+     * Un conto a due tetti: $ora richieste all'ora per visitatore e $giorno al giorno in tutto. Il
+     * secondo protegge le quote dei servizi esterni: con il primo soltanto una persona sola, o
+     * qualcuna insieme, le finiva. Se il conto non si puo' scrivere si rifiuta.
+     */
+    function quota_servizio(string $servizio, int $ora, int $giorno): bool {
+        $dir = MILAIR_RAM . '/cache/ratelimit';
+        if (random_int(1, 200) === 1) foreach (glob("$dir/*") ?: [] as $f) {
+            if (is_file($f) && time() - filemtime($f) > (str_starts_with(basename($f), 'giorno_') ? 172800 : 7200)) @unlink($f);
+        }
+        return contatore_sotto("$dir/{$servizio}_" . date('YmdH') . '_' . chiave_visitatore(), $ora, 1, true)
+            && contatore_sotto("$dir/giorno_{$servizio}_" . date('Ymd'), $giorno, 1, true);
     }
 
     /**

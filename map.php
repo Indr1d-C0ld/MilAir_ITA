@@ -21,7 +21,7 @@ function formatDateIt($utcString) {
         return htmlspecialchars($utcString);
     }
 }
-$markers = mappa_contatti($db);
+$markers = mappa_contatti($db, true);
 foreach ($markers as &$row) {
     // Aggiungi URL per filtri tabella
     $row['hex_url']    = 'index.php?hex=' . urlencode($row['hex']) . '&sort=ident_last_seen&order=desc';
@@ -383,7 +383,7 @@ if ($db->querySingle("SELECT name FROM sqlite_master WHERE type='table' AND name
         'circa %s ft',
         'Notturna (Esri)',
         '🗺️ Stradale (Esri)',
-        '🛰️ Satellite (Copernicus)',
+        '🛰️ Satellite (Copernicus), da vicino',
         '🚧 NOTAM (Italia)',
         '🌀 Schemi di volo, 14 giorni (%s)',
         'Altitudine',
@@ -444,7 +444,7 @@ if ($db->querySingle("SELECT name FROM sqlite_master WHERE type='table' AND name
         window.addEventListener('load', () => map.invalidateSize());
 
         const satelliteLayer = L.tileLayer('satellite_tile.php?z={z}&x={x}&y={y}', {
-            minZoom: 4,
+            minZoom: 7,          // piu' da lontano Copernicus non le da' (satellite_tile.php)
             maxZoom: 16,
             attribution: tr('Immagini satellitari:') + ' <a href="https://dataspace.copernicus.eu/" target="_blank">Copernicus Sentinel-2</a>'
         });
@@ -582,7 +582,7 @@ if ($db->querySingle("SELECT name FROM sqlite_master WHERE type='table' AND name
         const baseLayers = {
             [tr('Notturna (Esri)')]: notturnaLayer,
             [tr('🗺️ Stradale (Esri)')]: osmLayer,
-            [tr('🛰️ Satellite (Copernicus)')]: satelliteLayer
+            [tr('🛰️ Satellite (Copernicus), da vicino')]: satelliteLayer
         };
         const overlayLayers = Object.assign({
             [tr('🚧 NOTAM (Italia)')]: notamLayerGroup,
@@ -651,7 +651,7 @@ if ($db->querySingle("SELECT name FROM sqlite_master WHERE type='table' AND name
                 if (!lista) return;
                 const v = viste[lista] ||= {nome: m.interest ? m.lista : m.wl.nome, civ: false, mil: false, hex: new Set()};
                 if (m.interest) v.civ = true; else v.mil = true;
-                v.hex.add(m.hex);
+                v.hex.add(chiE(m));
             });
             const liste = Object.keys(viste).sort((a, b) => stileLista(b).fascia - stileLista(a).fascia || viste[a].nome.localeCompare(viste[b].nome));
             if (!liste.length) return '';
@@ -755,6 +755,8 @@ if ($db->querySingle("SELECT name FROM sqlite_master WHERE type='table' AND name
         // hex/label della traccia attualmente mostrata (null = nessuna): permette
         // a updateMarkers() di ridisegnarla con il nuovo intervallo temporale
         // invece di nasconderla ad ogni modifica dello slider/unità di tempo.
+        // Chi e' un velivolo: l'hex o, su un indirizzo condiviso, hex/nominativo
+        const chiE = m => m.cs == null ? m.hex : m.hex + '/' + m.cs;
         let activeTrackHex = null;
         let activeTrackLabel = null;
         // Se valorizzato, updateMarkers() disegna solo il marker di questo hex,
@@ -812,7 +814,7 @@ if ($db->querySingle("SELECT name FROM sqlite_master WHERE type='table' AND name
             const cutoff = getCutoff(unit, value);
             const seq = ++trackRequestSeq;
 
-            fetch('track.php?hex=' + encodeURIComponent(hex) + '&from=' + encodeURIComponent(cutoff.toISOString()))
+            fetch('track.php?hex=' + encodeURIComponent(hex.slice(0, 6)) + (hex[6] === '/' ? '&cs=' + encodeURIComponent(hex.slice(7)) : '') + '&from=' + encodeURIComponent(cutoff.toISOString()))
                 .then(r => r.json())
                 .then(points => {
                     if (seq !== trackRequestSeq) return; // risposta superata da una più recente
@@ -895,7 +897,7 @@ if ($db->querySingle("SELECT name FROM sqlite_master WHERE type='table' AND name
 
             // Filtra marker in base a last_seen_utc (ed eventualmente solo squawk di emergenza)
             const filtered = allMarkers.filter(m => {
-                if (isolateTrackHex) return m.hex === isolateTrackHex;
+                if (isolateTrackHex) return chiE(m) === isolateTrackHex;
                 if (m.last_seen_ms < cutoff.getTime()) return false;
                 if (emergencyOnly && !isEmergencySquawk(m.squawk)) return false;
                 if (tipo === 'mil' && m.interest) return false;
@@ -923,7 +925,7 @@ if ($db->querySingle("SELECT name FROM sqlite_master WHERE type='table' AND name
                     ${tr('Alt:')} ${esc(m.alt_ft ?? '?')} ft, ${tr('Vel:')} ${esc(m.gs_kt ?? '?')} kt${m.track == null ? '' : `, ${tr('Prua:')} ${String(Math.round(m.track)).padStart(3, '0')}°`}<br>
                     Squawk: ${isEmergencySquawk(m.squawk) ? `<strong style="color:#dc3545;">⚠️ ${esc(m.squawk)} — ${EMERGENCY_SQUAWK_LABELS[String(m.squawk).trim()]}</strong>` : esc(m.squawk || '-')} | ${tr('Rarità')}: ${esc(m.rarity || '-')} | ${tr('A terra:')} ${groundLabel(m.ground)}<br>
                     <small>${m.live ? '<span style="color:#3ddc97">● ' + tr('in volo ora') + '</span> · ' : ''}${esc(m.last_seen_it)}</small><br>
-                    <a href="#" onclick="showTrack(${esc(JSON.stringify(String(m.hex)))}); return false;">${tr('🛰️ Mostra traccia storica')}</a><br>
+                    <a href="#" onclick="showTrack(${esc(JSON.stringify(chiE(m)))}); return false;">${tr('🛰️ Mostra traccia storica')}</a><br>
                     <a href="heatmap.php?hex=${encodeURIComponent(m.hex)}" target="_blank">${tr('🔥 Heatmap di questo contatto')}</a><br>
                     <a href="scheda.php?hex=${encodeURIComponent(m.hex)}" target="_blank">${tr('🪪 Scheda del contatto')}</a>
                 `;

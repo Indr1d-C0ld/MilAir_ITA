@@ -15,7 +15,7 @@ if (php_sapi_name() !== 'cli') { http_response_code(403); exit; }
  */
 
 $dbPath = EVENTS_DB_PATH;
-$sourceUrl = 'https://notaminfo.com/ITALYMAP';
+$sourceUrl = getenv('MILAIR_NOTAM_URL') ?: 'https://notaminfo.com/ITALYMAP';   // un altro indirizzo solo nelle prove
 $logPrefix = '[' . date('Y-m-d H:i:s') . ']';
 
 function extractNotamCalls($html) {
@@ -202,12 +202,22 @@ for ($attempt = 1; $attempt <= 3 && !$saved; $attempt++) {
         // Uno scarico troncato non svuota la cache: il 10/12 una pagina parziale ha
         // lasciato per tre ore 164 aree su 669. Un calo oltre il 30% in un giro non è
         // credibile (i NOTAM scadono a poche decine al giorno): si tiene la cache e si
-        // riprova al giro dopo, senza segnare il controllo come riuscito.
+        // riprova al giro dopo, senza segnare il controllo come riuscito. Se pero' tre giri di
+        // fila dicono lo stesso, il calo e' vero: rifiutandolo sempre la cache si fermava per sempre.
+        $sospetto = MILAIR_RAM . '/cache/notams-calo';
         if (count($esistenti) >= 50 && count($nuovi) < 0.7 * count($esistenti)) {
-            echo "$logPrefix Errore: scarico sospetto, " . count($nuovi) . " aree contro " . count($esistenti)
-                . " in cache. Cache lasciata com'è.\n";
-            exit(1);
+            [$prima, $volte] = array_map('intval', explode(' ', (string)@file_get_contents($sospetto) . ' 0 0'));
+            $volte = $prima > 0 && abs(count($nuovi) - $prima) <= 0.1 * $prima ? $volte + 1 : 1;
+            if ($volte < 3) {
+                @mkdir(dirname($sospetto), 0775, true);
+                file_put_contents($sospetto, count($nuovi) . " $volte");
+                echo "$logPrefix Errore: scarico sospetto, " . count($nuovi) . " aree contro " . count($esistenti)
+                    . " in cache ($volte su 3). Cache lasciata com'è.\n";
+                exit(1);
+            }
+            echo "$logPrefix Calo confermato da $volte giri: " . count($nuovi) . " aree contro " . count($esistenti) . ".\n";
         }
+        @unlink($sospetto);
 
         if ($daScrivere || $daTogliere) {
             $db->exec('BEGIN IMMEDIATE');

@@ -88,7 +88,8 @@ foreach ($schemi as $s) {
 }
 $arancio = ci_colore($g, '#ff6600', 10);
 imagesetthickness($g, 5);
-for ($i = 1; $i < count($pos); $i++) {
+$mescolata = hex_condiviso($hex) && $cs === null;   // velivoli diversi: punti, non una rotta
+for ($i = 1; $i < count($pos) && !$mescolata; $i++) {
     if ($pos[$i]['t'] - $pos[$i - 1]['t'] > 2700) continue;   // oltre 45 minuti il contatto non era in vista: un altro volo
     [$a1, $b1] = $xy((float)$pos[$i - 1]['lat'], (float)$pos[$i - 1]['lon']);
     [$a2, $b2] = $xy((float)$pos[$i]['lat'], (float)$pos[$i]['lon']);

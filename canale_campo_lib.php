@@ -159,13 +159,10 @@ function schede_giro(array $conf, SQLite3 $stato, bool $prova): void {
             if ($p) unlink($p['png']);
             continue;
         }
-        [$mid, $err, $aspetta] = $p ? scheda_invia($conf, $p) : [null, 'scheda non disponibile', 0];
+        if ($p) canale_segna($stato, 'schede', ['id' => $id]);
+        [$mid, $err, $aspetta] = $esito = $p ? scheda_invia($conf, $p) : [null, 'scheda non disponibile', 0];
         if ($p) unlink($p['png']);
-        // come per gli altri post, la rete e le attese chieste da Telegram non contano come tentativi
-        $st = $stato->prepare('INSERT INTO schede (id, tentativi, inviato, message_id, errore) VALUES (:i, :n, :q, :m, :e)
-            ON CONFLICT (id) DO UPDATE SET tentativi = tentativi + :n, inviato = :q, message_id = :m, errore = :e');
-        foreach ([':i' => $id, ':n' => $aspetta > 0 || str_starts_with((string)$err, 'rete:') ? 0 : 1, ':q' => $mid ? time() : null, ':m' => $mid, ':e' => $err] as $k => $v) $st->bindValue($k, $v);
-        $st->execute();
+        canale_segna($stato, 'schede', ['id' => $id], $esito);
         riga_log($mid ? "pubblicata la scheda $id {$p['nome']}, messaggio $mid" : "errore: scheda $id non pubblicata: $err");
         if ($aspetta > 0) return;
         sleep(2);

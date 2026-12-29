@@ -51,7 +51,7 @@ try {
         <?= csrf_field() ?>
         <input type="hidden" name="return" value="<?= htmlspecialchars($returnUrl) ?>">
         <textarea name="note" rows="5" cols="50" maxlength="<?= NOTA_MAX ?>"><?= htmlspecialchars($note) ?></textarea><br>
-        <small>Lascia vuoto e salva per rimuovere la nota.</small><br>
+        <small>La nota è pubblica: la legge chiunque visiti il sito, in tabella e nella scheda. Lascia vuoto e salva per rimuoverla.</small><br>
         <button type="submit">Salva</button>
         <a href="<?= htmlspecialchars($returnUrl) ?>" class="btn">Annulla</a>
     </form>

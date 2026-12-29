@@ -106,23 +106,30 @@ function ps_da_airport_data(string $hex): array {
     ], true];
 }
 
+/** Quello che si sa gia' in RAM: ['foto' => foto o null], oppure null se va chiesto alle fonti. */
+function ps_dalla_cache(string $hex): ?array {
+    $c = json_decode((string)@file_get_contents(ps_file_cache(strtoupper(trim($hex)))), true);
+    return is_array($c) && ($c['v'] ?? 0) === PS_CACHE && isset($c['quando']) && time() - (int)$c['quando'] < (int)($c['dura'] ?? PS_DURATA)
+        ? ['foto' => $c['foto'] ?? null] : null;
+}
+
+/** Si puo' chiedere la foto di questo contatto? Un indirizzo condiviso (000001...) non e' un esemplare: sarebbe di un altro. */
+function ps_ammesso(string $hex): bool {
+    return ps_attivo() && preg_match('/^[0-9A-F]{6}$/i', trim($hex)) && !hex_condiviso($hex);
+}
+
 /**
  * La foto di un velivolo: ['thumb','thumb_large','link','fotografo','fonte']
  * oppure null. Prima Planespotters, poi Airport-Data se il primo non ne ha.
- * $soloCache = true non interroga mai le API (per le pagine che non devono
- * aspettare la rete).
+ * Puo' aspettare la rete fino a 16 secondi: le pagine usano ps_dalla_cache() e il resto lo
+ * chiede il browser a foto_ps.php.
  */
-function ps_foto(string $hex, bool $soloCache = false): ?array {
+function ps_foto(string $hex): ?array {
     $hex = strtoupper(trim($hex));
-    // un indirizzo condiviso (000001...) non e' un esemplare: la foto sarebbe di un altro
-    if (!ps_attivo() || !preg_match('/^[0-9A-F]{6}$/', $hex) || hex_condiviso($hex)) return null;
-
+    if (!ps_ammesso($hex)) return null;
+    if ($nota = ps_dalla_cache($hex)) return $nota['foto'];
+    if (!ps_sotto_il_limite()) return null;
     $file = ps_file_cache($hex);
-    $c = json_decode((string)@file_get_contents($file), true);
-    if (is_array($c) && ($c['v'] ?? 0) === PS_CACHE && isset($c['quando']) && time() - (int)$c['quando'] < (int)($c['dura'] ?? PS_DURATA)) {
-        return $c['foto'] ?? null;
-    }
-    if ($soloCache || !ps_sotto_il_limite()) return null;
 
     [$foto, $definitiva] = ps_da_planespotters($hex);
     if (!$foto && ps_sotto_il_limite()) {

@@ -36,37 +36,11 @@ if (file_exists($cacheFile) && (time() - filemtime($cacheFile)) < $maxAge) {
 // sono offerti anche agli anonimi), quindi va protetto dall'abuso: senza limite
 // chiunque conosca l'URL potrebbe prosciugare la quota dell'account iterando
 // z/x/y. Le tile già in cache sono servite sopra e non contano nel limite.
-if (!tile_rate_ok('weather', 1500)) {
+// Il piano gratuito di OpenWeather ha un milione di chiamate al mese: 30.000 al giorno in tutto.
+if (!quota_servizio('weather', 1500, 30000)) {
     http_response_code(429);
     header('Retry-After: 3600');
     exit;
-}
-
-/**
- * Limite di chiamate upstream per IP e per ora, con contatore su file (niente
- * DB: questo endpoint viene invocato a raffica, decine di tile per pannata).
- * Ritorna false quando il limite è superato.
- */
-function tile_rate_ok(string $bucket, int $maxPerHour): bool {
-    $dir = MILAIR_RAM . '/cache/ratelimit';
-    if (!is_dir($dir) && !@mkdir($dir, 0775, true)) {
-        return false; // senza un conto non si consuma una quota a pagamento
-    }
-    $slot = $bucket . '_' . date('YmdH') . '_' . chiave_visitatore();
-    $file = "$dir/$slot";
-
-    // Pulizia probabilistica dei contatori delle ore passate (1 richiesta su 200):
-    // senza, questa directory crescerebbe indefinitamente come è già successo con
-    // la cache delle tile.
-    if (random_int(1, 200) === 1) {
-        foreach (glob("$dir/*") ?: [] as $old) {
-            if (is_file($old) && (time() - filemtime($old)) > 7200) {
-                @unlink($old);
-            }
-        }
-    }
-
-    return contatore_sotto($file, $maxPerHour, 1, true);
 }
 
 // La cache in RAM entro un tetto, una volta ogni 10 tile nuove: la scadenza da sola non bastava,

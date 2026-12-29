@@ -179,27 +179,6 @@ function post(array $conf, string $hex, ?string $cs = null): ?array {
     return $p ? $p + ['nome' => $d[$prima]['nome'], 'posizioni' => $d[$prima]['posizioni']] : null;
 }
 
-/**
- * $conta: se il tentativo conta per il limite. Un errore di rete o un «aspetta» di Telegram
- * (429) non dicono nulla del post: prima tre giri cosi' bastavano a perdere il velivolo per
- * tutto il giorno (15 minuti senza rete bruciavano i post del mattino).
- */
-function registra(SQLite3 $db, array $a, ?int $mid, ?string $errore, bool $conta = true): void {
-    $st = $db->prepare('INSERT INTO pubblicati (hex, giorno, alert_id, tipo, tentativi, inviato, message_id, errore)
-        VALUES (:h, :g, :a, :t, :n, :i, :m, :e)
-        ON CONFLICT (hex, giorno) DO UPDATE SET tentativi = tentativi + :n, inviato = :i, message_id = :m, errore = :e,
-            alert_id = :a, tipo = :t');
-    $st->bindValue(':n', $conta ? 1 : 0, SQLITE3_INTEGER);
-    $st->bindValue(':h', $a['chiave'] ?? $a['hex']);
-    $st->bindValue(':g', $a['giorno']);
-    $st->bindValue(':a', (int)$a['id'], SQLITE3_INTEGER);
-    $st->bindValue(':t', $a['alert_type']);
-    $st->bindValue(':i', $mid ? time() : null, $mid ? SQLITE3_INTEGER : SQLITE3_NULL);
-    $st->bindValue(':m', $mid, $mid ? SQLITE3_INTEGER : SQLITE3_NULL);
-    $st->bindValue(':e', $errore, $errore === null ? SQLITE3_NULL : SQLITE3_TEXT);
-    $st->execute();
-}
-
 // il giro ---------------------------------------------------------------------------
 $opz = array_slice($argv, 1);
 $prova = in_array('--prova', $opz, true);
@@ -248,6 +227,8 @@ try {
         exit($mid ? 0 : 1);
     }
     if (!$conf['attivo']) exit;
+    // il cron parte ogni 5 minuti: se il giro di prima e' ancora in corso, due giri manderebbero gli stessi post
+    if (!$prova && !canale_blocco('velivoli')) { riga_log('un altro giro e\' ancora in corso: salto questo'); exit; }
     $stato = stato_db(!$prova);
     $inizio = meta($stato, 'inizio');
     if ($inizio === null) {
@@ -265,8 +246,9 @@ try {
     foreach (candidati($conf, $stato, $dal) as $a) {
         if ($fatti >= CANALE_MAX_GIRO) break;
         $p = post($conf, $a['hex'], $a['cs']);
+        $segna = fn(?array $esito = null) => canale_segna($stato, 'pubblicati', ['hex' => $a['chiave'], 'giorno' => $a['giorno']], $esito, ['alert_id' => (int)$a['id'], 'tipo' => $a['alert_type']]);
         if (!$p) {
-            if (!$prova) registra($stato, $a, null, 'testo non disponibile');
+            if (!$prova) $segna([null, 'testo non disponibile', 0]);
             riga_log("errore: {$a['chiave']} ({$a['alert_type']}): testo non disponibile");
             continue;
         }
@@ -276,8 +258,9 @@ try {
                . ' · ' . mb_strlen($p['testo']) . " caratteri\n" . $p['testo'] . "\n[anteprima: {$p['link']}]\n";
             continue;
         }
-        [$mid, $err, $attesa] = invia($conf, $p);
-        registra($stato, $a, $mid, $err, !($attesa > 0 || str_starts_with((string)$err, 'rete:')));
+        $segna();                                     // prima della chiamata: «in invio»
+        [$mid, $err, $attesa] = $esito = invia($conf, $p);
+        $segna($esito);
         riga_log($mid ? "pubblicato {$a['chiave']} {$p['nome']} ({$a['alert_type']}, {$p['posizioni']} posizioni), messaggio $mid"
                       : "errore: {$a['chiave']} ({$a['alert_type']}) non pubblicato: $err");
         if ($attesa > 0) exit;                        // 429: Telegram chiede di aspettare, si riprova al giro dopo

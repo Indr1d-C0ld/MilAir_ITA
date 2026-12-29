@@ -43,6 +43,7 @@ $note = $res ? ($res['note'] ?? '') : '';
     <form method="post">
         <?= csrf_field() ?>
         <textarea name="note" rows="5" cols="50"><?= htmlspecialchars($note) ?></textarea><br>
+        <small>La nota è pubblica: la legge chiunque visiti i Preferiti e la scheda.</small><br>
         <button type="submit" class="btn">Salva</button>
         <a href="favorites.php" class="btn">Annulla</a>
     </form>

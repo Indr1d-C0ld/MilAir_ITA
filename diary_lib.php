@@ -112,8 +112,8 @@ function diary_build_digest(SQLite3 $db, string $day, int $giorni = 1): array {
     $byOperator = [];
     $byCountry = [];
     $byModel = [];
-    $hexCounts = [];   // hex => n. avvistamenti nel giorno
-    $hexInfo = [];     // hex => ultima callsign/reg/model_t/operator/country NON vuote viste
+    $hexCounts = [];   // velivolo (hex, o hex/nominativo su un indirizzo condiviso) => n. avvistamenti nel giorno
+    $hexInfo = [];     // velivolo => ultima callsign/reg/model_t/operator/country NON vuote viste
     $dayCallsigns = []; // callsign => n. avvistamenti nel giorno (tutti, non solo l'ultimo per hex)
     $rome = new DateTimeZone('Europe/Rome');
     $emergencies = [];
@@ -145,11 +145,12 @@ function diary_build_digest(SQLite3 $db, string $day, int $giorni = 1): array {
         }
 
         $hex = $row['hex'];
-        $hexCounts[$hex] = ($hexCounts[$hex] ?? 0) + 1;
+        $chi = chiave_velivolo($hex, $row['callsign']);      // prima 000001 era un velivolo solo: «IAM0907 ×18» erano otto
+        $hexCounts[$chi] = ($hexCounts[$chi] ?? 0) + 1;
         // Un campo vuoto nell'ultimo avvistamento non cancella quanto visto prima
         // (prima bastava un ultimo evento senza callsign per perdere il nominativo).
-        $prev = $hexInfo[$hex] ?? [];
-        $hexInfo[$hex] = [
+        $prev = $hexInfo[$chi] ?? [];
+        $hexInfo[$chi] = [
             'hex' => $hex,
             'callsign' => !empty($row['callsign']) ? $row['callsign'] : ($prev['callsign'] ?? $row['callsign']),
             'reg' => !empty($row['reg']) ? $row['reg'] : ($prev['reg'] ?? $row['reg']),
@@ -176,11 +177,12 @@ function diary_build_digest(SQLite3 $db, string $day, int $giorni = 1): array {
     arsort($byCountry);
     arsort($byModel);
 
-    // Mezzi ricorrenti nel giorno (stesso hex >= 2 volte)
+    // Mezzi ricorrenti nel giorno (stesso velivolo >= 2 volte)
     $repeatAircraft = [];
-    foreach ($hexCounts as $hex => $n) {
-        if ($n >= 2) {
-            $repeatAircraft[] = $hexInfo[$hex] + ['n' => $n];
+    foreach ($hexCounts as $chi => $n) {
+        // senza nominativo, su un indirizzo condiviso, non si sa se e' lo stesso
+        if ($n >= 2 && !str_ends_with((string)$chi, '/')) {
+            $repeatAircraft[] = $hexInfo[$chi] + ['n' => $n];
         }
     }
     usort($repeatAircraft, fn($x, $y) => $y['n'] <=> $x['n']);
@@ -190,12 +192,14 @@ function diary_build_digest(SQLite3 $db, string $day, int $giorni = 1): array {
     // esistendo un punteggio di confidenza per singolo evento, e' la rarita' a
     // dire che cosa merita attenzione.
     $rareContacts = [];
-    if (!empty($hexCounts)) {
-        $placeholders = implode(',', array_fill(0, count($hexCounts), '?'));
+    // gli indirizzi condivisi non hanno una rarita' loro (update_rarity.php)
+    $hexSuoi = array_values(array_filter(array_map('strval', array_keys($hexCounts)), fn($h) => !str_contains($h, '/')));
+    if ($hexSuoi) {
+        $placeholders = implode(',', array_fill(0, count($hexSuoi), '?'));
         $rStmt = $db->prepare("SELECT hex, rarity, composite_score FROM rarity_cache
                                 WHERE hex IN ($placeholders) AND rarity IN ('Mythic','Legendary')");
         $i = 1;
-        foreach (array_keys($hexCounts) as $hex) {
+        foreach ($hexSuoi as $hex) {
             $rStmt->bindValue($i++, $hex, SQLITE3_TEXT);
         }
         $rRes = $rStmt->execute();
@@ -295,13 +299,24 @@ function diary_watchlist(SQLite3 $db, string $a, string $b): array {
     $mappa = watchlist_mappa($db);
     if (!$mappa) return [];
     $colI = interesse_disponibile($db) ? 'interest IS NULL' : '1';
-    $st = $db->prepare("SELECT hex, MAX(callsign) AS callsign, MAX(reg) AS reg, MAX(model_t) AS model_t, COUNT(*) AS n
-                        FROM main.events WHERE first_seen_utc >= ? AND first_seen_utc < ? AND $colI GROUP BY hex ORDER BY n DESC");
+    $st = $db->prepare("SELECT hex, callsign, reg, model_t FROM main.events WHERE first_seen_utc >= ? AND first_seen_utc < ? AND $colI ORDER BY first_seen_utc");
     $st->bindValue(1, $a, SQLITE3_TEXT);
     $st->bindValue(2, $b, SQLITE3_TEXT);
     $res = $st->execute();
-    $out = [];
+    // Di ogni campo il valore piu' usato nel giorno, a pari merito l'ultimo. Prima era MAX(), cioe'
+    // l'ultimo in ordine alfabetico
+    $voci = [];
     while ($r = $res->fetchArray(SQLITE3_ASSOC)) {
+        $v = &$voci[chiave_velivolo($r['hex'], $r['callsign'])];
+        $v['hex'] = $r['hex'];
+        $v['n'] = ($v['n'] ?? 0) + 1;
+        foreach (['callsign', 'reg', 'model_t'] as $f) if (trim((string)$r[$f]) !== '') $v['usati'][$f][$r[$f]] = [($v['usati'][$f][$r[$f]][0] ?? 0) + 1, $v['n']];
+        unset($v);
+    }
+    uasort($voci, fn($x, $y) => $y['n'] <=> $x['n']);
+    $out = [];
+    foreach ($voci as $r) {
+        foreach (['callsign', 'reg', 'model_t'] as $f) $r[$f] = isset($r['usati'][$f]) ? (string)array_search(max($r['usati'][$f]), $r['usati'][$f], true) : '';
         $w = watchlist_di($mappa, $r['hex'], $r['reg']);
         if ($w) $out[] = ['hex' => $r['hex'], 'callsign' => (string)$r['callsign'], 'reg' => (string)$r['reg'],
                           'model_t' => (string)$r['model_t'], 'n' => (int)$r['n'], 'list' => $w['lista'], 'color' => $w['colore']];
@@ -335,20 +350,21 @@ function diary_interesse(SQLite3 $db, string $a, string $b): array {
         return $t !== false ? (new DateTime('@' . $t))->setTimezone($rome)->format('H:i') : '';
     };
     $eventi = 0;
-    $voli = [];    // hex => riga
-    $liste = [];   // lista => ['n' => registrazioni, 'hex' => [hex => true]]
+    $voli = [];    // velivolo => riga
+    $liste = [];   // lista => ['n' => registrazioni, 'hex' => [velivolo => true]]
     while ($r = $res->fetchArray(SQLITE3_ASSOC)) {
         $eventi++;
         $hex = $r['hex'];
         $lista = (string) $r['interest'];
         $liste[$lista]['n'] = ($liste[$lista]['n'] ?? 0) + 1;
-        $liste[$lista]['hex'][$hex] = true;
-        if (!isset($voli[$hex])) {
-            $voli[$hex] = ['hex' => $hex, 'callsign' => '', 'reg' => '', 'model_t' => '', 'list' => $lista,
+        $chi = chiave_velivolo($hex, $r['callsign']);
+        $liste[$lista]['hex'][$chi] = true;
+        if (!isset($voli[$chi])) {
+            $voli[$chi] = ['hex' => $hex, 'callsign' => '', 'reg' => '', 'model_t' => '', 'list' => $lista,
                            'n' => 0, 'first' => $ora($r['first_seen_utc']), 'last' => '',
                            'new' => $r['primo'] !== null && $r['primo'] >= $a];
         }
-        $v = &$voli[$hex];
+        $v = &$voli[$chi];
         $v['n']++;
         $v['last'] = $ora($r['first_seen_utc']);
         $v['list'] = $lista;
@@ -406,7 +422,11 @@ function diary_store_digest(SQLite3 $db, string $day, array $digest): void {
     // Un giorno chiuso tiene i contatti rari di allora: rigenerarlo con la rarita' di oggi
     // riscriveva la storia (in 50 giorni su 126 i «rari» cambiavano, spesso a zero)
     $prima = json_decode((string)(diary_get($db, $day)['digest_json'] ?? ''), true);
-    if (is_array($prima) && isset($prima['rare_contacts']) && diary_chiuso($prima, $day)) $digest['rare_contacts'] = $prima['rare_contacts'];
+    if (is_array($prima) && isset($prima['rare_contacts']) && diary_chiuso($prima, $day)) {
+        // tranne gli indirizzi condivisi, che fino al 29/12/2026 potevano finirci come un velivolo solo
+        $digest['rare_contacts'] = array_values(array_filter($prima['rare_contacts'], fn($r) => !hex_condiviso((string)($r['hex'] ?? ''))));
+        $digest['totals']['rare'] = count($digest['rare_contacts']);
+    }
     $json = json_encode($digest, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES);
     $s = $db->prepare(
         "INSERT INTO diary_days (day, digest_json, digest_generated_at, event_count, updated_at)

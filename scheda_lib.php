@@ -107,7 +107,10 @@ function scheda_dati(SQLite3 $db, string $hex, bool $foto = true): ?array {
 
     // La foto reale viene da Planespotters.net o Airport-Data.com (ps_lib.php): l'immagine
     // la carica il browser da loro, con link alla pagina e nome del fotografo
-    $fotoPs = $foto ? ps_foto($hex) : null;
+    // La pagina non aspetta le fonti (fino a 16 secondi, se non rispondono): la foto mai chiesta oggi la cerca il browser
+    $inRam = $foto && ps_ammesso($hex) ? ps_dalla_cache($hex) : ['foto' => null];
+    $fotoPs = $inRam['foto'] ?? null;
+    $fotoDaChiedere = $inRam === null;
 
     // Registrazioni: numeri d'insieme, e le piu' recenti
     $colPruaEv = colonna_disponibile($db, 'events', 'track') ? 'track' : 'NULL';
@@ -203,5 +206,5 @@ function scheda_dati(SQLite3 $db, string $hex, bool $foto = true): ?array {
         'prua' => $inVolo['prua'] ?? $a['track'], 'interesse' => !empty($a['interest']),
         'schemi' => array_values(array_filter($schemi, fn($s) => $s['lat'] !== null)),
     ];
-    return compact('a', 'corretto', 'paese', 'operatore', 'operatoreOrigine', 'logoOperatore', 'rarita', 'squawk', 'contrassegno', 'preferito', 'nota', 'noteAuto', 'modello', 'immagini', 'fotoPs', 'tot', 'ultime', 'perOra', 'giorni', 'giorniAttivi90', 'identita', 'voli', 'numVoli', 'daNoi', 'schemi', 'nomiSchema', 'inVolo', 'alert', 'tipiAlert', 'anomalie', 'primo', 'ultimo', 'nome', 'datiMappa');
+    return compact('a', 'corretto', 'paese', 'operatore', 'operatoreOrigine', 'logoOperatore', 'rarita', 'squawk', 'contrassegno', 'preferito', 'nota', 'noteAuto', 'modello', 'immagini', 'fotoPs', 'fotoDaChiedere', 'tot', 'ultime', 'perOra', 'giorni', 'giorniAttivi90', 'identita', 'voli', 'numVoli', 'daNoi', 'schemi', 'nomiSchema', 'inVolo', 'alert', 'tipiAlert', 'anomalie', 'primo', 'ultimo', 'nome', 'datiMappa');
 }

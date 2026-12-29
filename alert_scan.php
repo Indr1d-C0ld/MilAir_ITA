@@ -69,14 +69,6 @@ function hexLabel(SQLite3 $eventsDb, string $hex, ?string $callsign = null): str
 }
 
 /**
- * Il velivolo a cui vale il silenzio: l'hex o, per un indirizzo condiviso, hex/nominativo, come
- * chiave_velivolo() nel logger. Prima il primo velivolo su 000001 zittiva per un'ora tutti gli altri.
- */
-function chiaveVelivolo(string $hex, ?string $callsign): string {
-    return hex_condiviso($hex) ? $hex . '/' . trim((string)$callsign) : $hex;
-}
-
-/**
  * Un avviso e il suo silenzio, insieme ($anche: altro da scrivere con loro): se una scrittura non
  * riesce non resta niente, e il giro dopo riprova senza perderlo ne' ripeterlo. Esce dal sito solo
  * quando e' scritto davvero.
@@ -85,7 +77,7 @@ function avvisa(SQLite3 $authDb, string $tipo, string $hex, ?string $callsign, s
     $authDb->exec('BEGIN IMMEDIATE');
     try {
         $id = alert_scrivi($tipo, $hex, null, $titolo, $dettaglio, trim((string)$callsign) ?: null);
-        touchCooldown($authDb, chiaveVelivolo($hex, $callsign), $silenzio);
+        touchCooldown($authDb, chiave_velivolo($hex, $callsign), $silenzio);
         if ($anche) $anche();
         $authDb->exec('COMMIT');
     } catch (Throwable $e) {
@@ -156,7 +148,8 @@ while ($row = $res->fetchArray(SQLITE3_ASSOC)) {
     $hex = $row['hex'];
     if (!$hex) continue;
     $cs = $row['callsign'];
-    $chi = chiaveVelivolo($hex, $cs);
+    // il silenzio e' del velivolo: prima il primo su 000001 zittiva per un'ora tutti gli altri
+    $chi = chiave_velivolo($hex, $cs);
 
     // --- Watchlist: hex marcato ❓ che produce un nuovo evento ---
     $stmtM = $eventsDb->prepare("SELECT 1 FROM markers WHERE hex = ? AND emoji = '❓'");
@@ -274,7 +267,7 @@ if ($tabella('schemi')) try {
         // resta, con la nota, ma di un tipo a parte: il canale lo pubblica solo se glielo si chiede
         $nota = trim((string)($s['nota'] ?? ''));
         if ($nota !== '') $dettaglio .= ' Nota: ' . $nota . '.';
-        if (!onCooldown($authDb, chiaveVelivolo($hex, $cs), $chiave)) {
+        if (!onCooldown($authDb, chiave_velivolo($hex, $cs), $chiave)) {
             avvisa($authDb, $nota !== '' ? 'pattern_dubbio' : 'pattern', $hex, $cs, $titolo, $dettaglio, $chiave, fn() => $segnaSchema($id));
         }
         $maxSchema = $id;

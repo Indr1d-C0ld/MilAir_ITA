@@ -74,9 +74,9 @@ prova('le correzioni valgono nelle viste di mappa e statistiche', $c2->querySing
 prova('... e negli eventi del Diario', $c2->querySingle("SELECT reg FROM events WHERE hex='33fffb'"), 'GIUSTA');
 
 // --- Diario: un giorno chiuso tiene i suoi rari
-$dg = diary_build_digest(new SQLite3("$tmp/dati/events.db"), $ieri); $dg['rare_contacts'] = [['hex' => 'aaaaaa']];
+$dg = diary_build_digest(new SQLite3("$tmp/dati/events.db"), $ieri); $dg['rare_contacts'] = [['hex' => 'aaaaaa'], ['hex' => '000001']];
 diary_store_digest($db, $ieri, $dg); $dg['rare_contacts'] = []; diary_store_digest($db, $ieri, $dg);
-prova('rigenerare un giorno chiuso non cambia i rari', json_decode(diary_get($db, $ieri)['digest_json'], true)['rare_contacts'], [['hex' => 'aaaaaa']]);
+prova('rigenerare un giorno chiuso non cambia i rari', (function (array $x) { return [$x['rare_contacts'], $x['totals']['rare']]; })(json_decode(diary_get($db, $ieri)['digest_json'], true)), [[['hex' => 'aaaaaa']], 1]);
 
 // --- alert: segno sull'ora, non sul rowid
 $auth = get_auth_db();
@@ -310,6 +310,32 @@ $st = new SQLite3("$tmp/dati/canale_telegram.db"); $st->busyTimeout(5000); $st->
 touch("$tmp/tg/rotto"); $canale(); prova('canale: Telegram chiede di aspettare, non e\' un tentativo e ci si ferma', [count($richieste()), $st->querySingle('SELECT SUM(tentativi) || COUNT(*) FROM schede')], [1, '01']);
 unlink("$tmp/tg/rotto"); unlink("$tmp/tg/richieste"); $canale(); $canale(); $r = $richieste();
 prova('canale: ogni scheda una volta sola, con la foto', [array_column($r, 0), array_column($r, 2), $r[0][1]['chat_id'] ?? '', $r[0][1]['parse_mode'] ?? '', $st->querySingle('SELECT COUNT(*) FROM schede WHERE message_id = 77')], [['sendPhoto', 'sendPhoto'], [CS_L, CS_L], '@prova', 'HTML', 2]);
+// una risposta che non arriva: il post puo' essere uscito, e non si ripete; una rete che manca: non e' uscito, e si riprova
+$muto = proc_open(['python3', '-c', 'import socket,sys
+s = socket.create_server(("127.0.0.1", int(sys.argv[1])))
+while True:
+    c, _ = s.accept(); c.settimeout(5); d = b""
+    while b"\r\n\r\n" not in d: d += c.recv(65536)
+    t, _, b = d.partition(b"\r\n\r\n"); n = int([r for r in t.split(b"\r\n") if r.lower().startswith(b"content-length")][0].split(b":")[1])
+    if b"100-continue" in t: c.sendall(b"HTTP/1.1 100 Continue\r\n\r\n")
+    while len(b) < n: b += c.recv(65536)
+    open(sys.argv[2], "a").write("x"); c.close()', (string)($portaT + 1), "$tmp/tg/muto"], [1 => ['file', '/dev/null', 'w'], 2 => ['file', '/dev/null', 'w']], $tubiM); usleep(500000);
+$verso = function (int $p, string $script = 'canale_telegram.php') use ($radice): string { exec("MILAIR_TELEGRAM_API=http://127.0.0.1:$p " . PHP_BINARY . ' ' . escapeshellarg("$radice/") . "$script 2>&1", $o); return implode("\n", $o); };
+$riga = fn() => $st->querySingle("SELECT tentativi, inviato IS NOT NULL AS uscito, message_id, substr(errore, 1, 5) AS errore FROM schede WHERE id NOT IN (SELECT id FROM schede WHERE message_id = 77)", true);
+$scrivi([$passa('33ffea', 'mil', 3200, null, 'IAM6')], true); $verso($portaT + 2); $verso($portaT + 2);
+prova('canale: senza rete non e\' un tentativo', $riga(), ['tentativi' => 0, 'uscito' => 0, 'message_id' => null, 'errore' => 'rete:']);
+$verso($portaT + 1); $verso($portaT + 1); $canale();
+prova('canale: risposta persa dopo l\'invio, il post non si ripete', [@file_get_contents("$tmp/tg/muto"), $riga()], ['x', ['tentativi' => 1, 'uscito' => 1, 'message_id' => null, 'errore' => 'incer']]);
+// il riepilogo: stesse regole
+$giorno = date('Y-m-d', time() - 86400); diary_store_digest($db, $giorno, diary_build_digest(new SQLite3("$tmp/dati/events.db"), $giorno)); $db->exec("UPDATE diary_days SET published = 1");
+$rr = fn() => $st->querySingle("SELECT tentativi, inviato IS NOT NULL AS uscito, message_id FROM riepiloghi WHERE dal = '$giorno'", true);
+for ($i = 0; $i < 4; $i++) $x = $verso($portaT + 2, "canale_riepiloghi.php giorno $giorno"); prova('riepilogo: quattro giri senza rete non lo perdono', $rr(), ['tentativi' => 0, 'uscito' => 0, 'message_id' => null]);
+$x = $verso($portaT, "canale_riepiloghi.php giorno $giorno"); $x .= $verso($portaT, "canale_riepiloghi.php giorno $giorno"); prova('... e alla prima buona esce, una volta', [$rr(), substr_count($x, 'pubblicato il riepilogo')], [['tentativi' => 1, 'uscito' => 1, 'message_id' => 77], 1]);
+// due giri insieme: uno solo lavora
+$h = fopen("$tmp/ram/canale-velivoli.lock", 'c'); flock($h, LOCK_EX); $x = $canale(); flock($h, LOCK_UN); fclose($h);
+prova('canale: se un giro e\' in corso l\'altro si ferma', str_contains($x, 'ancora in corso'));
+$st->exec("DELETE FROM schede WHERE message_id IS NULL"); $st->exec('DELETE FROM riepiloghi'); proc_terminate($muto);
+file_put_contents("$tmp/tg/richieste", implode('', array_slice(file("$tmp/tg/richieste"), 0, 2)));
 prova('canale: lo stato le conta', json_decode($canale('--stato'), true)['schede_oggi'] ?? null, 2);
 $scrivi([$passa('33fffb', 'mil', 3000, null, 'TIGER1'), $passa('33ffea', 'mil', 200)], ['classi' => ['mil'], 'salta' => ['tiger'], 'attesa_min' => 0]); $canale(); $r = $richieste();
 prova('canale: prefissi da saltare e attesa su misura', [count($r), str_contains($r[2][1]['caption'] ?? '', 'IAM5')], [3, true]);
@@ -464,6 +490,45 @@ file_put_contents("$tmp/dati/canale_telegram.json", json_encode(['token' => 'fin
 sleep(1); $o = []; exec('cd ' . escapeshellarg($radice) . ' && ' . PHP_BINARY . ' canale_telegram.php --prova 2>&1', $o);
 preg_match_all('#===== (\S+) · watchlist#u', implode("\n", $o), $m); sort($m[1]);
 prova('canale: due velivoli sullo stesso indirizzo, due post', array_values(preg_grep('/^000001/', $m[1])), ['000001/TIGER01', '000001/ZABEEL04']);
+
+// --- indirizzo condiviso: velivoli diversi non si sommano, ne' nel Diario ne' sulla mappa
+$gc = gmdate('Y-m-d', time() - 5 * 86400);
+foreach ([['08:00', 'IAM0907'], ['09:00', 'IAM0907'], ['10:00', 'IAM0905'], ['11:00', 'ZABEEL04'], ['12:00', null], ['13:00', null]] as [$h, $cs]) $ev('000001', "$gc $h:00 UTC", $cs, '', '');
+foreach (['08:00' => 'ZULU9', '09:00' => 'ALFA1', '10:00' => 'ALFA1'] as $h => $cs) $ev('33ffea', "$gc $h:00 UTC", $cs);
+$db->exec("INSERT OR REPLACE INTO rarity_cache (hex, rarity, composite_score) VALUES ('000001', 'Mythic', 9)");
+$d = diary_build_digest(new SQLite3("$tmp/dati/events.db"), $gc);
+prova('Diario: ricorrenti e velivoli contati per nominativo su 000001', [array_map(fn($r) => [$r['hex'], $r['callsign'], $r['n']], $d['repeat_aircraft']), $d['totals']['distinct_hex']], [[['33ffea', 'ALFA1', 3], ['000001', 'IAM0907', 2]], 5]);
+prova('... un indirizzo di tutti non e\' mai raro', in_array('000001', array_column($d['rare_contacts'], 'hex'), true), false);
+prova('Diario: in watchlist il nominativo piu\' usato, non l\'ultimo in ordine alfabetico', array_column(array_filter($d['watchlist'], fn($r) => $r['hex'] === '33ffea'), 'callsign'), ['ALFA1']);
+$segni = array_values(array_filter(json_decode(preg_match('/const allMarkers = (.*);$/m', http('map.php')[1], $x) ? $x[1] : '[]', true), fn($r) => $r['hex'] === '000001'));
+$nomi = array_column($segni, 'cs'); sort($nomi); $attesi = $db->query("SELECT DISTINCT coalesce(callsign, '') FROM events WHERE hex = '000001' AND lat IS NOT NULL"); $tutti = []; while ($x = $attesi->fetchArray(SQLITE3_NUM)) $tutti[] = $x[0]; sort($tutti);
+prova('mappa: un segno per ogni nominativo di 000001', [$nomi, count($nomi) > 3], [$tutti, true]);
+prova('... e l\'app ne riceve uno solo, come prima', count(array_filter($api('mappa')[1]['contatti'] ?? [], fn($r) => $r['hex'] === '000001')), 1);
+$n1 = fn(string $q) => count(json_decode(http("track.php?hex=$q&from=" . urlencode("$gc 00:00:00 UTC"))[1], true) ?? []);
+prova('traccia: di un nominativo solo, di chi non ne trasmette, di un hex normale', [$n1('000001&cs=IAM0907'), $n1('000001&cs='), $n1('000001') > 6, $n1('33ffea&cs=IAM0907') === $n1('33ffea')], [2, 2, true, true]);
+
+// --- tetti: per visitatore e in tutto
+prova('quota: il tetto del visitatore, poi quello di tutti', [array_map(fn() => quota_servizio('p1', 2, 9), range(1, 3)), array_map(function ($i) { $_SERVER['REMOTE_ADDR'] = "2001:db8:0:$i::1"; return quota_servizio('p2', 5, 2); }, range(1, 3))], [[true, true, false], [true, true, false]]);
+$_SERVER['REMOTE_ADDR'] = '2001:db8:1:1::1'; quota_servizio('p3', 1, 9); $_SERVER['REMOTE_ADDR'] = '2001:db8:1:1:ffff::9';
+prova('... in IPv6 cambiare indirizzo nella stessa rete non basta', quota_servizio('p3', 1, 9), false); unset($_SERVER['REMOTE_ADDR']);
+$chiedi = function (string $nome): string { global $tmp; [, $b] = http('richieste.php', "$tmp/a"); preg_match('/name="csrf_token" value="([^"]+)"/', $b, $m); return http('richieste.php', "$tmp/a", ['csrf_token' => $m[1] ?? '', 'name' => $nome, 'email' => 'a@esempio.test', 'request_type' => 'contact', 'message' => 'prova'])[1]; };
+array_map('unlink', glob("$tmp/ram/cache/ratelimit/*") ?: []); $n0 = (int)$auth->querySingle('SELECT COUNT(*) FROM requests');
+for ($i = 0; $i < 6; $i++) $x = $chiedi("P$i"); prova('richieste: cinque all\'ora, la sesta no', [(int)$auth->querySingle('SELECT COUNT(*) FROM requests') - $n0, str_contains($x, 'Troppe richieste')], [5, true]);
+array_map('unlink', glob("$tmp/ram/cache/ratelimit/*") ?: []); file_put_contents("$tmp/ram/cache/ratelimit/giorno_richieste_" . date('Ymd'), '40'); prova('... e 40 al giorno in tutto', str_contains($chiedi('Q'), 'Troppe richieste')); array_map('unlink', glob("$tmp/ram/cache/ratelimit/*") ?: []);
+
+// --- NOTAM: quelli scaduti non si mostrano; un calo forte si crede al terzo giro uguale
+require_once "$radice/mappa_lib.php"; $t0 = strtotime('2026-12-29 20:00 UTC');
+prova('NOTAM scaduto, in vigore, permanente, a fine stimata', array_map(fn($v) => notam_scaduto($v, $t0), ['FROM: 01 Dec 2026 06:00 GMT (07:00 CET)  TO: 29 Dec 2026 19:30 GMT (20:30 CET) <br>SCHEDULE: MON-FRI', 'FROM: 01 Dec 2026 06:00 GMT  TO: 30 Dec 2026 22:00 GMT', 'FROM: 12 Sep 2025 13:56 GMT  TO: Permanent', 'FROM: 01 Dec 2026 06:00 GMT  TO: 20 Dec 2026 10:00 GMT (11:00 CET)  EST', null]), [true, false, false, false, false]);
+$fonte = function (int $n) use ($tmp, $radice): string { file_put_contents("$tmp/notam.html", "x\n" . implode("\n", array_map(fn($i) => "notam(\"$i/0\",42.$i,12.5,0,0,\"A$i/26\",\"Prova\",\"Q\",\"testo\",\"FROM: 01 Dec 2026 06:00 GMT  TO: Permanent\",\"0\",\"99\",0,0,2,5);", range(1, $n))) . "\n"); exec("MILAIR_NOTAM_URL=" . escapeshellarg("$tmp/notam.html") . ' ' . PHP_BINARY . ' ' . escapeshellarg("$radice/fetch_notams.php") . ' 2>&1', $o); return implode("\n", $o); };
+$quanti = fn() => (int)$db->querySingle('SELECT COUNT(*) FROM notams_cache'); $x = []; foreach ([100, 20, 60, 61, 60] as $k) { $fonte($k); $x[] = $quanti(); }
+prova('NOTAM: un calo del 40% si accetta solo se tre giri di fila lo confermano', $x, [100, 100, 100, 100, 60]);
+
+// --- la scheda non aspetta le foto: le chiede il browser
+file_put_contents("$tmp/prova-foto.php", '<?php define("PLANESPOTTERS_CONTATTO", "prova@esempio.test"); putenv("MILAIR_DATI=" . $argv[2]); putenv("MILAIR_RAM=" . $argv[3]); chdir($argv[1]); require "$argv[1]/percorsi.php"; require "$argv[1]/ps_lib.php";
+    $f = ["thumb" => "https://t.plnspttrs.net/a.jpg", "thumb_large" => "https://t.plnspttrs.net/b.jpg", "link" => "https://www.planespotters.net/photo/1", "fotografo" => "Tizio", "fonte" => "Planespotters.net"];
+    $c = MILAIR_RAM . "/cache/planespotters"; @mkdir($c, 0775, true); $prima = ps_dalla_cache("33ffea"); file_put_contents("$c/33FFEA.json", json_encode(["v" => PS_CACHE, "quando" => time(), "dura" => 60, "foto" => $f])); $poi = ps_dalla_cache("33ffea"); unlink("$c/33FFEA.json");
+    echo json_encode([$prima, $poi["foto"]["fotografo"], ps_ammesso("33ffea"), ps_ammesso("000001"), ps_foto("000001")]);');
+prova('foto: in RAM, da chiedere, mai per un indirizzo condiviso', json_decode((string)shell_exec(PHP_BINARY . ' ' . implode(' ', array_map('escapeshellarg', ["$tmp/prova-foto.php", $radice, "$tmp/dati", "$tmp/ram"]))), true), [null, 'Tizio', true, false, null]);
 
 // --- la RAM non si riempie da fuori
 $sessioni = fn() => count(glob("$tmp/ram/sessions/sess_*") ?: []);

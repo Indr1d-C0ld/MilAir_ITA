@@ -253,9 +253,9 @@ $e = fn($s) => htmlspecialchars((string)$s);
         <?php if ($immagini || $fotoPs || ps_attivo()): ?>
         <div class="riquadro">
             <h3><?= t('Immagini') ?></h3>
-            <div class="immagini">
-                <?php if ($fotoPs): ?>
-                    <figure><a href="<?= $e($fotoPs['link']) ?>" target="_blank" rel="noopener"><img src="<?= $e($fotoPs['thumb_large']) ?>" class="model-photo" alt="<?= $e(t('Foto di questo velivolo')) ?>"></a><figcaption><?= $e(t('Foto di questo velivolo')) ?> · © <?= $e($fotoPs['fotografo'] ?: $fotoPs['fonte']) ?> · <a href="<?= $e($fotoPs['link']) ?>" target="_blank" rel="noopener"><?= $e($fotoPs['fonte']) ?></a></figcaption></figure>
+            <div class="immagini" id="immagini">
+                <?php if ($fotoPs || $fotoDaChiedere): ?>
+                    <figure id="fotoEsemplare"<?= $fotoPs ? '' : ' hidden' ?>><a href="<?= $e($fotoPs['link'] ?? '#') ?>" target="_blank" rel="noopener"><img<?= $fotoPs ? ' src="' . $e($fotoPs['thumb_large']) . '"' : '' ?> class="model-photo" alt="<?= $e(t('Foto di questo velivolo')) ?>"></a><figcaption><?= $e(t('Foto di questo velivolo')) ?> · © <span><?= $e(($fotoPs['fotografo'] ?? '') ?: ($fotoPs['fonte'] ?? '')) ?></span> · <a href="<?= $e($fotoPs['link'] ?? '#') ?>" target="_blank" rel="noopener"><?= $e($fotoPs['fonte'] ?? '') ?></a></figcaption></figure>
                 <?php endif; ?>
                 <?php foreach ($immagini as $didascalia => $src): $classe = strpos($src, 'silhouettes/') === 0 ? 'model-silhouette' : (strpos($src, 'drawings/') === 0 ? 'model-drawing' : 'model-photo');
                       $fonteImm = $classe === 'model-silhouette' ? 'flightdb.net' : 'doc8643.com'; ?>
@@ -263,10 +263,10 @@ $e = fn($s) => htmlspecialchars((string)$s);
                 <?php endforeach; ?>
             </div>
             <?php if (!$fotoPs && ps_attivo()): ?>
-                <p class="vuoto-msg" style="margin:8px 0 0"><?= t('Di questo esemplare non c\'è una foto pubblicata su Planespotters.net né su Airport-Data.com.') ?></p>
+                <p class="vuoto-msg" style="margin:8px 0 0" id="fotoStato"<?= $fotoDaChiedere ? ' data-assente="' . $e(t('Di questo esemplare non c\'è una foto pubblicata su Planespotters.net né su Airport-Data.com.')) . '"' : '' ?>><?= $fotoDaChiedere ? t('Cerco una foto di questo esemplare…') : t('Di questo esemplare non c\'è una foto pubblicata su Planespotters.net né su Airport-Data.com.') ?></p>
             <?php endif; ?>
             <?php if ($immagini && $modello !== ''): ?>
-                <p class="vuoto-msg" style="margin:8px 0 0"><?= $fotoPs ? t('Solo la prima è di questo esemplare: le altre sono di riferimento per il modello %s.', $e($modello))
+                <p class="vuoto-msg" style="margin:8px 0 0" id="fotoModello" data-con-foto="<?= $e(t('Solo la prima è di questo esemplare: le altre sono di riferimento per il modello %s.', $modello)) ?>"><?= $fotoPs ? t('Solo la prima è di questo esemplare: le altre sono di riferimento per il modello %s.', $e($modello))
                                                                        : t('Immagini di riferimento per il modello %s, non di questo esemplare.', $e($modello)) ?></p>
             <?php endif; ?>
         </div>
@@ -393,7 +393,7 @@ $e = fn($s) => htmlspecialchars((string)$s);
     <?= lingua_script(['📍 Ingresso in area', '📐 Rilievo a pettine', '🌀 Circuito', '🌀 Orbita', 'carico…', 'nessuna posizione nel periodo', 'Link copiato', 'Testo copiato', 'Immagine copiata: incollala dove vuoi', 'Copia dell\'immagine non riuscita: usa «Scarica immagine»', 'Immagine copiata: nel post incollala con Ctrl+V (o «Incolla» sul telefono)', 'Il browser ha bloccato la nuova finestra: riprova il pulsante', 'Questo browser non apre la condivisione di sistema: testo copiato negli appunti', 'Copia non riuscita: seleziona e copia a mano', 'Condivisione non riuscita', '%s caratteri', '%s caratteri: Telegram ne accetta fino a 4.096, accorcia il testo', 'per X solo la lingua della pagina: nelle due è troppo lungo', 'troppo lungo per aprire X già scritto: il pulsante copia il testo, da incollare nel post', 'Testo copiato: incollalo nel post, poi aggiungi l\'immagine con «Copia immagine»', 'Alt:', 'Vel:', 'posizioni', '%s fitte', 'tratto', 'tratti', 'traccia non disponibile']) ?>
     <script>
     (function () {
-        const dati = <?= json_script($datiMappa) ?>;
+        const dati = <?= json_script($datiMappa + ['condiviso' => hex_condiviso($hex)]) ?>;
         const mappa = L.map('mappaScheda', {scrollWheelZoom: false});
         L.tileLayer('https://server.arcgisonline.com/ArcGIS/rest/services/Canvas/World_Dark_Gray_Base/MapServer/tile/{z}/{y}/{x}', {
             attribution: 'Tiles &copy; Esri &mdash; Esri, HERE, Garmin, OpenStreetMap', maxZoom: 16
@@ -581,6 +581,23 @@ $e = fn($s) => htmlspecialchars((string)$s);
             });
         }
 
+        // La foto reale, se la pagina non la sapeva gia': la cerca foto_ps.php, senza far aspettare il resto
+        <?php if ($fotoDaChiedere): ?>
+        fetch('foto_ps.php?hex=' + dati.hex, {credentials: 'same-origin'}).then(r => r.ok ? r.json() : {}).catch(() => ({})).then(d => {
+            const f = d && d.foto, stato = $('fotoStato'), fig = $('fotoEsemplare'), modello = $('fotoModello');
+            if (!f || !f.link || !f.thumb_large) { stato.textContent = stato.dataset.assente; return; }
+            fig.querySelectorAll('a').forEach(a => a.href = f.link);
+            fig.querySelector('img').src = f.thumb_large;
+            fig.querySelector('span').textContent = f.fotografo || f.fonte;
+            fig.querySelector('figcaption a').textContent = f.fonte;
+            fig.hidden = false; stato.remove();
+            if (modello) modello.textContent = modello.dataset.conFoto;
+            // il testo da condividere cita il fotografo: si richiede, ora che la foto e' nota
+            const l = condPagina; delete condCache[l]; delete condCache[condAltra];
+            condCarica(l).then(D => { if (CONDIVIDI.lingua === l) CONDIVIDI = D; condAggiorna(); }).catch(() => { condCache[l] = CONDIVIDI; });
+        });
+        <?php endif; ?>
+
         function carica(giorni) {
             condGiorni = giorni; condPosizioni = 0; condAggiorna();
             const n = ++richiesta;
@@ -597,7 +614,8 @@ $e = fn($s) => htmlspecialchars((string)$s);
                     if (i > 0 && p.t - punti[i - 1].t > 2700) tratti.push([]);
                     tratti[tratti.length - 1].push([p.lat, p.lon]);
                 });
-                const linea = L.polyline(tratti, {color: '#ff6600', weight: 2.5, opacity: .85}).addTo(strato);
+                const linea = L.polyline(tratti, {color: '#ff6600', weight: 2.5, opacity: .85});
+                if (!dati.condiviso) linea.addTo(strato);     // 000001...: velivoli diversi, unirli disegnerebbe una rotta mai volata
                 const passo = Math.max(1, Math.ceil(punti.length / 300));
                 punti.forEach((p, i) => {
                     if (i % passo !== 0 && i !== punti.length - 1) return;
@@ -607,7 +625,7 @@ $e = fn($s) => htmlspecialchars((string)$s);
                 mappa.fitBounds(linea.getBounds(), {padding: [25, 25], maxZoom: 10});
                 condPosizioni = punti.length; condAggiorna();
                 const fitte = punti.filter(p => p.fitta).length;
-                stato.textContent = punti.length.toLocaleString(LOCALE) + ' ' + tr('posizioni') + (fitte ? ' (' + tr('%s fitte', fitte.toLocaleString(LOCALE)) + ')' : '') + ', ' + tratti.length + ' ' + (tratti.length === 1 ? tr('tratto') : tr('tratti'));
+                stato.textContent = punti.length.toLocaleString(LOCALE) + ' ' + tr('posizioni') + (fitte ? ' (' + tr('%s fitte', fitte.toLocaleString(LOCALE)) + ')' : '') + (dati.condiviso ? '' : ', ' + tratti.length + ' ' + (tratti.length === 1 ? tr('tratto') : tr('tratti')));
             }).catch(() => { if (n === richiesta) stato.textContent = tr('traccia non disponibile'); });
         }
         document.querySelectorAll('#periodi a').forEach(a => a.addEventListener('click', ev => {

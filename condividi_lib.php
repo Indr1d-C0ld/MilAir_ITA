@@ -40,12 +40,12 @@ function aggiungi_fitti(array &$punti, $lista, int $fromTs): void {
  * in corso e quelli non ancora scaricati). A parita' di istante vince la fitta.
  */
 function traccia_punti(SQLite3 $db, string $hex, int $fromTs = 0, ?string $cs = null): array {
-    // $cs: per un indirizzo condiviso (000001...), le sole posizioni di quel nominativo
+    // $cs: per un indirizzo condiviso (000001...), le sole posizioni di quel nominativo ('' = di chi non ne trasmette)
     $punti = [];
     $where = 'hex = :hex';
     $params = [':hex' => $hex];
     if ($cs !== null) {
-        $where .= ' AND callsign = :cs';
+        $where .= $cs === '' ? " AND coalesce(callsign, '') = :cs" : ' AND callsign = :cs';
         $params[':cs'] = $cs;
     }
     if ($fromTs > 0) {
@@ -93,9 +93,9 @@ function traccia_punti(SQLite3 $db, string $hex, int $fromTs = 0, ?string $cs = 
     }
     $vive = is_file(TRACCE_VIVE_PATH) ? json_decode((string)@file_get_contents(TRACCE_VIVE_PATH), true) : null;
     if (is_array($vive)) {
-        if ($cs === null || ($vive['voli'][$hex]['cs'] ?? null) === $cs) aggiungi_fitti($punti, $vive['voli'][$hex]['p'] ?? null, $fromTs);
+        if ($cs === null || trim((string)($vive['voli'][$hex]['cs'] ?? '')) === $cs) aggiungi_fitti($punti, $vive['voli'][$hex]['p'] ?? null, $fromTs);
         foreach (($vive['chiuse'] ?? []) as $c) {
-            if (($c['hex'] ?? '') === $hex && ($cs === null || ($c['cs'] ?? null) === $cs)) aggiungi_fitti($punti, $c['p'] ?? null, $fromTs);
+            if (($c['hex'] ?? '') === $hex && ($cs === null || trim((string)($c['cs'] ?? '')) === $cs)) aggiungi_fitti($punti, $c['p'] ?? null, $fromTs);
         }
     }
     ksort($punti);

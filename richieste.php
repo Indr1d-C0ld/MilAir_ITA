@@ -40,12 +40,10 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         $flashMsg = t('Inserisci un messaggio (max 3000 caratteri).');
         $flashType = 'error';
     } else {
-        $stmt = $db->prepare("SELECT COUNT(*) AS c FROM requests WHERE ip = ? AND created_at > datetime('now','-1 hour')");
-        $stmt->bindValue(1, $ip);
-        $recentCount = (int)$stmt->execute()->fetchArray(SQLITE3_ASSOC)['c'];
-
-        if ($recentCount >= 5) {
-            $flashMsg = t('Hai inviato troppe richieste di recente. Riprova più tardi.');
+        // 5 all'ora per visitatore (in IPv6 per rete: cambiare indirizzo non basta) e 40 al giorno in tutto,
+        // perche' ognuna arriva all'amministratore su Telegram
+        if (!quota_servizio('richieste', 5, 40)) {
+            $flashMsg = t('Troppe richieste di recente: riprova più tardi.');
             $flashType = 'error';
         } else {
             $stmt = $db->prepare("INSERT INTO requests (name, email, request_type, message, ip) VALUES (?, ?, ?, ?, ?)");

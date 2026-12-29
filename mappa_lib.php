@@ -18,8 +18,13 @@ function posizioni_vive(): array {
     return (is_array($vive) && time() - (int)($vive['agg'] ?? 0) < 300 && is_array($vive['pos'] ?? null)) ? $vive['pos'] : [];
 }
 
-/** I contatti con una posizione, dal piu' recente, con le correzioni manuali; `live` = 1 per i voli in corso. */
-function mappa_contatti(SQLite3 $db): array {
+/**
+ * I contatti con una posizione, dal piu' recente, con le correzioni manuali; `live` = 1 per i voli in corso.
+ * $separa: di un indirizzo condiviso (000001...) una voce per nominativo, con `cs` valorizzato. In archivio
+ * `aircraft` ne tiene una sola, l'ultima, e sulla mappa gli altri velivoli sparivano. L'app 2.0 riconosce i
+ * contatti dall'hex e ne vuole uno solo.
+ */
+function mappa_contatti(SQLite3 $db, bool $separa = false): array {
     $customRules = loadCountryRules($db); // geo_lib.php: unica fonte, ordine = precedenza
     vista_corretta($db, 'aircraft');      // con le correzioni manuali
     $colInteresse = interesse_disponibile($db) ? 'a.interest' : 'NULL';
@@ -34,8 +39,14 @@ function mappa_contatti(SQLite3 $db): array {
                        ORDER BY a.last_seen_utc DESC
                        LIMIT " . MAPPA_MAX_CONTATTI);
     $watchlist = watchlist_mappa($db);
-    $markers = [];
+    $righe = [];
     while ($row = $res->fetchArray(SQLITE3_ASSOC)) {
+        $condiviso = $separa && hex_condiviso($row['hex']);
+        $righe[] = $row + ['cs' => $condiviso ? trim((string)$row['callsign']) : null, 'ultimo' => true];
+        if ($condiviso) array_push($righe, ...mappa_altri_nominativi($db, $row['hex'], trim((string)$row['callsign'])));
+    }
+    $markers = [];
+    foreach ($righe as $row) {
         // Nazionalità e bandiera
         $row['country'] = getCountryCode($row['hex'], $row['reg'], $row['callsign'], $customRules);
         $row['country_flag'] = countryToEmoji($row['country']);
@@ -43,7 +54,8 @@ function mappa_contatti(SQLite3 $db): array {
 
         // Volo in corso: posizione, quota, velocita' e prua del minuto, non dell'ultima registrazione
         $row['live'] = 0;
-        $v = $posVive[$row['hex']] ?? null;
+        $v = $row['ultimo'] ? $posVive[$row['hex']] ?? null : null;   // su un indirizzo condiviso il volo in corso e' dell'ultimo registrato
+        unset($row['ultimo']);
         if (is_array($v) && count($v) >= 3 && time() - (int)$v[0] < 300
             && (int)$v[0] >= (strtotime($row['last_seen_utc']) ?: 0) - 120) {
             $row['lat'] = $v[1]; $row['lon'] = $v[2];
@@ -61,6 +73,29 @@ function mappa_contatti(SQLite3 $db): array {
     return $markers;
 }
 
+/** L'ultima posizione degli altri nominativi di un indirizzo condiviso, nella forma delle righe di mappa_contatti(). */
+function mappa_altri_nominativi(SQLite3 $db, string $hex, string $tranne): array {
+    $interesse = interesse_disponibile($db) ? 'interest' : 'NULL';
+    $prua = colonna_disponibile($db, 'events', 'track') ? 'track' : 'NULL';
+    // con un solo MAX() SQLite prende le altre colonne dalla riga del massimo
+    $st = $db->prepare("SELECT hex, callsign, reg, model_t, lat, lon, alt_ft, gs_kt, squawk, MAX(first_seen_utc) AS last_seen_utc, ground,
+                               $interesse AS interest, $prua AS track, NULL AS rarity, 0 AS cs_vecchio, trim(coalesce(callsign, '')) AS cs, 0 AS ultimo
+                        FROM main.events WHERE hex = :h AND lat IS NOT NULL AND lon IS NOT NULL AND trim(coalesce(callsign, '')) <> :t
+                        GROUP BY trim(coalesce(callsign, '')) ORDER BY last_seen_utc DESC");
+    $st->bindValue(':h', $hex, SQLITE3_TEXT);
+    $st->bindValue(':t', $tranne, SQLITE3_TEXT);
+    $r = $st->execute();
+    $righe = [];
+    while ($x = $r->fetchArray(SQLITE3_ASSOC)) $righe[] = $x;
+    return $righe;
+}
+
+/** Scaduto secondo la sua validita' («… TO: 30 Dec 2026 22:00 GMT …»); una fine stimata (EST) vale finche' la fonte lo tiene. */
+function notam_scaduto(?string $validita, int $ora): bool {
+    return preg_match('/TO:\s*(\d{1,2} [A-Za-z]{3} \d{4} \d{2}:\d{2}) GMT/', (string)$validita, $m)
+        && !preg_match('/\bEST\b/', (string)$validita) && ($t = strtotime($m[1] . ' UTC')) !== false && $t < $ora;
+}
+
 /** Le aree dei NOTAM: ['aree' => righe con `polygon` gia' decodificato, 'ultimo' => data della voce nuova o cambiata piu' recente]. */
 function mappa_notam(SQLite3 $db): array {
     $aree = [];
@@ -75,8 +110,9 @@ function mappa_notam(SQLite3 $db): array {
                 $row['polygon'] = json_decode($row['polygon_json'], true);
             }
             unset($row['polygon_json']);
-            $aree[] = $row;
             if ($ultimo === null || $row['fetched_at'] > $ultimo) $ultimo = $row['fetched_at'];
+            // di solito li toglie la fonte: se smette di rispondere, non restano sulla mappa come in vigore
+            if (!notam_scaduto($row['validity'], time())) $aree[] = $row;
         }
     }
     return ['aree' => $aree, 'ultimo' => $ultimo];

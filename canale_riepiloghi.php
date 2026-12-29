@@ -154,6 +154,7 @@ try {
     $periodo = riepilogo_periodo($tipo, $dal);
     if (!$periodo) throw new RuntimeException("$tipo $dal: periodo non valido o non ancora finito");
     $dal = $periodo[0];
+    if (!$prova && !canale_blocco("riepilogo-$tipo")) { riga_log("riepilogo $tipo: un altro giro e' ancora in corso"); exit; }
     $stato = stato_db(!$prova);
     $fatto = null;
     // in prova lo stato si apre in sola lettura: prima del primo riepilogo la tabella non c'e'
@@ -176,15 +177,9 @@ try {
         echo $post['testo'] . "\n\n[anteprima: " . $post['link'] . ' · ' . mb_strlen($post['testo']) . " caratteri]\n";
         exit;
     }
-    [$mid, $err] = invia($conf, $post);
-    $up = $stato->prepare('INSERT INTO riepiloghi (tipo, dal, tentativi, inviato, message_id, errore) VALUES (:t, :d, 1, :i, :m, :e)
-        ON CONFLICT (tipo, dal) DO UPDATE SET tentativi = tentativi + 1, inviato = :i, message_id = :m, errore = :e');
-    $up->bindValue(':t', $tipo);
-    $up->bindValue(':d', $dal);
-    $up->bindValue(':i', $mid ? time() : null, $mid ? SQLITE3_INTEGER : SQLITE3_NULL);
-    $up->bindValue(':m', $mid, $mid ? SQLITE3_INTEGER : SQLITE3_NULL);
-    $up->bindValue(':e', $err, $err === null ? SQLITE3_NULL : SQLITE3_TEXT);
-    $up->execute();
+    canale_segna($stato, 'riepiloghi', ['tipo' => $tipo, 'dal' => $dal]);      // prima della chiamata: «in invio»
+    [$mid, $err] = $esito = invia($conf, $post);
+    canale_segna($stato, 'riepiloghi', ['tipo' => $tipo, 'dal' => $dal], $esito);
     riga_log($mid ? "pubblicato il riepilogo $tipo dal $dal, messaggio $mid" : "errore: riepilogo $tipo dal $dal non pubblicato: $err");
 } catch (Throwable $e) {
     riga_log('errore: ' . $e->getMessage());
